@@ -53,3 +53,9 @@ npm run deploy     # the first deploy asks you to register a workers.dev subdoma
 - Tests crashed `workerd` on Windows: updating the Microsoft Visual C++ Redistributable (x64, v14) fixed it.
 - The first `wrangler login` failed with a CSRF error: running it again worked.
 - The deploy asked for a workers.dev subdomain: a name with a trailing "." is rejected, so type it without one.
+
+## Reflection
+
+- What I learned: I learned everything I did in this step, learning as I went while doing the work.
+- What was hard: All of the work was hard, and I got past it with help from Claude Code.
+- What I will learn next: I will keep working on this and learn the rest with Claude Code's help.
