@@ -16,6 +16,9 @@ const STYLE = `
   body { font-family: system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; color: #1f2328; }
   h1 { font-size: 1.4rem; }
   label { display: block; margin-top: 0.8rem; font-size: 0.9rem; }
+  /* "display: block" above would otherwise override the hidden attribute and
+     show the name field in sign-in mode, which hides which mode you are in. */
+  [hidden] { display: none; }
   input { width: 100%; box-sizing: border-box; padding: 0.5rem; margin-top: 0.2rem; font-size: 1rem; }
   button { margin-top: 1rem; padding: 0.55rem 1rem; font-size: 1rem; cursor: pointer; }
   .muted { color: #59636e; font-size: 0.9rem; }
@@ -57,11 +60,19 @@ const POST_AND_FOLLOW = `
   const oauthQuery = location.search.slice(1);
   async function postAndFollow(path, body, errorEl) {
     errorEl.textContent = "";
-    const res = await fetch("/api/auth" + path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, oauth_query: oauthQuery }),
-    });
+    let res;
+    try {
+      res = await fetch("/api/auth" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, oauth_query: oauthQuery }),
+      });
+    } catch {
+      // fetch only throws when the request never got an answer (network
+      // dropped, connection reset). Say so, instead of doing nothing.
+      errorEl.textContent = "Could not reach the server. Check your connection and try again.";
+      return;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       errorEl.textContent = data.message || data.error_description || "Something went wrong. Please try again.";
