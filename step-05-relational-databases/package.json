@@ -9,7 +9,9 @@
     "typecheck": "wrangler types && tsc",
     "test": "vitest run",
     "db:migrate": "node --env-file=.dev.vars scripts/migrate.ts",
-    "db:migrate:step-05": "node --env-file=.env.step-05 scripts/migrate.ts"
+    "db:migrate:step-05": "node --env-file=.env.step-05 scripts/migrate.ts",
+    "db:seed": "node --env-file=.dev.vars scripts/seed-my-company.ts",
+    "db:seed:step-05": "node --env-file=.env.step-05 scripts/seed-my-company.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

@@ -12,11 +12,11 @@ describe("staging.flat_sales, the spreadsheet as it arrived", () => {
   it("holds a year of the demo company's order lines", async () => {
     const [summary] = await query(
       `SELECT count(*)::int AS lines, count(DISTINCT order_no)::int AS orders,
-              count(DISTINCT date_trunc('month', order_date))::int AS months,
-              count(DISTINCT org_id)::int AS companies
-         FROM staging.flat_sales`,
+              count(DISTINCT date_trunc('month', order_date))::int AS months
+         FROM staging.flat_sales
+        WHERE org_id = 'demo'`,
     );
-    expect(summary).toEqual({ lines: 128, orders: 60, months: 12, companies: 1 });
+    expect(summary).toEqual({ lines: 128, orders: 60, months: 12 });
   });
 
   it("gives Quetta Grocers two cities (the update anomaly)", async () => {
