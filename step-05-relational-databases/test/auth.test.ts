@@ -68,42 +68,13 @@ describe("who is calling", () => {
   });
 });
 
-describe("each user's notes stay apart", () => {
-  it("doesn't let one user list, read or delete another user's note", async () => {
-    const alice = newIdentity();
-    const bob = newIdentity("member", alice.orgId); // same company, different user
-    const created = await (await connectAs(alice)).callTool({
-      name: "create_note",
-      arguments: { title: "Alice's private note", body: "Only Alice should see this." },
-    });
-    const { id } = created.structuredContent as { id: string };
-
-    const bobClient = await connectAs(bob);
-    const listed = await bobClient.callTool({ name: "list_notes", arguments: {} });
-    expect((listed.structuredContent as { notes: { id: string }[] }).notes.map((n) => n.id)).not.toContain(id);
-
-    const read = await bobClient.callTool({ name: "get_note", arguments: { id } });
-    expect(read.isError).toBe(true);
-    await expect(bobClient.readResource({ uri: `note://${id}` })).rejects.toThrow();
-
-    const deleted = await bobClient.callTool({ name: "delete_note", arguments: { id } });
-    expect(deleted.isError).toBe(true);
-
-    // Alice still has her note.
-    const mine = await (await connectAs(alice)).callTool({ name: "get_note", arguments: { id } });
-    expect(mine.isError).toBeFalsy();
-  });
-
-  it("keeps notes apart across companies too", async () => {
-    const userA = newIdentity();
-    const userB = { ...newIdentity(), userId: userA.userId }; // same user ID, other company
-    const created = await (await connectAs(userA)).callTool({
-      name: "create_note",
-      arguments: { title: "Company A note", body: "x" },
-    });
-    const { id } = created.structuredContent as { id: string };
-    const read = await (await connectAs(userB)).callTool({ name: "get_note", arguments: { id } });
-    expect(read.isError).toBe(true);
+describe("the notes from steps 2 to 4 are gone", () => {
+  it("offers no notes tools, resources or prompts any more", async () => {
+    const client = await connectAs(newIdentity());
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    expect(names).toContain("list_company_members");
+    expect(names.filter((name) => name.includes("note"))).toEqual([]);
   });
 });
 

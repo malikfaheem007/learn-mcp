@@ -6,17 +6,13 @@
   // from 2026-08-04, so no nodejs_compat flag is needed.
   "compatibility_date": "2026-12-06",
   "observability": { "enabled": true },
-  // TEMPORARY: still step 4's notes namespace, kept only so the copied code
-  // typechecks and its tests pass (tests and `wrangler dev` use local KV).
-  // Step 5 replaces the notes tools with sales data on Neon and removes this
-  // binding. Do not deploy step 5 until it is gone, or it would read and
-  // write step 4's live notes.
-  "kv_namespaces": [
-    { "binding": "NOTES", "id": "c7cd71ee77ba43f381fa32c4a600c387" }
-  ],
+  // Business data lives in Neon Postgres. Its connection string holds a
+  // password, so it is a secret, never set here: `wrangler secret put
+  // DATABASE_URL` for the deployed Worker, and .dev.vars for local runs.
+  //
   // Sign-in data only (users, sessions, companies, members, OAuth clients and
-  // tokens), kept by Better Auth. This step's own database, so step 4's
-  // sign-ins are untouched. The ID is not a secret.
+  // tokens), kept by Better Auth. Business data never goes here. This step's
+  // own database, so step 4's sign-ins are untouched. The ID is not a secret.
   "d1_databases": [
     {
       "binding": "DB",
