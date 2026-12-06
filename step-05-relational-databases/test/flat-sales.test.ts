@@ -3,7 +3,8 @@ import { withClient } from "../src/db";
 
 // Migration 0001 loads the messy spreadsheet on purpose. These tests keep the
 // mess we teach with (and that compare_designs will show) from disappearing
-// in a later edit.
+// in a later edit. Every query reads the demo company only: other tests copy
+// the sheet into companies of their own on the same branch.
 
 type Row = Record<string, unknown>;
 const query = (sql: string): Promise<Row[]> => withClient(async (db) => (await db.query(sql)).rows);
@@ -22,21 +23,25 @@ describe("staging.flat_sales, the spreadsheet as it arrived", () => {
   it("gives Quetta Grocers two cities (the update anomaly)", async () => {
     const rows = await query(
       `SELECT DISTINCT customer_city FROM staging.flat_sales
-        WHERE customer_name = 'Quetta Grocers' ORDER BY customer_city`,
+        WHERE org_id = 'demo' AND customer_name = 'Quetta Grocers' ORDER BY customer_city`,
     );
     expect(rows.map((r) => r.customer_city)).toEqual(["Islamabad", "Quetta"]);
   });
 
   it("has three cells with several products (breaking 1NF)", async () => {
-    const rows = await query(`SELECT row_no FROM staging.flat_sales WHERE product_name LIKE '%,%' ORDER BY row_no`);
+    const rows = await query(
+      `SELECT row_no FROM staging.flat_sales WHERE org_id = 'demo' AND product_name LIKE '%,%' ORDER BY row_no`,
+    );
     expect(rows.map((r) => r.row_no)).toEqual([31, 68, 110]);
   });
 
   it("keeps the only Laundry powder sale on Faisalabad Traders' only order (the delete anomaly)", async () => {
     const rows = await query(
-      `SELECT order_no, customer_name FROM staging.flat_sales WHERE product_name LIKE '%Laundry powder%'
+      `SELECT order_no, customer_name FROM staging.flat_sales
+        WHERE org_id = 'demo' AND product_name LIKE '%Laundry powder%'
        UNION
-       SELECT order_no, customer_name FROM staging.flat_sales WHERE customer_name = 'Faisalabad Traders'`,
+       SELECT order_no, customer_name FROM staging.flat_sales
+        WHERE org_id = 'demo' AND customer_name = 'Faisalabad Traders'`,
     );
     expect(rows).toEqual([{ order_no: "SO-1026", customer_name: "Faisalabad Traders" }]);
   });

@@ -6,19 +6,17 @@ import type { JWTPayload } from "jose";
 import { z } from "zod";
 import { createAuth, ORG_CLAIM } from "./auth";
 import { consentPage, signInPage } from "./pages";
+import { registerSalesTools } from "./sales-tools";
+import { toolError } from "./tool-result";
 
 // Step 5 turns this into Stockroom's sales server. Business data lives in
 // Neon Postgres (reached only through src/db.ts), and sign-in data stays in
-// D1. The KV notes from steps 2 to 4 are gone; the sales tools come next.
+// D1. The KV notes from steps 2 to 4 are gone; the read-only sales tools are
+// in src/sales-tools.ts.
 
 // Company roles that may use admin-only tools. Better Auth's built-in
 // "owner" role has every admin right, so it counts too.
 const ADMIN_ROLES = new Set(["admin", "owner"]);
-
-// A recoverable error: the text tells the model what to do next.
-function toolError(text: string) {
-  return { isError: true, content: [{ type: "text" as const, text }] };
-}
 
 // ------------------------------------------------------------- identity
 
@@ -106,6 +104,9 @@ function buildServer(ctx: McpRequestContext): McpServer {
       };
     },
   );
+
+  // The sales tools get only the company, taken from the verified identity.
+  registerSalesTools(server, who.orgId);
 
   return server;
 }

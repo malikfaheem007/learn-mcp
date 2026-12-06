@@ -189,6 +189,35 @@ into your own company:
    deployed branch, or `npm run db:seed -- <org id>` for the dev branch.
    Running it twice copies nothing the second time.
 
+## The read-only tools
+
+Three tools sit on the normalized tables (`src/sales-tools.ts`). All three
+are marked `readOnlyHint`, run only SQL written in this project, and work only
+on the signed-in user's company: the company comes from the verified token and
+is always `$1`. No tool takes SQL, a table name or a company ID.
+
+- **`describe_schema`**: each table's purpose, columns, primary key, foreign
+  keys, unique and check rules, read from Postgres's own catalog so it always
+  matches the migrations, plus how many rows your company has in each. No
+  sample rows. `include_flat_sheet` adds `staging.flat_sales`.
+- **`answer_business_question`**: one of ten named questions
+  (`src/questions.ts`), each a fixed, parameterized query: monthly_revenue,
+  top_products, best_customers, revenue_by_category, revenue_by_city,
+  order_summary, largest_orders, price_changes, slow_products and
+  lapsed_customers. Optional `from` and `to` dates and a `limit` of up to 25
+  rows. Every query starts from one `sales` block that applies the company and
+  the period, so no question can forget them.
+- **`compare_designs`**: asks one question of the flat sheet and of the
+  normalized tables, lists where the answers differ and names the anomaly
+  (`src/compare-designs.ts`). For the demo data it finds Quetta Grocers in two
+  cities, Mango juice in two categories, Hyderabad Store split in two by an
+  email typo, and the list cells' made-up categories, while total revenue is
+  the same in both designs.
+
+`test/sales-tools.test.ts` calls them through the MCP server as three
+companies: a copy of the demo company, a company with one sale that reuses the
+same row IDs, and an empty one. Each company sees only its own rows.
+
 ## Reflection
 
 _(Your own words, at the end of the step: what I learned, what was hard and
