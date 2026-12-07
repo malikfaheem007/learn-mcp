@@ -1,7 +1,7 @@
 // The migration runner: applies the numbered SQL files in db/migrations/ to a
 // Postgres database, once each and in order, and records each one it ran.
 //
-//   npm run db:migrate           -> the dev branch (DATABASE_URL in .dev.vars)
+//   npm run db:migrate           -> the dev branch (DATABASE_URL in .env.step-06-dev)
 //   npm run db:migrate:step-06   -> the step-06 branch (DATABASE_URL in .env.step-06)
 //
 // Why our own runner and not a library: it is about 80 lines you can read in
@@ -124,7 +124,7 @@ if (import.meta.main) {
   const url = process.env.DATABASE_URL;
   if (!url || !url.startsWith("postgres")) {
     console.error(
-      "DATABASE_URL is not set. Put the Neon connection string in .dev.vars (dev branch) or .env.step-06 (step-06 branch).",
+      "DATABASE_URL is not set. Put the owner's Neon connection string in .env.step-06-dev (dev branch) or .env.step-06 (step-06 branch).",
     );
     process.exit(1);
   }

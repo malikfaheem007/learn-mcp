@@ -1,7 +1,7 @@
 // Copies the demo company's sample sales into one real company, so the
 // account you sign in with has sales to ask about.
 //
-//   npm run db:seed -- <your org id>           -> the dev branch (.dev.vars)
+//   npm run db:seed -- <your org id>           -> the dev branch (.env.step-06-dev)
 //   npm run db:seed:step-06 -- <your org id>   -> the step-06 branch (.env.step-06)
 //
 // Your org ID is your company's ID in the sign-in database (D1). See NOTES.md,
@@ -86,7 +86,7 @@ if (import.meta.main) {
   const orgId = process.argv[2] ?? "";
   const url = process.env.DATABASE_URL;
   if (!url || !url.startsWith("postgres")) {
-    console.error("DATABASE_URL is not set. Put the Neon connection string in .dev.vars or .env.step-06.");
+    console.error("DATABASE_URL is not set. Put the owner's Neon connection string in .env.step-06-dev or .env.step-06.");
     process.exit(1);
   }
   if (!orgId) {

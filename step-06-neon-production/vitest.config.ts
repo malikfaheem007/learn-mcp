@@ -2,14 +2,17 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { builtinModules } from "node:module";
 import { defineConfig } from "vitest/config";
 import { migrate } from "./scripts/migrate.ts";
+import { setConnectorPassword } from "./scripts/set-connector-password.ts";
 import { createTestBranch, deleteTestBranch } from "./test/neon-branch.ts";
 
 // Runs the tests inside the Workers runtime, using this step's wrangler config.
 // - Sign-in data: the auth tables come from the same migrations/ folder
 //   Wrangler applies to D1, so the tests use exactly the deployed schema.
 // - Business data: this run gets its own Neon branch with every migration in
-//   db/migrations/ applied from zero, and the test Worker's DATABASE_URL
-//   points at it. test/global-setup.ts deletes the branch afterwards.
+//   db/migrations/ applied from zero. The test Worker's HYPERDRIVE binding
+//   connects to it as the connector role, exactly as the deployed Worker
+//   does; the owner's string is a separate test-only binding for fixtures.
+//   test/global-setup.ts deletes the branch afterwards.
 export default defineConfig(async () => {
   const migrations = await readD1Migrations("./migrations");
 
@@ -17,6 +20,7 @@ export default defineConfig(async () => {
   // Shared with test/global-setup.ts, which runs in this same Node process.
   process.env.TEST_BRANCH_ID = branch.id;
   process.env.TEST_BRANCH_NAME = branch.name;
+  let connectorUrl: string;
   try {
     const { skipped } = await migrate(branch.connectionString);
     // The default branch must stay empty, so every run proves the
@@ -26,32 +30,46 @@ export default defineConfig(async () => {
         `The Neon project's default branch already has migrations (${skipped.join(", ")}). Keep it empty: run migrations only on the dev and step-06 branches.`,
       );
     }
+    // Migration 0005 made the role without a password; give it one for this
+    // run only. The branch, and the password with it, is deleted afterwards.
+    connectorUrl = await setConnectorPassword(branch.connectionString);
   } catch (error) {
     // No test will run, so global-setup's clean-up won't either.
     await deleteTestBranch(branch.id);
     throw error;
   }
 
+  // The local Hyperdrive string for this run, in place of the dev branch's
+  // one that `npm run dev` reads from .env.
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connectorUrl;
+
   return {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
+          hyperdrives: { HYPERDRIVE: connectorUrl },
           bindings: {
             TEST_MIGRATIONS: migrations,
             // Test-only values, not real secrets: the test Worker never
             // leaves this machine, and the branch is deleted after the run.
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
             BETTER_AUTH_URL: "http://localhost",
-            DATABASE_URL: branch.connectionString,
+            // The owner's string, for fixtures only (test/owner-db.ts).
+            TEST_OWNER_DATABASE_URL: branch.connectionString,
             // Lets a test check that it really is on this run's branch, not
-            // the dev branch from .dev.vars.
+            // the dev branch.
             TEST_DATABASE_HOST: new URL(branch.connectionString).host,
           },
         },
       }),
     ],
     test: {
+      // Each tool call opens its own connection to Neon (in Singapore) and
+      // runs BEGIN, set_config and COMMIT around its queries. Locally there is
+      // no Hyperdrive pool to keep connections warm, so a test that calls a
+      // few tools can take more than Vitest's default 5 seconds.
+      testTimeout: 30_000,
       setupFiles: ["./test/apply-migrations.ts"],
       globalSetup: ["./test/global-setup.ts"],
       // pg is CommonJS: it require()s its own files one by one, and on

@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs";
-import { withClient } from "./db";
+import { forTenant, type TenantContext } from "./db";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
 import { describeSchema } from "./schema-info";
 import { toolError } from "./tool-result";
@@ -10,8 +10,9 @@ import { toolError } from "./tool-result";
 // - runs only SQL written in this project (src/questions.ts,
 //   src/compare-designs.ts, src/schema-info.ts); the model picks a name from
 //   a list and never sends SQL;
-// - works only on `orgId`, the signed-in user's company from the verified
-//   token. No tool takes a company or user ID as input;
+// - works only on `ctx.orgId`, the signed-in user's company from the
+//   verified token, inside forTenant (src/db.ts), which sets that company for
+//   one transaction. No tool takes a company or user ID as input;
 // - changes nothing, so it is marked readOnlyHint.
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -59,7 +60,7 @@ const Difference = z.object({
 
 // ---------------------------------------------------------------- tools
 
-export function registerSalesTools(server: McpServer, orgId: string): void {
+export function registerSalesTools(server: McpServer, ctx: TenantContext): void {
   server.registerTool(
     "describe_schema",
     {
@@ -77,7 +78,7 @@ export function registerSalesTools(server: McpServer, orgId: string): void {
     },
     async ({ include_flat_sheet }) => {
       try {
-        const tables = await withClient((db) => describeSchema(db, orgId, include_flat_sheet));
+        const tables = await forTenant(ctx, (db) => describeSchema(db, ctx.orgId, include_flat_sheet));
         const text = tables
           .map((t) =>
             [
@@ -127,7 +128,7 @@ export function registerSalesTools(server: McpServer, orgId: string): void {
       }
       const period = { from: from ?? null, to: to ?? null };
       try {
-        const { columns, rows } = await withClient((db) => runQuestion(db, orgId, question, period, limit));
+        const { columns, rows } = await forTenant(ctx, (db) => runQuestion(db, ctx.orgId, question, period, limit));
         const when = `${period.from ?? "the first sale"} to ${period.to ?? "now"}`;
         const text =
           rows.length === 0
@@ -169,7 +170,7 @@ export function registerSalesTools(server: McpServer, orgId: string): void {
     async ({ question }) => {
       const comparison = COMPARISONS[question];
       try {
-        const result = await withClient((db) => runComparison(db, orgId, question));
+        const result = await forTenant(ctx, (db) => runComparison(db, ctx.orgId, question));
         const truncated = [result.flat, result.normalized, result.differences].some((list) => list.length > MAX_ROWS);
         const show = (v: string | null) => (v === null ? "(no such row)" : v);
         let text: string;

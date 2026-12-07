@@ -8,10 +8,13 @@
     "deploy": "wrangler deploy",
     "typecheck": "wrangler types && tsc",
     "test": "vitest run",
-    "db:migrate": "node --env-file=.dev.vars scripts/migrate.ts",
+    "db:migrate": "node --env-file=.env.step-06-dev scripts/migrate.ts",
     "db:migrate:step-06": "node --env-file=.env.step-06 scripts/migrate.ts",
-    "db:seed": "node --env-file=.dev.vars scripts/seed-my-company.ts",
-    "db:seed:step-06": "node --env-file=.env.step-06 scripts/seed-my-company.ts"
+    "db:seed": "node --env-file=.env.step-06-dev scripts/seed-my-company.ts",
+    "db:seed:step-06": "node --env-file=.env.step-06 scripts/seed-my-company.ts",
+    "db:connector": "node --env-file=.env.step-06-dev scripts/set-connector-password.ts .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
+    "db:connector:step-06": "node --env-file=.env.step-06 scripts/set-connector-password.ts .env.step-06 CONNECTOR_DATABASE_URL",
+    "hyperdrive": "node --env-file=.env.step-06 scripts/hyperdrive.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

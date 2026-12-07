@@ -10,9 +10,9 @@ import { registerSalesTools } from "./sales-tools";
 import { toolError } from "./tool-result";
 
 // Stockroom's sales server (since step 5). Business data lives in
-// Neon Postgres (reached only through src/db.ts), and sign-in data stays in
-// D1. The KV notes from steps 2 to 4 are gone; the read-only sales tools are
-// in src/sales-tools.ts.
+// Neon Postgres, reached only through Hyperdrive and src/db.ts as the
+// least-privilege connector role, and sign-in data stays in D1. The sales
+// tools are in src/sales-tools.ts.
 
 // Company roles that may use admin-only tools. Better Auth's built-in
 // "owner" role has every admin right, so it counts too.
@@ -105,8 +105,9 @@ function buildServer(ctx: McpRequestContext): McpServer {
     },
   );
 
-  // The sales tools get only the company, taken from the verified identity.
-  registerSalesTools(server, who.orgId);
+  // The sales tools get the verified identity as their tenant context; they
+  // use only its company.
+  registerSalesTools(server, who);
 
   return server;
 }

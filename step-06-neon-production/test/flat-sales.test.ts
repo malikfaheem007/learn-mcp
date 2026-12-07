@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withClient } from "../src/db";
+import { withOwner } from "./owner-db";
 
 // Migration 0001 loads the messy spreadsheet on purpose. These tests keep the
 // mess we teach with (and that compare_designs will show) from disappearing
@@ -7,7 +7,7 @@ import { withClient } from "../src/db";
 // the sheet into companies of their own on the same branch.
 
 type Row = Record<string, unknown>;
-const query = (sql: string): Promise<Row[]> => withClient(async (db) => (await db.query(sql)).rows);
+const query = (sql: string): Promise<Row[]> => withOwner(async (db) => (await db.query(sql)).rows);
 
 describe("staging.flat_sales, the spreadsheet as it arrived", () => {
   it("holds a year of the demo company's order lines", async () => {

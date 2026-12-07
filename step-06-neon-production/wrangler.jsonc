@@ -6,9 +6,22 @@
   // from 2026-08-04, so no nodejs_compat flag is needed.
   "compatibility_date": "2026-12-07",
   "observability": { "enabled": true },
-  // Business data lives in Neon Postgres. Its connection string holds a
-  // password, so it is a secret, never set here: `wrangler secret put
-  // DATABASE_URL` for the deployed Worker, and .dev.vars for local runs.
+  // Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
+  // which keeps warm, pooled connections to the step-06 branch. The Worker
+  // holds no connection string. The config (made by `npm run hyperdrive --
+  // create`) connects as the least-privilege stockroom_connector role, to
+  // Neon's direct host, with query caching off. The ID is not a secret.
+  //
+  // Local runs (`npm run dev`, the tests) never use this ID: `wrangler dev`
+  // takes the step-06-dev branch's connector string from the git-ignored .env
+  // (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE, written by
+  // `npm run db:connector`). Never put a connection string in this file.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "348b4e885440432289daf350e8634f03"
+    }
+  ],
   //
   // Sign-in data only (users, sessions, companies, members, OAuth clients and
   // tokens), kept by Better Auth. Business data never goes here. This step's

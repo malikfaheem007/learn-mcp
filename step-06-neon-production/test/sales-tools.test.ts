@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../scripts/seed-my-company";
-import { withClient } from "../src/db";
+import { withOwner } from "./owner-db";
 import { QUESTION_NAMES } from "../src/questions";
 import { connectAs, newIdentity } from "./helpers";
 
@@ -42,7 +42,7 @@ const textOf = (result: Result) => result.content.map((c) => c.text ?? "").join(
 const rowsOf = (result: Result) => (result.structuredContent?.rows ?? []) as Record<string, unknown>[];
 
 beforeAll(async () => {
-  await withClient(async (db) => {
+  await withOwner(async (db) => {
     await db.query("BEGIN");
     await seedCompany(db, companyA.orgId);
     const b = companyB.orgId;

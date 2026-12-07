@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_ORG_ID, seedCompany } from "../scripts/seed-my-company";
-import { withClient, type Db } from "../src/db";
+import type { Db } from "../src/db";
+import { withOwner } from "./owner-db";
 
 // The 3NF tables from migrations 0002 to 0004, checked on this run's own Neon
 // branch. Tests that change data run in a transaction and roll it back, so
@@ -9,11 +10,11 @@ import { withClient, type Db } from "../src/db";
 type Row = Record<string, unknown>;
 
 const rowsOf = (sql: string, params: unknown[] = []): Promise<Row[]> =>
-  withClient(async (db) => (await db.query(sql, params)).rows);
+  withOwner(async (db) => (await db.query(sql, params)).rows);
 
 // Runs `work` in a transaction that is always rolled back.
 function inRolledBackTransaction(work: (db: Db) => Promise<void>): Promise<void> {
-  return withClient(async (db) => {
+  return withOwner(async (db) => {
     await db.query("BEGIN");
     try {
       await work(db);
@@ -174,7 +175,7 @@ describe("the seed script", () => {
     }));
 
   it("refuses the demo company itself and IDs that don't look like one", () =>
-    withClient(async (db) => {
+    withOwner(async (db) => {
       await expect(seedCompany(db, DEMO_ORG_ID)).rejects.toThrow("demo company itself");
       await expect(seedCompany(db, "postgresql://user:pw@host/db")).rejects.toThrow("doesn't look like an org ID");
     }));

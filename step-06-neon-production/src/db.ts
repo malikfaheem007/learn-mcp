@@ -1,33 +1,75 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
 
-// The one place the server opens a database connection. Tools call
-// withClient and never import the driver themselves, so how we connect
-// (today a connection string, from step 6 Hyperdrive) and how the company is
-// set on a connection (step 6) change in this file only.
+// The one place the server opens a database connection. Tools call forTenant
+// and never import the driver themselves, so how we connect and how the
+// company is set on a connection live in this file only.
 
 // The driver's client type, so tools can type their parameter without
 // importing pg.
 export type Db = Client;
 
-// Opens a connection for one piece of work and always closes it. A Worker
-// keeps nothing between requests (book lesson 17.4), so there is no pool
-// here; step 6 puts Hyperdrive in front, which pools for us.
+// Whose work this is. It always comes from the verified token (see Identity
+// in src/index.ts), never from a tool's input.
+export interface TenantContext {
+  orgId: string;
+}
+
+// How long one statement may run before Postgres stops it, so a slow query
+// fails with a clear message instead of holding the call open (lesson 19.17).
+const STATEMENT_TIMEOUT = "5s";
+
+// Runs `work` for one company, in one transaction, and always closes the
+// connection:
 //
-// Always pass values as parameters ($1, $2, ...), never by building SQL
-// strings, so a quote in a customer's name can't change the query.
-export async function withClient<T>(work: (db: Db) => Promise<T>): Promise<T> {
-  if (!env.DATABASE_URL?.startsWith("postgres")) {
-    throw new Error("DATABASE_URL is not set: put the Neon connection string in .dev.vars, or set the Wrangler secret.");
-  }
-  const client = new Client({ connectionString: env.DATABASE_URL });
+//   BEGIN [READ ONLY]
+//   set_config('app.tenant_id', <the company>, true)
+//   ...the tool's queries...
+//   COMMIT  (or ROLLBACK if anything failed)
+//
+// The `true` in set_config makes the setting LOCAL: it ends with the
+// transaction. Hyperdrive hands this same database connection to other
+// requests afterwards, so a setting that outlived the transaction would let
+// the next request run as this company (book lesson 19.9). The company goes
+// in as a parameter ($1), never pasted into the SQL.
+//
+// Reads are READ ONLY unless the tool asks to write, so a read tool can't
+// change data even by mistake. Every query still filters on org_id itself;
+// row-level security (later in this step) makes the database check the same
+// thing a second time.
+export async function forTenant<T>(
+  ctx: TenantContext,
+  work: (db: Db) => Promise<T>,
+  { write = false }: { write?: boolean } = {},
+): Promise<T> {
+  if (!ctx.orgId) throw new Error("forTenant needs the company from the verified token");
+
+  // A new client per call: Hyperdrive does the pooling, close to Neon, so
+  // opening one here is cheap and nothing is kept in the Worker between
+  // requests (book lesson 17.4).
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString, connectionTimeoutMillis: 5_000 });
   // Without a listener, a connection that drops mid-request is an unhandled
-  // error that crashes the whole request. With it, it is logged, and the
-  // query that was waiting fails with an error the tool can report.
+  // error that crashes the whole request. With it, it is logged (the message
+  // only, never row data), and the waiting query fails with an error the tool
+  // can report.
   client.on("error", (error) => console.error("Postgres connection error:", error.message));
   await client.connect();
   try {
-    return await work(client);
+    await client.query(write ? "BEGIN" : "BEGIN READ ONLY");
+    try {
+      await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('statement_timeout', $2, true)", [
+        ctx.orgId,
+        STATEMENT_TIMEOUT,
+      ]);
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      // Undo everything this call did. If the connection itself is gone the
+      // rollback fails too; the original error is the one worth reporting.
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
   } finally {
     await client.end();
   }
