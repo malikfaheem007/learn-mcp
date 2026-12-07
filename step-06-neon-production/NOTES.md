@@ -58,6 +58,20 @@ With caching on, Hyperdrive remembers the answer to a read query, keyed by the S
 
 So the config is made with `--caching-disabled`. `npx wrangler hyperdrive get <id>` shows `"caching": { "disabled": true }`.
 
+## Lists and summaries (keeping results small)
+
+- **`list_orders`**:
+  - Returns one page of orders, newest first: 20 by default, never more than 50.
+  - Filters: `from`, `to`, `customer_id` and `product_id`.
+  - Returns a `next_cursor` while more orders remain. The first page also says how many orders match in total ("60 match; showing the newest 20").
+  - **Why a cursor, not `OFFSET`:** the cursor remembers where the last page ended (its date and `order_id`), and the next page asks for the orders before that point. That's one index read per page (`orders_by_date`), and no order is skipped or shown twice if a new one arrives while someone is paging. With `OFFSET`, the database reads and discards every earlier row, and a new order shifts every later page by one.
+  - **The cursor is opaque:** it's base64url JSON with the position and the filters it was made for. A cursor that `list_orders` didn't make, or one reused with different filters, gets a clear error that says how to start again. A cursor is only a position: company B using company A's cursor still sees only B's orders (tested).
+- **`get_sales_summary`**:
+  - Totals grouped by month, product or customer, built on the same `SALES` CTE as `answer_business_question` (`src/questions.ts`). Both tools apply the company and the period in one place and agree on every figure (tested).
+  - It lists at most 25 groups, but its `totals` line always covers the whole period, so the model never mistakes the top 3 for the whole year.
+  - Its `customer_id` and `product_id` are what `list_orders` filters by.
+- **Size:** the model sees a short text summary plus `structuredContent`. Neither tool can return thousands of rows, and the descriptions tell the model to use the summary, not page through everything, when it needs totals.
+
 ## Commands
 
 ```text

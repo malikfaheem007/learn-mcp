@@ -37,8 +37,9 @@ interface Question {
 // Every question starts from this: the company's own order lines in the
 // period, one row per line, with the line's total. It is the only place the
 // company and the period are applied, so no question can forget them. It is
-// fixed text written here, not input.
-const SALES = `
+// fixed text written here, not input. get_sales_summary (src/sales-summary.ts)
+// starts from it too, with the same $1, $2 and $3.
+export const SALES = `
   sales AS (
     SELECT o.order_id, o.order_no, o.order_date, o.customer_id,
            i.product_id, i.quantity, i.unit_price,

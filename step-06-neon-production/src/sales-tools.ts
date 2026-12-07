@@ -2,11 +2,15 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs";
 import { forTenant, type TenantContext } from "./db";
+import { BadCursorError, listOrders } from "./orders";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
+import { GROUP_BYS, salesSummary } from "./sales-summary";
 import { describeSchema } from "./schema-info";
 import { toolError } from "./tool-result";
 
-// Stockroom's three read-only sales tools. Each one:
+// Stockroom's read-only sales tools: describe_schema, answer_business_question
+// and compare_designs (step 5), and list_orders and get_sales_summary
+// (step 6). Each one:
 // - runs only SQL written in this project (src/questions.ts,
 //   src/compare-designs.ts, src/schema-info.ts); the model picks a name from
 //   a list and never sends SQL;
@@ -20,6 +24,10 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 // The most rows a list question returns, so a result stays small enough for
 // the model's context.
 const MAX_ROWS = 25;
+
+// The most orders one list_orders page returns. Orders are longer than a
+// summary row, so a smaller page keeps the result well inside the context.
+const MAX_PAGE_SIZE = 50;
 
 // Shown when the database can't be reached or a query fails. The details go
 // to the Worker's logs, not to the model.
@@ -204,6 +212,113 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         };
       } catch (error) {
         console.error("compare_designs failed:", error instanceof Error ? error.message : error);
+        return toolError(DATABASE_ERROR);
+      }
+    },
+  );
+
+  // ------------------------------------------------- lists and summaries
+
+  const OrderRow = z.object({
+    order_no: z.string(),
+    order_date: z.string(),
+    customer_id: z.number(),
+    customer: z.string(),
+    city: z.string(),
+    lines: z.number(),
+    units: z.number(),
+    order_total: z.string(),
+  });
+
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders",
+      description: `Lists your company's orders, newest first, one page at a time: order number, date, customer, number of lines, units and order total. Use it to browse or look up orders ("show me last week's orders", "what did Quetta Grocers order?", "which orders included cooking oil?"). Filter by a date range, a customer_id or a product_id (get them from get_sales_summary). Each page has at most ${MAX_PAGE_SIZE} orders; if next_cursor is not null there are more, so call again with the same filters and that cursor. Don't page through everything to add up figures: use get_sales_summary or answer_business_question for totals.`,
+      inputSchema: z.object({
+        from: z.iso.date().optional().describe("First order date to include, YYYY-MM-DD."),
+        to: z.iso.date().optional().describe("Last order date to include, YYYY-MM-DD."),
+        customer_id: z.int().positive().optional().describe("Only this customer's orders (customer_id from get_sales_summary or an earlier list_orders)."),
+        product_id: z.int().positive().optional().describe("Only orders with at least one line of this product (product_id from get_sales_summary)."),
+        page_size: z.int().min(1).max(MAX_PAGE_SIZE).default(20).describe(`Orders per page, 1 to ${MAX_PAGE_SIZE}.`),
+        cursor: z.string().max(400).optional().describe("next_cursor from the previous page. Leave out for the first page."),
+      }),
+      outputSchema: z.object({
+        orders: z.array(OrderRow),
+        next_cursor: z.string().nullable().describe("Pass this as cursor, with the same filters, for the next page. Null when this is the last page."),
+        total_matching: z.number().nullable().describe("How many orders match the filters (first page only)."),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ from, to, customer_id, product_id, page_size, cursor }) => {
+      if (from && to && from > to) {
+        return toolError(`The period is backwards: from (${from}) is after to (${to}). Swap them and call again.`);
+      }
+      const filters = { from: from ?? null, to: to ?? null, customer_id: customer_id ?? null, product_id: product_id ?? null };
+      try {
+        const page = await forTenant(ctx, (db) => listOrders(db, ctx.orgId, filters, page_size, cursor));
+        const lines = page.orders.map(
+          (o) => `- ${o.order_no} | ${o.order_date} | ${o.customer} (${o.city}) | ${o.lines} line(s), ${o.units} units | ${o.order_total}`,
+        );
+        const heading =
+          page.total_matching === null
+            ? `${page.orders.length} more order(s):`
+            : `${page.total_matching} order(s) match; showing the newest ${page.orders.length}:`;
+        const more = page.next_cursor
+          ? `\n\nMore orders: call list_orders again with the same filters and cursor "${page.next_cursor}".`
+          : "\n\nThat is the last page.";
+        const text = page.orders.length === 0 ? "No orders match those filters." : `${heading}\n${lines.join("\n")}${more}`;
+        return { content: [{ type: "text", text }], structuredContent: { ...page } };
+      } catch (error) {
+        if (error instanceof BadCursorError) return toolError(error.message);
+        console.error("list_orders failed:", error instanceof Error ? error.message : error);
+        return toolError(DATABASE_ERROR);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Sales summary",
+      description: `Totals for a period, grouped by month, product or customer: orders, units, revenue and each group's share of the period's revenue, plus one line of totals for the whole period. Use it for overviews and trends ("how did sales go this year, month by month?", "which products sell best?", "who are our biggest customers?") and to find the customer_id or product_id that list_orders filters by. Months come oldest first (the most recent ${MAX_ROWS} at most); products and customers come biggest first, top ${MAX_ROWS} at most. For one of the fixed business questions (price changes, slow products, lapsed customers) use answer_business_question.`,
+      inputSchema: z.object({
+        group_by: z.enum(GROUP_BYS).describe("month, product or customer."),
+        from: z.iso.date().optional().describe("First day to include, YYYY-MM-DD. Leave out to start from the first sale."),
+        to: z.iso.date().optional().describe("Last day to include, YYYY-MM-DD. Leave out to include every sale up to now."),
+        limit: z.int().min(1).max(MAX_ROWS).default(12).describe(`Most groups to list, 1 to ${MAX_ROWS}. The totals line always covers the whole period.`),
+      }),
+      outputSchema: z.object({
+        group_by: z.enum(GROUP_BYS),
+        period: z.object({ from: z.string().nullable(), to: z.string().nullable() }),
+        columns: z.array(z.string()),
+        rows: z.array(z.record(z.string(), Cell)),
+        totals: z.object({
+          orders: z.number(),
+          units: z.number(),
+          revenue: z.string(),
+          groups: z.number().describe("How many months, products or customers had sales in the period, listed or not."),
+        }),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ group_by, from, to, limit }) => {
+      if (from && to && from > to) {
+        return toolError(`The period is backwards: from (${from}) is after to (${to}). Swap them and call again.`);
+      }
+      const period = { from: from ?? null, to: to ?? null };
+      try {
+        const summary = await forTenant(ctx, (db) => salesSummary(db, ctx.orgId, group_by, period, limit));
+        const when = `${period.from ?? "the first sale"} to ${period.to ?? "now"}`;
+        const { totals } = summary;
+        const text =
+          totals.orders === 0
+            ? `No sales from ${when}, so there is nothing to summarize.`
+            : `Sales by ${group_by}, ${when}: ${totals.orders} orders, ${totals.units} units, revenue ${totals.revenue} across ${totals.groups} ${group_by}(s)` +
+              `${summary.rows.length < totals.groups ? `; showing ${summary.rows.length}` : ""}.\n\n${markdownTable(summary.columns, summary.rows)}`;
+        return { content: [{ type: "text", text }], structuredContent: { group_by, period, ...summary } };
+      } catch (error) {
+        console.error("get_sales_summary failed:", error instanceof Error ? error.message : error);
         return toolError(DATABASE_ERROR);
       }
     },

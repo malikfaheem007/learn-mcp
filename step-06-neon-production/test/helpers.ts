@@ -25,6 +25,26 @@ export async function connectAs(identity: Identity): Promise<Client> {
   return client;
 }
 
+export type ToolResult = {
+  isError?: boolean;
+  content: { type: string; text?: string }[];
+  structuredContent?: Record<string, unknown>;
+};
+
+// Calls a tool as `identity`, as Claude or ChatGPT would. Input the server
+// rejects comes back as an error result, whether the SDK reports it as a
+// result or throws.
+export async function callTool(identity: Identity, name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  const client = await connectAs(identity);
+  try {
+    return (await client.callTool({ name, arguments: args })) as ToolResult;
+  } catch (error) {
+    return { isError: true, content: [{ type: "text", text: String(error) }] };
+  }
+}
+
+export const textOf = (result: ToolResult): string => result.content.map((c) => c.text ?? "").join("\n");
+
 // Adds a user, a company and their membership straight into the test D1
 // database, the same rows Better Auth writes on sign-up.
 export async function addMember(identity: Identity, name: string, email: string): Promise<void> {
