@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs";
+import { createOrder, OrderInputError } from "./create-order";
 import { forTenant, type TenantContext } from "./db";
 import { BadCursorError, listOrders } from "./orders";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
@@ -8,16 +9,17 @@ import { GROUP_BYS, salesSummary } from "./sales-summary";
 import { describeSchema } from "./schema-info";
 import { toolError } from "./tool-result";
 
-// Stockroom's read-only sales tools: describe_schema, answer_business_question
-// and compare_designs (step 5), and list_orders and get_sales_summary
+// Stockroom's sales tools: describe_schema, answer_business_question and
+// compare_designs (step 5); list_orders, get_sales_summary and create_order
 // (step 6). Each one:
-// - runs only SQL written in this project (src/questions.ts,
-//   src/compare-designs.ts, src/schema-info.ts); the model picks a name from
-//   a list and never sends SQL;
+// - runs only SQL written in this project (src/questions.ts, src/orders.ts,
+//   src/sales-summary.ts, src/create-order.ts, src/compare-designs.ts,
+//   src/schema-info.ts); the model picks names and values, never SQL;
 // - works only on `ctx.orgId`, the signed-in user's company from the
 //   verified token, inside forTenant (src/db.ts), which sets that company for
 //   one transaction. No tool takes a company or user ID as input;
-// - changes nothing, so it is marked readOnlyHint.
+// - is marked readOnlyHint, except create_order, the one tool that writes,
+//   whose transaction is the only one opened with { write: true }.
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
@@ -28,6 +30,12 @@ const MAX_ROWS = 25;
 // The most orders one list_orders page returns. Orders are longer than a
 // summary row, so a smaller page keeps the result well inside the context.
 const MAX_PAGE_SIZE = 50;
+
+// create_order's limits: small enough to catch a slip ("1000" for "10"),
+// large enough for a real order.
+const MAX_ORDER_LINES = 20;
+const MAX_QUANTITY = 10_000;
+const MAX_BACKDATE_DAYS = 365;
 
 // Shown when the database can't be reached or a query fails. The details go
 // to the Worker's logs, not to the model.
@@ -320,6 +328,84 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       } catch (error) {
         console.error("get_sales_summary failed:", error instanceof Error ? error.message : error);
         return toolError(DATABASE_ERROR);
+      }
+    },
+  );
+
+  // ---------------------------------------------------------------- writes
+
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create an order",
+      description: `Records a new sales order for one of your company's customers: the customer, the order date and 1 to ${MAX_ORDER_LINES} lines (a product and a quantity each). Each line's price is the product's current list price, taken from the database; you can't set prices. It returns the new order number and the saved lines with their prices and total. Use it only when the user clearly asks to record a sale, and first confirm the customer, products and quantities with them, because every call creates a new order. Look up customer_id and product_id with get_sales_summary (group_by customer or product). If it fails with "couldn't answer", check list_orders for the order before trying again, so it isn't recorded twice.`,
+      // strictObject: a field this tool doesn't know (say, a unit_price the
+      // model made up) is refused, not silently dropped.
+      inputSchema: z.strictObject({
+        customer_id: z.int().positive().describe("The customer buying (customer_id from get_sales_summary or list_orders)."),
+        order_date: z.iso
+          .date()
+          .optional()
+          .describe(`The sale's date, YYYY-MM-DD: today or up to ${MAX_BACKDATE_DAYS} days back. Leave out for today.`),
+        lines: z
+          .array(
+            z.strictObject({
+              product_id: z.int().positive().describe("The product sold (product_id from get_sales_summary)."),
+              quantity: z.int().min(1).max(MAX_QUANTITY).describe(`How many units, 1 to ${MAX_QUANTITY}.`),
+            }),
+          )
+          .min(1)
+          .max(MAX_ORDER_LINES)
+          .describe(`The order's lines, 1 to ${MAX_ORDER_LINES}, each product at most once.`),
+      }),
+      outputSchema: z.object({
+        order_no: z.string(),
+        order_date: z.string(),
+        customer: z.string(),
+        city: z.string(),
+        lines: z.array(z.record(z.string(), Cell)).describe("Each line: product, quantity, unit_price (the list price copied at sale time) and line_total."),
+        units: z.number(),
+        order_total: z.string(),
+      }),
+      // It adds a new order and changes nothing that exists (not
+      // destructive), but calling it twice records two orders (not
+      // idempotent).
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ customer_id, order_date, lines }) => {
+      // Rules a schema can't express, checked before touching the database,
+      // each with a message that says how to fix the call.
+      const today = new Date().toISOString().slice(0, 10);
+      const date = order_date ?? today;
+      const earliest = new Date(Date.now() - MAX_BACKDATE_DAYS * 86_400_000).toISOString().slice(0, 10);
+      if (date > today) {
+        return toolError(`The order date ${date} is in the future (today is ${today}). Use today's date or leave order_date out.`);
+      }
+      if (date < earliest) {
+        return toolError(`The order date ${date} is more than ${MAX_BACKDATE_DAYS} days ago (the earliest allowed is ${earliest}). Check the date with the user.`);
+      }
+      const seen = new Set<number>();
+      const repeated = lines.map((l) => l.product_id).filter((id) => seen.has(id) || !seen.add(id));
+      if (repeated.length > 0) {
+        return toolError(
+          `Product ${[...new Set(repeated)].join(", ")} appears on more than one line. Put each product on one line with the total quantity, then call again.`,
+        );
+      }
+
+      try {
+        const order = await forTenant(ctx, (db) => createOrder(db, ctx.orgId, { customer_id, order_date: date, lines }), { write: true });
+        const text =
+          `Created order ${order.order_no} for ${order.customer} (${order.city}) on ${order.order_date}: ` +
+          `${order.lines.length} line(s), ${order.units} units, total ${order.order_total}.\n\n` +
+          markdownTable(["product", "quantity", "unit_price", "line_total"], order.lines);
+        return { content: [{ type: "text", text }], structuredContent: { ...order } };
+      } catch (error) {
+        if (error instanceof OrderInputError) return toolError(error.message);
+        // The message only: a database error can quote the row it refused.
+        console.error("create_order failed:", error instanceof Error ? error.message : error);
+        return toolError(
+          "The order couldn't be saved just now, and nothing was recorded. Check list_orders to confirm, then try again in a moment.",
+        );
       }
     },
   );

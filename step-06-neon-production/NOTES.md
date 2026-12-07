@@ -72,6 +72,20 @@ So the config is made with `--caching-disabled`. `npx wrangler hyperdrive get <i
   - Its `customer_id` and `product_id` are what `list_orders` filters by.
 - **Size:** the model sees a short text summary plus `structuredContent`. Neither tool can return thousands of rows, and the descriptions tell the model to use the summary, not page through everything, when it needs totals.
 
+## The write tool: create_order
+
+- **Input:** `customer_id`, an optional `order_date` (today, or up to 365 days back) and 1 to 20 lines of `{ product_id, quantity 1..10000 }`, each product once.
+  - The schema is `strictObject`, so a field the tool doesn't know, such as a `unit_price` the model invents, is refused, not silently dropped.
+  - Rules a schema can't express (a date in the future, the same product twice) get messages that say how to fix the call.
+- **One transaction** (`forTenant(..., { write: true })`), the only write transaction in the server:
+  1. Take a per-company lock (`pg_advisory_xact_lock`), so two orders placed at once get SO-1061 and SO-1062 instead of colliding.
+  2. Find the customer and every product in the caller's company.
+  3. Insert the order, then insert its lines with `unit_price = products.list_price` copied at sale time.
+  4. Check that every line was written. If any step fails, the whole order is rolled back, and nothing half-written is left behind.
+- **Price copied on purpose** (the step 5 design): the order keeps the price it was sold at. A test raises the list price afterwards and checks the old order still shows the old price, while a new order gets the new one.
+- **"Not found" reads the same** whether the customer or product doesn't exist or belongs to another company, so an error never reveals another company's rows (lesson 19.10). A test compares the two messages word for word.
+- **Annotations:** `readOnlyHint: false`, `destructiveHint: false` (it adds and overwrites nothing) and `idempotentHint: false` (two calls make two orders). That's why the description tells the model to confirm with the user first, and to check `list_orders` before retrying after an error.
+
 ## Commands
 
 ```text
