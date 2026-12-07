@@ -53,7 +53,7 @@ The Worker itself holds no connection string: no `DATABASE_URL` secret, nothing 
 
 With caching on, Hyperdrive remembers the answer to a read query, keyed by the SQL text and its parameters, for up to a minute, and hands it to the next identical query. It doesn't know which company the transaction is set to.
 - **Today:** every query passes the company as `$1`, so the cache key would include it.
-- **The risk:** once row-level security filters rows by `current_setting('app.tenant_id')` (later in this step), the same SQL with the same parameters gives different rows for different companies. A cache that doesn't see the setting could hand company A's cached rows to company B (book lesson 19.9).
+- **The risk:** row-level security filters rows by `current_setting('app.tenant_id')` (see below), so the same SQL with the same parameters gives different rows for different companies. A cache that doesn't see the setting could hand company A's cached rows to company B (book lesson 19.9).
 - **Freshness:** a cached read can also be up to a minute stale after `create_order` writes.
 
 So the config is made with `--caching-disabled`. `npx wrangler hyperdrive get <id>` shows `"caching": { "disabled": true }`.
@@ -85,6 +85,61 @@ So the config is made with `--caching-disabled`. `npx wrangler hyperdrive get <i
 - **Price copied on purpose** (the step 5 design): the order keeps the price it was sold at. A test raises the list price afterwards and checks the old order still shows the old price, while a new order gets the new one.
 - **"Not found" reads the same** whether the customer or product doesn't exist or belongs to another company, so an error never reveals another company's rows (lesson 19.10). A test compares the two messages word for word.
 - **Annotations:** `readOnlyHint: false`, `destructiveHint: false` (it adds and overwrites nothing) and `idempotentHint: false` (two calls make two orders). That's why the description tells the model to confirm with the user first, and to check `list_orders` before retrying after an error.
+
+## Row-level security: the database checks the company too
+
+Every query still says `org_id = $1`. Row-level security (migration `0006_row_level_security.sql`, book lessons 19.8 and 19.9) makes the database check the same thing a second time, so one forgotten `WHERE` doesn't become a leak.
+
+- **On every table with an `org_id`:** the five business tables and the five `staging` tables get `ENABLE` and `FORCE ROW LEVEL SECURITY`, and one policy, `company_rows`, for every command and every role:
+  `USING (org_id = current_setting('app.tenant_id', true))` and the same `WITH CHECK`.
+  - `USING` decides which rows a query can see, update or delete. `WITH CHECK` decides which rows it may write.
+- **It fails closed:** with no company set, `current_setting(..., true)` is `NULL`, `org_id = NULL` is never true, and every table looks empty. A tool that forgets to set the company gets nothing, not everything.
+- **`forTenant` sets the company:** every tool runs its queries inside `forTenant(ctx, work)` (`src/db.ts`). It opens a transaction, runs `set_config('app.tenant_id', $1, true)` with the company from the verified token as a parameter, runs the tool's queries and commits. Tools never open a connection themselves.
+- **The owner on Neon:** the prompt expected `FORCE` to apply the policies to the table owner too. On Neon it doesn't: `neondb_owner` is a member of `neon_superuser` and has `BYPASSRLS`, which skips every policy, forced or not. So:
+  - The seed (`scripts/seed-my-company.ts`) still sets the company the same way, copying table by table: it sets the demo company, reads its rows, then sets the new company and inserts them. That keeps it correct on a database where the owner has no `BYPASSRLS`.
+  - The Worker must never use the owner. It reaches Neon only as `stockroom_connector` through Hyperdrive, and `test/roles.test.ts` checks that the connector has no `BYPASSRLS`.
+  - The owner's `BYPASSRLS` is useful in one place: the query check below runs as the owner to take RLS out of the picture on purpose.
+
+### The gaps row-level security leaves (lesson 19.10), and how each is closed
+
+| Gap | How it's closed | Checked by |
+|---|---|---|
+| A "not found" error that differs for "doesn't exist" and "another company's" tells a caller the row exists | `create_order` and the other tools give one message for both | `test/create-order.test.ts`, matrix 4 |
+| A `SECURITY DEFINER` function runs as its owner, who bypasses RLS | None exist, and `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, so a new one isn't callable by the connector by default | matrix 5 |
+| A view that isn't `security_invoker`, or a materialized view, reads with its owner's rights | None the connector can `SELECT` | matrix 5 |
+| `TRUNCATE` ignores row-level security and empties every company at once | Revoked from `PUBLIC`, the connector and the owner on every company table | matrix 5, `test/roles.test.ts` |
+| Rows in logs and errors | `logFailure` (`src/tool-result.ts`) logs only the error's code, table, column, constraint and routine, never its message or `detail` (which quote values), and tools return their own short messages | matrix 5 |
+
+### The data matrix (lesson 19.12)
+
+`test/data-matrix.test.ts` acts as company A against every table and every tool. Company B has rows with the same IDs as A's (customer 1, product 1, order SO-1001), and every one of B's names contains "Zebra", so a leak shows up as that one word. Every check also has a positive control (A must see its own rows), because an empty answer is also what a broken query looks like.
+
+1. **Policies:** every table with an `org_id` has RLS enabled and forced, and exactly the one policy above. A new table with an `org_id` fails here until it gets the policy.
+2. **Reads:** as A, each table shows A's rows and none of B's, even with no `WHERE`. With no company set, each table shows nothing.
+3. **Writes:** as A, inserting a row for B and moving A's rows to B are both refused, and updating or deleting B's rows touches nothing. Every write is rolled back.
+4. **Tools:** every tool the server lists is called as A (a new tool fails until it's added), including `create_order` with IDs only B has.
+5. **Gaps:** the 19.10 table above.
+
+### Planted bugs: which check catches which
+
+Each bug was planted, then `npx vitest run test/data-matrix.test.ts test/query-check.test.ts` was run, and then the bug was removed.
+
+| Planted bug | Data matrix | Query check | What failed |
+|---|---|---|---|
+| 1. The `orders` policy's `WITH CHECK` is `true` (a temporary migration `0007`) | **Caught** | passes | Matrix 1: the policy's check is `true`, not the rule. Matrix 3: as A, a new order for company B went in. |
+| 2. `list_orders` runs its query on a raw connection, outside `forTenant` | **Caught** | passes | Matrix 4: `list_orders` returned "No orders match" for A, because no company was set and RLS hid everything (the positive control). |
+| 3. `list_orders` has no `org_id` in its `WHERE` (`WHERE true` in `PAGE_SQL`) | **Not caught**: all 66 tests pass | **Caught** | Query check: 3 `list_orders` calls returned B's "Zebra Traders" order SO-1001. |
+
+- **Why a `WITH CHECK (true)` matters, and not a missing one:** a policy with no `WITH CHECK` at all would still be safe, because PostgreSQL then checks new rows with `USING`. In bug 1, moving A's rows to B with `UPDATE` was still refused, because that `UPDATE` has a `WHERE`, so PostgreSQL also checks the new row against the policy's `USING`. Only the plain `INSERT` got through.
+- **Why the matrix can't catch bug 3:** row-level security is a second guard. When a query forgets its own `org_id` filter, RLS still hides B's rows, so every tool answers correctly. The bug stays hidden until the day RLS isn't there for that query: a new table without a policy, a role with `BYPASSRLS`, or a `SECURITY DEFINER` function.
+- **The query check** (`test/query-check.test.ts`) catches it. It calls the same functions the tools call (`listOrders`, `runQuestion`, `createOrder`, ...), with the same arguments, as the owner, which has `BYPASSRLS`, inside a transaction that is always rolled back. So each query has only its own `WHERE` to keep B out. It also records every statement and fails if one that touches a company table isn't given A's company as `$1`.
+- **Filters matter:** the unfiltered first page of `list_orders` didn't show the leak, because B's single June order isn't among A's 50 newest orders. The leak appeared with filters (customer 1, product 1, June). That's why both checks call each tool with several filters, including IDs both companies have.
+
+| Check | Catches |
+|---|---|
+| Data matrix | a policy that is missing, not forced or too loose (`WITH CHECK (true)`), a query outside `forTenant`, a tool that leaks or returns nothing |
+| Query check | a tool query without its own `org_id` filter, which RLS would otherwise hide |
+| `test/roles.test.ts` | a connector with `BYPASSRLS`, extra grants, or `TRUNCATE` |
 
 ## Commands
 

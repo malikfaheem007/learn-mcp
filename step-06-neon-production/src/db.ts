@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
+import { logFailure } from "./tool-result";
 
 // The one place the server opens a database connection. Tools call forTenant
 // and never import the driver themselves, so how we connect and how the
@@ -49,10 +50,15 @@ export async function forTenant<T>(
   // requests (book lesson 17.4).
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString, connectionTimeoutMillis: 5_000 });
   // Without a listener, a connection that drops mid-request is an unhandled
-  // error that crashes the whole request. With it, it is logged (the message
-  // only, never row data), and the waiting query fails with an error the tool
-  // can report.
-  client.on("error", (error) => console.error("Postgres connection error:", error.message));
+  // error that crashes the whole request. With it, it is logged (its kind
+  // only, never data: see logFailure), and the waiting query fails with an
+  // error the tool can report. Once we have closed the connection ourselves,
+  // the Workers socket still reports "socket has been closed": that one is
+  // expected, so it isn't logged as a failure.
+  let closing = false;
+  client.on("error", (error) => {
+    if (!closing) logFailure("Postgres connection", error);
+  });
   await client.connect();
   try {
     await client.query(write ? "BEGIN" : "BEGIN READ ONLY");
@@ -71,6 +77,7 @@ export async function forTenant<T>(
       throw error;
     }
   } finally {
+    closing = true;
     await client.end();
   }
 }

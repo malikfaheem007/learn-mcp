@@ -70,6 +70,10 @@ export default defineConfig(async () => {
       // no Hyperdrive pool to keep connections warm, so a test that calls a
       // few tools can take more than Vitest's default 5 seconds.
       testTimeout: 30_000,
+      // The same for beforeAll: seeding a company copies six tables, each a
+      // read and a write (scripts/seed-my-company.ts), while other test files
+      // seed theirs at the same time.
+      hookTimeout: 60_000,
       setupFiles: ["./test/apply-migrations.ts"],
       globalSetup: ["./test/global-setup.ts"],
       // pg is CommonJS: it require()s its own files one by one, and on

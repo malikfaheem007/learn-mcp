@@ -7,7 +7,7 @@ import { BadCursorError, listOrders } from "./orders";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
 import { GROUP_BYS, salesSummary } from "./sales-summary";
 import { describeSchema } from "./schema-info";
-import { toolError } from "./tool-result";
+import { logFailure, toolError } from "./tool-result";
 
 // Stockroom's sales tools: describe_schema, answer_business_question and
 // compare_designs (step 5); list_orders, get_sales_summary and create_order
@@ -106,7 +106,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
           .join("\n\n");
         return { content: [{ type: "text", text }], structuredContent: { tables } };
       } catch (error) {
-        console.error("describe_schema failed:", error instanceof Error ? error.message : error);
+        logFailure("describe_schema", error);
         return toolError(DATABASE_ERROR);
       }
     },
@@ -155,7 +155,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
           structuredContent: { question, about: QUESTIONS[question].about, period, columns, rows },
         };
       } catch (error) {
-        console.error("answer_business_question failed:", error instanceof Error ? error.message : error);
+        logFailure("answer_business_question", error);
         return toolError(DATABASE_ERROR);
       }
     },
@@ -219,7 +219,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
           },
         };
       } catch (error) {
-        console.error("compare_designs failed:", error instanceof Error ? error.message : error);
+        logFailure("compare_designs", error);
         return toolError(DATABASE_ERROR);
       }
     },
@@ -279,7 +279,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         return { content: [{ type: "text", text }], structuredContent: { ...page } };
       } catch (error) {
         if (error instanceof BadCursorError) return toolError(error.message);
-        console.error("list_orders failed:", error instanceof Error ? error.message : error);
+        logFailure("list_orders", error);
         return toolError(DATABASE_ERROR);
       }
     },
@@ -326,7 +326,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
               `${summary.rows.length < totals.groups ? `; showing ${summary.rows.length}` : ""}.\n\n${markdownTable(summary.columns, summary.rows)}`;
         return { content: [{ type: "text", text }], structuredContent: { group_by, period, ...summary } };
       } catch (error) {
-        console.error("get_sales_summary failed:", error instanceof Error ? error.message : error);
+        logFailure("get_sales_summary", error);
         return toolError(DATABASE_ERROR);
       }
     },
@@ -401,8 +401,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         return { content: [{ type: "text", text }], structuredContent: { ...order } };
       } catch (error) {
         if (error instanceof OrderInputError) return toolError(error.message);
-        // The message only: a database error can quote the row it refused.
-        console.error("create_order failed:", error instanceof Error ? error.message : error);
+        logFailure("create_order", error);
         return toolError(
           "The order couldn't be saved just now, and nothing was recorded. Check list_orders to confirm, then try again in a moment.",
         );
