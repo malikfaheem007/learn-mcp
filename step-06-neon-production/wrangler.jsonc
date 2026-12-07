@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-06",
+  "main": "src/index.ts",
+  // The day this step was created. Node.js compatibility is on by default
+  // from 2026-08-04, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-07",
+  "observability": { "enabled": true },
+  // Business data lives in Neon Postgres. Its connection string holds a
+  // password, so it is a secret, never set here: `wrangler secret put
+  // DATABASE_URL` for the deployed Worker, and .dev.vars for local runs.
+  //
+  // Sign-in data only (users, sessions, companies, members, OAuth clients and
+  // tokens), kept by Better Auth. Business data never goes here. This step's
+  // own database, so step 5's sign-ins are untouched. The ID is not a secret.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-06-auth",
+      "database_id": "eff3b76a-f090-4978-bb53-ffe26e40aa9f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // The public address of this Worker. Better Auth uses it as the issuer and
+  // to build its links. Not a secret; BETTER_AUTH_SECRET is set with
+  // `wrangler secret put` and, for local runs, in the git-ignored .dev.vars.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-06.mcp-bootcamp-4821.workers.dev"
+  }
+}
