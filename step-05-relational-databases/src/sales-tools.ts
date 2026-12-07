@@ -65,7 +65,7 @@ export function registerSalesTools(server: McpServer, orgId: string): void {
     {
       title: "Describe the sales database",
       description:
-        "Describes how your company's sales data is organised: each table's purpose, its columns (type, required), its primary key, its foreign keys (the links between tables), its unique and check rules, and how many rows your company has in it. Use it when the user asks how the data is structured, what a table or column means, how the tables link, or why the design is normalized. It returns no sales figures and no sample rows; for numbers use answer_business_question. Set include_flat_sheet to also describe staging.flat_sales, the original spreadsheet.",
+        "Describes how your company's sales data is organised: each table's purpose, its columns (type, required), its primary key, its foreign keys (the links between tables), its unique and check rules, and how many rows your company has in it. Use it when the user asks how the data is structured, what a table or column means, or how the tables link. It returns structure only: no sales figures and no sample rows. For numbers use answer_business_question. For why the old spreadsheet was a problem (a customer with two cities or two emails, a product in two categories), use compare_designs, which shows the actual rows that disagree. Set include_flat_sheet to also list the spreadsheet's columns.",
       inputSchema: z.object({
         include_flat_sheet: z
           .boolean()
@@ -149,7 +149,7 @@ export function registerSalesTools(server: McpServer, orgId: string): void {
     {
       title: "Compare the spreadsheet with the normalized design",
       description:
-        "Asks one question twice for your company: of staging.flat_sales, the spreadsheet the sales arrived in, and of the normalized tables (customers, categories, products, orders, order_items). It lists every row where the two answers differ and explains which anomaly or broken normal form causes it. Use it when the user asks why the spreadsheet was a problem, why normalization matters, or why the old sheet gave a customer two cities, two emails, or a product two categories. For ordinary sales questions use answer_business_question instead.",
+        "Asks one question twice for your company: of staging.flat_sales, the spreadsheet the sales arrived in, and of the normalized tables (customers, categories, products, orders, order_items). It lists every row where the two answers differ and explains which anomaly or broken normal form causes it. Use it whenever the user asks why the old spreadsheet was a problem, why normalization matters, or why the old sheet gave a customer two cities, two emails, or a product two categories: it answers from the company's real rows, not from general knowledge. For ordinary sales questions use answer_business_question instead.",
       inputSchema: z.object({
         question: z.enum(COMPARISON_NAMES).describe(`Which question to ask of both designs:\n${comparisonList}`),
       }),

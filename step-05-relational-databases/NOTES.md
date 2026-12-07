@@ -1,6 +1,6 @@
 # Step 05 notes
 
-Live MCP URL: _(added after the deploy in prompt 7)_
+Live MCP URL: https://learn-mcp-step-05.mcp-bootcamp-4821.workers.dev/mcp
 
 ## What it is
 

@@ -2,7 +2,7 @@
 // or ChatGPT. Better Auth redirects to them during the OAuth flow:
 //
 // 1. /sign-in: sign in, or create an account, with email and password.
-// 2. /consent: allow (or deny) the app access to your notes.
+// 2. /consent: allow (or deny) the app access to your company's sales data.
 //
 // Both pages get a signed query string from Better Auth (client_id, scope,
 // sig, ...). They send it back unchanged as `oauth_query`, which lets Better
@@ -85,9 +85,9 @@ const POST_AND_FOLLOW = `
 
 export function signInPage(): Response {
   return page(
-    "Sign in to Stockroom notes",
-    `<h1>Sign in to Stockroom notes</h1>
-<p class="muted">An app is asking to use your notes. Sign in, or create an account, to continue.</p>
+    "Sign in to Stockroom sales",
+    `<h1>Sign in to Stockroom sales</h1>
+<p class="muted">An app is asking to read your company's sales data. Sign in, or create an account, to continue.</p>
 <form id="form">
   <label id="name-row" hidden>Your name <input id="name" autocomplete="name" maxlength="100"></label>
   <label>Email <input id="email" type="email" autocomplete="email" required></label>
@@ -123,12 +123,12 @@ export function signInPage(): Response {
 
 export function consentPage(): Response {
   return page(
-    "Allow access to your notes?",
-    `<h1>Allow access to your notes?</h1>
-<p>This app wants to use your Stockroom notes:</p>
+    "Allow access to your sales data?",
+    `<h1>Allow access to your sales data?</h1>
+<p>This app wants to use your company's Stockroom sales data:</p>
 <p><code id="client"></code></p>
 <p class="muted">Requested access: <span id="scope"></span></p>
-<p class="muted">It will act as you, in your company, and can read, create and delete your notes. Only allow apps you trust.</p>
+<p class="muted">It will act as you, in your company, and can read your company's sales, customers and products. It can't change them. Only allow apps you trust.</p>
 <button id="allow" type="button">Allow</button>
 <button id="deny" type="button">Deny</button>
 <p id="error" class="error" role="alert"></p>`,
