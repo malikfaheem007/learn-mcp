@@ -141,6 +141,36 @@ Each bug was planted, then `npx vitest run test/data-matrix.test.ts test/query-c
 | Query check | a tool query without its own `org_id` filter, which RLS would otherwise hide |
 | `test/roles.test.ts` | a connector with `BYPASSRLS`, extra grants, or `TRUNCATE` |
 
+## Deployed
+
+- **Live `/mcp` URL:** https://learn-mcp-step-06.mcp-bootcamp-4821.workers.dev/mcp
+- **Data:** the `step-06` Neon branch, with every migration up to `0006_row_level_security.sql` applied (`npm run db:migrate:step-06`). The Neon project's default branch, `production`, stays empty, because every `npm test` run branches from it and checks it starts from zero.
+- **Secrets:** the Worker has one secret, `BETTER_AUTH_SECRET`, generated for production only (not the one in `.dev.vars`) and uploaded with the deploy (`wrangler deploy --secrets-file`) from a temporary file that was deleted straight after. The Worker has no database connection string: its only way to Neon is the `HYPERDRIVE` binding.
+- **Checked after the deploy:** `POST /mcp` without a token answers `401`. As the connector on `step-06`, with no company set, `orders` shows 0 rows, and set to the demo company it shows that company's 60 orders and no other company's.
+
+- **Tried in Claude and ChatGPT** (signed in as the same user, so the same company): paging through all 60 orders, the product filter, summaries by month, customer and product, and two new orders, SO-1061 from Claude ([claude.png](claude.png)) and SO-1062 from ChatGPT. ChatGPT's first page started with Claude's SO-1061 ([chatgpt.png](chatgpt.png)), and its revenue total was Claude's earlier total plus that order. Both clients asked before placing an order, and `customer_id` 999 got "Customer 999 not found in your company". On `step-06`, both orders' lines carry the product's list price at the time of sale, and the company has 62 orders.
+- **A gap the clients noticed:** no tool shows one order's lines. `list_orders` gives each order's line count, units and total only.
+
+### Seeding my company
+
+My company is created in the step 6 sign-in database (`learn-mcp-step-06-auth`) when I first sign in through Claude. Then:
+
+1. Find its org ID (use the email I signed up with):
+
+   ```bash
+   npx wrangler d1 execute learn-mcp-step-06-auth --remote --command "SELECT o.id, o.name FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId WHERE u.email = 'you@example.com'"
+   ```
+
+2. Copy the demo data into it on the `step-06` branch: `npm run db:seed:step-06 -- <org id>`.
+
+### Did the requests go through Hyperdrive?
+
+- **By design:** the Worker's bindings are `DB` (D1, sign-in only), `HYPERDRIVE` and two auth values. There is no `DATABASE_URL`, so a tool can't reach Neon any other way.
+- **The config:** `npx wrangler hyperdrive get 348b4e885440432289daf350e8634f03` shows the `step-06` host, the user `stockroom_connector` and `"caching": { "disabled": true }`.
+- **The dashboard:** Cloudflare dashboard, **Storage & databases**, **Hyperdrive**, `learn-mcp-step-06`, **Metrics**. After about eleven tool calls in Claude it showed 60 queries, 17.03 kB of results, 3 ms latency and 0 errors ([hyperdrive-metrics.png](hyperdrive-metrics.png)). That fits the calls: each one sends `BEGIN`, `set_config`, the tool's own one or two queries and `COMMIT`.
+- **Neon's side:** `SELECT usename, application_name, count(*) FROM pg_stat_activity WHERE datname = 'neondb' GROUP BY 1, 2` on the `step-06` branch. After trying the tools in Claude, the only connections (apart from the one running the check) were 4 from `stockroom_connector` with `application_name` = `Cloudflare Hyperdrive`: Hyperdrive's pool, reused across tool calls, and none from `neondb_owner`.
+- **Live:** `npx wrangler tail learn-mcp-step-06` shows each `/mcp` request while I use the tools.
+
 ## Commands
 
 ```text
@@ -151,3 +181,8 @@ npm run db:connector:step-06    # new connector password, step-06 -> .env.step-0
 npm run hyperdrive -- create    # once; then put the ID in wrangler.jsonc
 npm run hyperdrive -- update    # after db:connector:step-06
 ```
+## Reflection
+
+- **What I learned:** Before this step I thought I didn't know how to do this, but now I understand that it is all easy, for example Hyperdrive.
+- **What was hard, and how I got past it:** At first I thought the problem was in the connector in claude.ai, but the real cause turned out to be Chrome. I fixed it by turning off "Use secure DNS" in Chrome.
+- **What I will learn next on my own:** I will start with step 7, and on my own I will learn about the performance of row-level security.
