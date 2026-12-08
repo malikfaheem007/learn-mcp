@@ -3,6 +3,9 @@
 //
 //   npm run db:seed -- <your org id>           -> the dev branch (.env.step-07-dev)
 //   npm run db:seed:step-07 -- <your org id>   -> the step-07 branch (.env.step-07)
+//   npm run db:seed:step-07 -- <org id> --database RETAIL
+//                                               -> a dedicated company's own database
+//                                                  (TENANT_DATABASE_URL_RETAIL)
 //
 // Your org ID is your company's ID in the sign-in database (D1). See NOTES.md,
 // "Seeding my company", for the one command that looks it up.
@@ -79,10 +82,20 @@ export async function seedCompany(db: Client, orgId: string): Promise<Record<str
 
 // Run from the command line, not when imported (the tests import seedCompany).
 if (import.meta.main) {
-  const orgId = process.argv[2] ?? "";
-  const url = process.env.DATABASE_URL;
+  const args = process.argv.slice(2);
+  // --database <NAME> seeds a dedicated company in its own database, the one
+  // its tenants row names (HYPERDRIVE_<NAME>). Without it: the shared one.
+  const flag = args.indexOf("--database");
+  const name = flag === -1 ? undefined : (args[flag + 1] ?? "").toUpperCase();
+  if (name !== undefined && !/^[A-Z0-9_]{1,40}$/.test(name)) {
+    console.error("Give the database's name after --database, for example: --database RETAIL");
+    process.exit(1);
+  }
+  const orgId = args.find((arg, i) => !arg.startsWith("--") && (flag === -1 || i !== flag + 1)) ?? "";
+  const variable = name ? `TENANT_DATABASE_URL_${name}` : "DATABASE_URL";
+  const url = process.env[variable];
   if (!url || !url.startsWith("postgres")) {
-    console.error("DATABASE_URL is not set. Put the owner's Neon connection string in .env.step-07-dev or .env.step-07.");
+    console.error(`${variable} is not set. Put the owner's Neon connection string in .env.step-07-dev or .env.step-07.`);
     process.exit(1);
   }
   if (!orgId) {

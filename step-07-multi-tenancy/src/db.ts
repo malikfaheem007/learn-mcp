@@ -139,5 +139,19 @@ export async function forTenant<T>(
   { write = false }: { write?: boolean } = {},
 ): Promise<T> {
   if (!ctx.orgId) throw new Error("forTenant needs the company from the verified token");
-  return inTransaction(connectionStringFor(ctx.database), ctx.orgId, work, write);
+  const started = Date.now();
+  let outcome = "error";
+  try {
+    const result = await inTransaction(connectionStringFor(ctx.database), ctx.orgId, work, write);
+    outcome = "ok";
+    return result;
+  } finally {
+    // One line per transaction: which company, which database, read or
+    // write, how it ended and how long it took. Never a query, a value or a
+    // row (lesson 19.10). It is how an operator sees, in `wrangler tail` or
+    // Workers Logs, which database a company's request reached.
+    console.log(
+      JSON.stringify({ event: "db.transaction", org: ctx.orgId, database: ctx.database, write, outcome, ms: Date.now() - started }),
+    );
+  }
 }
