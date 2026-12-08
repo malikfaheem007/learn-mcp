@@ -4,7 +4,7 @@ import { seedCompany } from "../scripts/seed-my-company";
 import { forTenant, placementOf, SHARED_DATABASE } from "../src/db";
 import { resolveTenant, resumeTenant, envelopeOf } from "../src/tenant";
 import { callWithToken, newIdentity, signedUp, textOf, tokenOf, type Identity } from "./helpers";
-import { withOwner } from "./owner-db";
+import { placeCompany, withOwner } from "./owner-db";
 // The tool modules' source text, for the last check in this file.
 import compareDesigns from "../src/compare-designs.ts?raw";
 import createOrder from "../src/create-order.ts?raw";
@@ -25,20 +25,7 @@ import schemaInfo from "../src/schema-info.ts?raw";
 const RETAIL = "HYPERDRIVE_RETAIL";
 const DEDICATED = env.TEST_DEDICATED_OWNER_DATABASE_URL;
 
-// Puts a company on a tier, as scripts/set-tier.ts does: the owner writes the
-// company's row in the SHARED database's tenants table.
-async function place(orgId: string, binding: string | null): Promise<void> {
-  await withOwner(async (db) => {
-    await db.query("BEGIN");
-    await db.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
-    await db.query(
-      `INSERT INTO tenants (org_id, tier, database_binding) VALUES ($1, $2, $3)
-       ON CONFLICT (org_id) DO UPDATE SET tier = EXCLUDED.tier, database_binding = EXCLUDED.database_binding, updated_at = now()`,
-      [orgId, binding ? "dedicated" : "shared", binding],
-    );
-    await db.query("COMMIT");
-  });
-}
+const place = placeCompany;
 
 // Copies the demo sales into a company, in the database given.
 async function seedIn(orgId: string, connectionString: string): Promise<void> {

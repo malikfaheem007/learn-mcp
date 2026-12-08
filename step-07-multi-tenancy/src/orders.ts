@@ -19,12 +19,21 @@ export interface OrderFilters {
   product_id: number | null; // orders with at least one line of this product
 }
 
-// What a cursor holds: where the last page ended, and the filters it was made
-// for. It is opaque to the model (base64url JSON), and it is checked like any
-// other input: it can only pick a position in the caller's own orders, never
-// widen what the caller may see.
+// What a cursor holds: where the last page ended, the filters it was made
+// for, and whose list it is. It is opaque to the model (base64url JSON), and
+// it is checked like any other input: it can only pick a position in the
+// caller's own orders, never widen what the caller may see.
+//
+// Version 2 (step 7) is bound to the company and the user it was made for
+// (book 18.12, rule 4). Another company's cursor could never show that
+// company's rows anyway, because the query uses the caller's company, but it
+// is refused outright, so a cursor that travels (pasted into another chat,
+// shared between people) is caught, not quietly reinterpreted. Version 1
+// cursors, made before the binding, are refused too: start from page one.
 const Cursor = z.object({
-  v: z.literal(1),
+  v: z.literal(2),
+  // A short fingerprint of company and user, not the IDs themselves.
+  b: z.string().regex(/^[0-9a-f]{16}$/),
   d: z.iso.date(), // order_date of the last row shown
   id: z.int().positive(), // order_id of the last row shown
   f: z.object({
@@ -44,7 +53,14 @@ function encodeCursor(cursor: Cursor): string {
   return btoa(JSON.stringify(cursor)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function decodeCursor(text: string, filters: OrderFilters): Cursor {
+// The fingerprint of whose list a cursor belongs to. A hash, so the IDs
+// don't sit readable in a string the model sees.
+async function ownerOf(orgId: string, userId: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`list_orders:${orgId}:${userId}`));
+  return [...new Uint8Array(digest).slice(0, 8)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function decodeCursor(text: string, filters: OrderFilters, owner: string): Promise<Cursor> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(atob(text.replace(/-/g, "+").replace(/_/g, "/")));
@@ -54,6 +70,11 @@ function decodeCursor(text: string, filters: OrderFilters): Cursor {
   const cursor = Cursor.safeParse(parsed);
   if (!cursor.success) {
     throw new BadCursorError("That cursor isn't one list_orders gave out. Call list_orders again without a cursor to start from the newest orders.");
+  }
+  if (cursor.data.b !== owner) {
+    throw new BadCursorError(
+      "That cursor was made for another person or company. Call list_orders again without a cursor to start from the newest orders.",
+    );
   }
   // A cursor continues one particular list. With other filters its position
   // would mean something else, so it is refused rather than guessed at.
@@ -118,8 +139,11 @@ export async function listOrders(
   filters: OrderFilters,
   pageSize: number,
   cursorText: string | undefined,
+  // The caller, from the tenant context: the cursor is bound to them.
+  userId: string,
 ): Promise<OrderPage> {
-  const after = cursorText ? decodeCursor(cursorText, filters) : null;
+  const owner = await ownerOf(orgId, userId);
+  const after = cursorText ? await decodeCursor(cursorText, filters, owner) : null;
   const base = [orgId, filters.from, filters.to, filters.customer_id, filters.product_id];
 
   const { rows } = await db.query(PAGE_SQL, [...base, after?.d ?? null, after?.id ?? null, pageSize]);
@@ -127,7 +151,7 @@ export async function listOrders(
   const shown = rows.slice(0, pageSize);
   const last = shown.at(-1);
   const next_cursor =
-    hasMore && last ? encodeCursor({ v: 1, d: String(last.order_date), id: Number(last.order_id), f: filters }) : null;
+    hasMore && last ? encodeCursor({ v: 2, b: owner, d: String(last.order_date), id: Number(last.order_id), f: filters }) : null;
 
   let total_matching: number | null = null;
   if (!after) total_matching = (await db.query<{ total: number }>(COUNT_SQL, base)).rows[0]?.total ?? 0;

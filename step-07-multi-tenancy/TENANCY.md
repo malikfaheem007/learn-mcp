@@ -102,7 +102,7 @@ The book keeps two choices apart (18.9 and 19.7):
 | **`list_company_members`** (`src/index.ts`) | Reads D1 `member` and `user` for `who.orgId`, admin only. | Uses the tenant context. Joined by `invite_member` and `remove_member`, also admin only, writing through Better Auth's database adapter with the company from the context (prompt 5). |
 | **Company settings** | None. | `get_company_settings` and admin-only `update_company_settings`: one row per company in Neon under RLS. There is no shared default: a company without a row is a loading error (19.11). |
 | **Workers KV** | None. | The settings cache under `tenantKey(ctx, "settings")` = `org:<orgId>:settings`, cleared on update. Every KV key is built by `tenantKey`, never by hand. |
-| **`list_orders` cursor** (`src/orders.ts`) | Holds the position and the filters, not the company or the person. Company B can't read A's rows with A's cursor (the query filters by company), but the cursor isn't bound to its owner. | Cursor version 2 also holds the company and the user, and is refused with "start again from page one" if either differs from the token (book 18.12, rule 4). |
+| **`list_orders` cursor** (`src/orders.ts`) | Holds the position and the filters, not the company or the person. Company B can't read A's rows with A's cursor (the query filters by company), but the cursor isn't bound to its owner. | Done: cursor version 2 holds a fingerprint (a hash) of the company and the user, and is refused if either differs from the token (book 18.12, rule 4). |
 | **`create_order` lock** | `pg_advisory_xact_lock(hashtext('stockroom.create_order'), hashtext(orgId))`: already one lock per company. | Unchanged. |
 | **Errors** | "Not found" reads the same for a missing row and another company's row. Errors never quote values. | Unchanged, and checked again by the cross-tenant suite. |
 | **Logs** (`logFailure` in `src/tool-result.ts`) | On failure only: the error's code, table and constraint. No company, no values. | One line per tool call naming the company, the user, the tool, the outcome and the duration. Never the token, the inputs or the result (book 18.12, rule 6). |
@@ -110,6 +110,34 @@ The book keeps two choices apart (18.9 and 19.7):
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
 | **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-07` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
 | **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11. |
+
+## Cross-tenant test results
+
+**Run:** 2026-12-08, `npm test`. All 14 test files and 279 tests passed. 55 of them are in `test/tenancy/cross-tenant.test.ts`, on a throwaway Neon branch.
+
+**Set-up:**
+- **Company A** is on the shared tier. Its rows are in the shared database.
+- **Company B** is on the dedicated tier: its row in the tenants table points at `HYPERDRIVE_RETAIL`, and its rows are only in that database.
+- **A person** who belongs to both companies.
+
+**How every attempt runs:** with a real access token, through the real `/mcp` route: token check, tenant context, tenant router.
+
+**How a leak is detected:**
+- B's data always contains "Zebra", or its settings values (ZAR, 98765).
+- A's data contains "Quetta", SO-1060 or PKR.
+- Every check also has a positive control: the company's own data must come back.
+
+| # | Attempt | Result |
+|---|---|---|
+| 1 | Every one of the 12 tools as A, with IDs both companies use (1), IDs only B has (77) and B's member's email; then the same as B against A | Refused or empty every time, with no leak in either direction (24 tests, one per tool and company). The test also fails if a new tool is added and not tried. |
+| 2 | Guessed IDs: B's customer 77, B's product 77, B's member's email, and B's `list_orders` cursor | Each answer reads word for word like the answer for an ID or email nobody has, so A can't learn that B has it. B's cursor is refused: "made for another person or company". |
+| 3 | Resources and prompts: `resources/list`, `prompts/list`, and URIs and a prompt name guessed from B (`stockroom://companies/<B>/orders`, `note://org:<B>/1`, `kv://org:<B>:settings`, `sales_report`) | The server offers no resources or prompts, so every read fails, and nothing of B's comes back. |
+| 4 | KV keys | Each company's settings are cached under its own key, and A gets only its own (PKR, never ZAR). `tenantKey` can't build `org:<B>:...` from A's context, whatever the parts. Listing A's prefix shows nothing of B's. |
+| 5 | A query with its `WHERE` clause removed, on 7 company tables | **Row-level security still blocks it:** <br>• A sees only A in the shared database, and B only B in its own. <br>• Even when sent to B's database by a simulated router bug, A sees nothing. <br>• A can't see B's row in the tenants table. |
+| 6 | Switching to a company the user isn't in | **Every way in is refused:** <br>• A token naming B for A's user: 403. <br>• `org_id`, `company_id` or `tenant` as a tool argument: refused. <br>• B in A's user's session: `companyForToken` gives A instead. <br>• `set-active` to B for an outsider's session: refused by Better Auth. <br>• Background work resumed for B as A's user: `resumeTenant` returns null. |
+| 7 | Access after removal | **B's admin removes the shared person from B:** <br>• Their still-valid token for B gets 403 on the very next call, and no data. <br>• Their access to A is unchanged. <br>• B can no longer go into their token. |
+
+**What the suite changed:** `list_orders` cursors are now version 2, bound to the company and user that made them, as planned in the touchpoint table above. A version 1 cursor is refused, with "start again from page one".
 
 ## Known gaps, accepted for now
 

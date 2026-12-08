@@ -267,7 +267,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       }
       const filters = { from: from ?? null, to: to ?? null, customer_id: customer_id ?? null, product_id: product_id ?? null };
       try {
-        const page = await forTenant(ctx, (db) => listOrders(db, ctx.orgId, filters, page_size, cursor));
+        const page = await forTenant(ctx, (db) => listOrders(db, ctx.orgId, filters, page_size, cursor, ctx.userId));
         const lines = page.orders.map(
           (o) => `- ${o.order_no} | ${o.order_date} | ${o.customer} (${o.city}) | ${o.lines} line(s), ${o.units} units | ${o.order_total}`,
         );

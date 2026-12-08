@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CONNECTOR_ROLE } from "../scripts/set-connector-password";
 import { forTenant } from "../src/db";
 import { logFailure } from "../src/tool-result";
-import { LEAK, seedTwoCompanies } from "./fixtures";
+import { B_SETTINGS, LEAK, seedTwoCompanies } from "./fixtures";
 import { addMember, callTool, connectAs, newIdentity, type ToolResult } from "./helpers";
 import { withOwner } from "./owner-db";
 
@@ -184,8 +184,6 @@ describe("matrix 3b: company_settings as company A", () => {
 type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean };
 const rows = (r: ToolResult) => (r.structuredContent?.rows ?? []) as unknown[];
 const notError = (r: ToolResult) => !r.isError;
-// B's settings values (test/fixtures.ts); A's answers must never hold them.
-const B_SETTINGS = /ZAR|98765/;
 const QUESTIONS = ["monthly_revenue", "top_products", "best_customers", "revenue_by_category", "revenue_by_city", "order_summary",
   "largest_orders", "price_changes", "slow_products", "lapsed_customers"];
 const COMPARISONS = ["customer_cities", "product_categories", "best_customers", "revenue_by_city", "revenue_by_category"];

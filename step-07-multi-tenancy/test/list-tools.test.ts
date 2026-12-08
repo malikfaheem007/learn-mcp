@@ -132,17 +132,23 @@ describe("list_orders", () => {
     expect(textOf(moved)).toContain("different filters");
   });
 
-  it("shows each company only its own orders, even with another company's cursor", async () => {
+  it("shows each company only its own orders, and refuses another company's or person's cursor", async () => {
     const b = await callTool(companyB, "list_orders", {});
     expect(page(b).orders).toEqual([
       expect.objectContaining({ order_no: "SO-1", customer: "Gilgit Books", city: "Gilgit", order_total: "600.00" }),
     ]);
     expect(page(b).total_matching).toBe(1);
 
-    // A cursor is only a position; used by B it still shows only B's rows.
+    // A's cursor is bound to A's company and user: B gets a refusal, and
+    // nothing of A's.
     const aCursor = page(await callTool(companyA, "list_orders", { page_size: 2 })).next_cursor;
     const bWithA = await callTool(companyB, "list_orders", { page_size: 2, cursor: aCursor });
+    expect(bWithA.isError).toBe(true);
+    expect(textOf(bWithA)).toContain("made for another person or company");
     expect(JSON.stringify(bWithA)).not.toMatch(/Quetta|Karachi|Lahore|Peshawar|SO-10/);
+    // So does another person in A's own company.
+    const colleague = { ...companyA, userId: `user-${crypto.randomUUID()}` };
+    expect(textOf(await callTool(colleague, "list_orders", { page_size: 2, cursor: aCursor }))).toContain("made for another person or company");
   });
 });
 

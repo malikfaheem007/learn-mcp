@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { companyForToken, needsCompanyPicker } from "../src/auth";
 import { tenantKey } from "../src/tenant";
-import { addMember, callTool, callWithToken, newIdentity, signedUp, textOf, tokenFor, tokenOf, type Identity } from "./helpers";
+import { addMember, callTool, callWithToken, newIdentity, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity } from "./helpers";
 import { withOwner } from "./owner-db";
 
 // The company tools (src/company-tools.ts): list_my_companies, the
@@ -23,35 +23,6 @@ async function alsoMemberOf(who: Identity, orgId: string, role: Identity["role"]
       now,
     ),
   ]);
-}
-
-// A browser on this server's pages: keeps its cookies between requests, and
-// sends the Origin Better Auth checks on every POST that carries a cookie.
-function browser() {
-  const cookies = new Map<string, string>();
-  return async (path: string, body?: unknown): Promise<Response> => {
-    const headers = new Headers({ Host: "localhost", Origin: "http://localhost" });
-    if (body !== undefined) headers.set("Content-Type", "application/json");
-    if (cookies.size > 0) headers.set("Cookie", [...cookies].map(([k, v]) => `${k}=${v}`).join("; "));
-    const response = await exports.default.fetch(
-      new Request(`http://localhost${path}`, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body) }),
-    );
-    for (const line of response.headers.getSetCookie()) {
-      const [pair] = line.split(";");
-      const at = pair!.indexOf("=");
-      cookies.set(pair!.slice(0, at), pair!.slice(at + 1));
-    }
-    return response;
-  };
-}
-
-// Someone who creates an account on the /invitations page.
-async function signUpInBrowser(email: string) {
-  const send = browser();
-  const res = await send("/api/auth/sign-up/email", { name: "Invited Person", email, password: "a-long-test-password" });
-  expect(res.status, await res.clone().text()).toBe(200);
-  const user = await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(email).first<{ id: string }>();
-  return { send, userId: user!.id };
 }
 
 const verify = (email: string) => env.DB.prepare("UPDATE user SET emailVerified = 1 WHERE email = ?").bind(email).run();

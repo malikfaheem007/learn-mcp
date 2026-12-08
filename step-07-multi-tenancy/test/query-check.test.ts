@@ -71,7 +71,7 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
         { from: null, to: null, customer_id: null, product_id: 1 },
         { from: "2026-06-01", to: "2026-06-30", customer_id: null, product_id: null },
       ] satisfies OrderFilters[]
-    ).map((f) => [`list_orders ${JSON.stringify(f)}`, (db: Db) => listOrders(db, A, f, 50, undefined)]),
+    ).map((f) => [`list_orders ${JSON.stringify(f)}`, (db: Db) => listOrders(db, A, f, 50, undefined, "user-query-check")]),
   ),
   ...Object.fromEntries(GROUP_BYS.map((g) => [`get_sales_summary ${g}`, (db: Db) => salesSummary(db, A, g, ALL_TIME, 25)])),
   get_company_settings: (db) => readSettings(db, A),

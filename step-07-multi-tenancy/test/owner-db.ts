@@ -19,3 +19,18 @@ export async function withOwner<T>(work: (db: Client) => Promise<T>, connectionS
     await client.end();
   }
 }
+
+// Puts a company on a tier, as scripts/set-tier.ts does: the owner writes the
+// company's row in the SHARED database's tenants table. null = shared.
+export async function placeCompany(orgId: string, binding: string | null): Promise<void> {
+  await withOwner(async (db) => {
+    await db.query("BEGIN");
+    await db.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
+    await db.query(
+      `INSERT INTO tenants (org_id, tier, database_binding) VALUES ($1, $2, $3)
+       ON CONFLICT (org_id) DO UPDATE SET tier = EXCLUDED.tier, database_binding = EXCLUDED.database_binding, updated_at = now()`,
+      [orgId, binding ? "dedicated" : "shared", binding],
+    );
+    await db.query("COMMIT");
+  });
+}

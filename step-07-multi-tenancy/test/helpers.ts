@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { env, exports } from "cloudflare:workers";
+import { expect } from "vitest";
 import { createAuth } from "../src/auth";
 import { callMcpAs } from "../src/index";
 import type { Role, TenantContext } from "../src/tenant";
@@ -118,4 +119,35 @@ export async function callWithToken(token: string, name: string, args: Record<st
   } catch (error) {
     return { isError: true, content: [{ type: "text", text: String(error) }] };
   }
+}
+
+// ------------------------------------------------- a browser on the pages
+
+// A browser on this server's pages: keeps its cookies between requests, and
+// sends the Origin Better Auth checks on every POST that carries a cookie.
+export function browser() {
+  const cookies = new Map<string, string>();
+  return async (path: string, body?: unknown): Promise<Response> => {
+    const headers = new Headers({ Host: "localhost", Origin: "http://localhost" });
+    if (body !== undefined) headers.set("Content-Type", "application/json");
+    if (cookies.size > 0) headers.set("Cookie", [...cookies].map(([k, v]) => `${k}=${v}`).join("; "));
+    const response = await exports.default.fetch(
+      new Request(`http://localhost${path}`, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body) }),
+    );
+    for (const line of response.headers.getSetCookie()) {
+      const [pair] = line.split(";");
+      const at = pair!.indexOf("=");
+      cookies.set(pair!.slice(0, at), pair!.slice(at + 1));
+    }
+    return response;
+  };
+}
+
+// Someone who creates an account on the /invitations page.
+export async function signUpInBrowser(email: string) {
+  const send = browser();
+  const res = await send("/api/auth/sign-up/email", { name: "Invited Person", email, password: "a-long-test-password" });
+  expect(res.status, await res.clone().text()).toBe(200);
+  const user = await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(email).first<{ id: string }>();
+  return { send, userId: user!.id };
 }
