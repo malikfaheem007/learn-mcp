@@ -1,0 +1,40 @@
+{
+  "name": "learn-mcp-step-07",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "wrangler types && tsc",
+    "test": "vitest run",
+    "db:migrate": "node --env-file=.env.step-07-dev scripts/migrate.ts",
+    "db:migrate:step-07": "node --env-file=.env.step-07 scripts/migrate.ts",
+    "db:seed": "node --env-file=.env.step-07-dev scripts/seed-my-company.ts",
+    "db:seed:step-07": "node --env-file=.env.step-07 scripts/seed-my-company.ts",
+    "db:connector": "node --env-file=.env.step-07-dev scripts/set-connector-password.ts .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
+    "db:connector:step-07": "node --env-file=.env.step-07 scripts/set-connector-password.ts .env.step-07 CONNECTOR_DATABASE_URL",
+    "hyperdrive": "node --env-file=.env.step-07 scripts/hyperdrive.ts"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.34.1",
+    "better-auth": "1.7.29",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.3",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.29",
+    "kysely": "0.29.9",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.171.0"
+  }
+}

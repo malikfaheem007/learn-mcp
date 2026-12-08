@@ -1,0 +1,110 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { COMPARISON_NAMES, runComparison } from "../src/compare-designs";
+import { createOrder, OrderInputError } from "../src/create-order";
+import type { Db } from "../src/db";
+import { listOrders, type OrderFilters } from "../src/orders";
+import { QUESTION_NAMES, runQuestion } from "../src/questions";
+import { GROUP_BYS, salesSummary } from "../src/sales-summary";
+import { describeSchema } from "../src/schema-info";
+import { LEAK, seedTwoCompanies } from "./fixtures";
+import { newIdentity } from "./helpers";
+import { withOwner } from "./owner-db";
+
+// The check of the queries themselves, which the data matrix can't do.
+//
+// Row-level security is a second guard. If a tool's query forgets its own
+// "org_id = $1", RLS still hides the other company's rows, so every tool
+// answers correctly and the data matrix passes: the bug is invisible until
+// the day RLS is off for that table (a new table without a policy, a role
+// with BYPASSRLS, a SECURITY DEFINER function). This test takes RLS away: it
+// runs every tool's query code as the owner, which has BYPASSRLS on Neon, so
+// each query has only its own WHERE clauses to keep company B out.
+//
+// It calls the same functions the tools call (src/questions.ts,
+// src/orders.ts, ...), with the same arguments, and records every statement
+// they send.
+
+const A = newIdentity("member").orgId;
+const B = newIdentity("member").orgId;
+const ALL_TIME = { from: null, to: null };
+
+// The tables that hold company rows. A statement that reads or writes one of
+// them must be given the company.
+const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf)\b/;
+
+type Sent = { sql: string; params: unknown[] };
+
+// Runs `work` as the owner with RLS out of the picture, inside a transaction
+// that is always rolled back (create_order writes), recording each statement.
+async function withoutRls<T>(work: (db: Db) => Promise<T>): Promise<{ result: T; sent: Sent[] }> {
+  return withOwner(async (client) => {
+    const sent: Sent[] = [];
+    const recording = new Proxy(client, {
+      get(target, key, receiver) {
+        if (key !== "query") return Reflect.get(target, key, receiver);
+        return (sql: string, params: unknown[] = []) => {
+          sent.push({ sql, params });
+          return target.query(sql, params);
+        };
+      },
+    }) as Db;
+    await client.query("BEGIN");
+    try {
+      return { result: await work(recording), sent };
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+}
+
+// Every query the tools run, as company A.
+const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
+  ...Object.fromEntries(QUESTION_NAMES.map((q) => [`answer_business_question ${q}`, (db: Db) => runQuestion(db, A, q, ALL_TIME, 25)])),
+  ...Object.fromEntries(COMPARISON_NAMES.map((q) => [`compare_designs ${q}`, (db: Db) => runComparison(db, A, q)])),
+  describe_schema: (db) => describeSchema(db, A, true),
+  ...Object.fromEntries(
+    (
+      [
+        { from: null, to: null, customer_id: null, product_id: null },
+        { from: null, to: null, customer_id: 1, product_id: null },
+        { from: null, to: null, customer_id: null, product_id: 1 },
+        { from: "2026-06-01", to: "2026-06-30", customer_id: null, product_id: null },
+      ] satisfies OrderFilters[]
+    ).map((f) => [`list_orders ${JSON.stringify(f)}`, (db: Db) => listOrders(db, A, f, 50, undefined)]),
+  ),
+  ...Object.fromEntries(GROUP_BYS.map((g) => [`get_sales_summary ${g}`, (db: Db) => salesSummary(db, A, g, ALL_TIME, 25)])),
+  "create_order (A's customer 1 and product 1)": (db) =>
+    createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }),
+};
+
+beforeAll(() => seedTwoCompanies(A, B));
+
+describe("the query check (RLS out of the way)", () => {
+  it("really runs without row-level security: the owner has BYPASSRLS", async () => {
+    // If this ever fails, the checks below prove nothing: RLS would be
+    // hiding B's rows from them too.
+    const [me] = await withOwner(async (db) => (await db.query("SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user")).rows);
+    expect(me).toEqual({ rolbypassrls: true });
+    // And B's rows are there to be leaked.
+    const { result } = await withoutRls(async (db) => (await db.query("SELECT count(*)::int AS n FROM orders WHERE org_id = $1", [B])).rows[0]);
+    expect(result).toEqual({ n: 1 });
+  });
+
+  it.each(Object.keys(RUNS))("%s: keeps company B out by its own WHERE clauses", async (name) => {
+    const { result, sent } = await withoutRls(RUNS[name]!);
+    expect(JSON.stringify(result), `${name} returned another company's rows`).not.toMatch(LEAK);
+    // And every statement that touches a company table was given A as $1.
+    for (const { sql, params } of sent) {
+      if (COMPANY_TABLE.test(sql)) expect(params[0], `${name} sent a query without the company:\n${sql}`).toBe(A);
+    }
+  });
+
+  it("create_order: finds B's customer and product nowhere, even without RLS", async () => {
+    for (const order of [
+      { customer_id: 77, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] },
+      { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 77, quantity: 1 }] },
+    ]) {
+      await expect(withoutRls((db) => createOrder(db, A, order))).rejects.toThrow(OrderInputError);
+    }
+  });
+});
