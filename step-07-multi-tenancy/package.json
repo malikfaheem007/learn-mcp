@@ -8,13 +8,17 @@
     "deploy": "wrangler deploy",
     "typecheck": "wrangler types && tsc",
     "test": "vitest run",
-    "db:migrate": "node --env-file=.env.step-07-dev scripts/migrate.ts",
-    "db:migrate:step-07": "node --env-file=.env.step-07 scripts/migrate.ts",
+    "db:migrate": "node --env-file=.env.step-07-dev scripts/migrate-all.ts",
+    "db:migrate:step-07": "node --env-file=.env.step-07 scripts/migrate-all.ts",
     "db:seed": "node --env-file=.env.step-07-dev scripts/seed-my-company.ts",
     "db:seed:step-07": "node --env-file=.env.step-07 scripts/seed-my-company.ts",
     "db:connector": "node --env-file=.env.step-07-dev scripts/set-connector-password.ts .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
     "db:connector:step-07": "node --env-file=.env.step-07 scripts/set-connector-password.ts .env.step-07 CONNECTOR_DATABASE_URL",
-    "hyperdrive": "node --env-file=.env.step-07 scripts/hyperdrive.ts"
+    "db:connector:retail": "node --env-file=.env.step-07-dev scripts/set-connector-password.ts .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_RETAIL TENANT_DATABASE_URL_RETAIL",
+    "db:connector:retail:step-07": "node --env-file=.env.step-07 scripts/set-connector-password.ts .env.step-07 TENANT_CONNECTOR_URL_RETAIL TENANT_DATABASE_URL_RETAIL",
+    "hyperdrive": "node --env-file=.env.step-07 scripts/hyperdrive.ts",
+    "tenant:tier": "node --env-file=.env.step-07-dev scripts/set-tier.ts",
+    "tenant:tier:step-07": "node --env-file=.env.step-07 scripts/set-tier.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

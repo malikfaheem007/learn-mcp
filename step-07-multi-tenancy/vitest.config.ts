@@ -1,5 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { builtinModules } from "node:module";
+import { Client } from "pg";
 import { defineConfig } from "vitest/config";
 import { migrate } from "./scripts/migrate.ts";
 import { setConnectorPassword } from "./scripts/set-connector-password.ts";
@@ -13,6 +14,38 @@ import { createTestBranch, deleteTestBranch } from "./test/neon-branch.ts";
 //   connects to it as the connector role, exactly as the deployed Worker
 //   does; the owner's string is a separate test-only binding for fixtures.
 //   test/global-setup.ts deletes the branch afterwards.
+// - A dedicated company: a second database on the same branch, tenant_retail,
+//   stands in for an enterprise company's own Neon project. It gets the same
+//   migrations and its own Hyperdrive binding, HYPERDRIVE_RETAIL, so the
+//   tenant router is tested exactly as deployed: the router only ever sees a
+//   binding's connection string, never which project is behind it.
+
+// The dedicated test database (see test/router.test.ts). Its binding,
+// HYPERDRIVE_RETAIL, is the one wrangler.jsonc declares; here it points at
+// tenant_retail on this run's branch instead of the real retail project.
+const DEDICATED_DATABASE = "tenant_retail";
+
+// The same connection string, for another database on the same branch.
+function onDatabase(connectionString: string, database: string): string {
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
+// Creates the dedicated test database on this run's branch. The branch is
+// new and empty, so the database never exists already.
+async function createDatabase(ownerUrl: string, database: string): Promise<void> {
+  const client = new Client({ connectionString: ownerUrl });
+  client.on("error", (error) => console.error("Postgres connection error:", error.message));
+  await client.connect();
+  try {
+    // CREATE DATABASE takes no parameters; the name is a constant above.
+    await client.query(`CREATE DATABASE ${database}`);
+  } finally {
+    await client.end();
+  }
+}
+
 export default defineConfig(async () => {
   const migrations = await readD1Migrations("./migrations");
 
@@ -21,6 +54,7 @@ export default defineConfig(async () => {
   process.env.TEST_BRANCH_ID = branch.id;
   process.env.TEST_BRANCH_NAME = branch.name;
   let connectorUrl: string;
+  let dedicatedOwnerUrl: string;
   try {
     const { skipped } = await migrate(branch.connectionString);
     // The default branch must stay empty, so every run proves the
@@ -33,6 +67,12 @@ export default defineConfig(async () => {
     // Migration 0005 made the role without a password; give it one for this
     // run only. The branch, and the password with it, is deleted afterwards.
     connectorUrl = await setConnectorPassword(branch.connectionString);
+
+    // The dedicated company's database gets the very same migrations, as
+    // npm run db:migrate does for every tenant database.
+    await createDatabase(branch.connectionString, DEDICATED_DATABASE);
+    dedicatedOwnerUrl = onDatabase(branch.connectionString, DEDICATED_DATABASE);
+    await migrate(dedicatedOwnerUrl);
   } catch (error) {
     // No test will run, so global-setup's clean-up won't either.
     await deleteTestBranch(branch.id);
@@ -42,13 +82,17 @@ export default defineConfig(async () => {
   // The local Hyperdrive string for this run, in place of the dev branch's
   // one that `npm run dev` reads from .env.
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connectorUrl;
+  // Roles belong to the whole branch, so the connector's name and password
+  // work on the dedicated database too; only the database name changes.
+  const dedicatedConnectorUrl = onDatabase(connectorUrl, DEDICATED_DATABASE);
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_RETAIL = dedicatedConnectorUrl;
 
   return {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
-          hyperdrives: { HYPERDRIVE: connectorUrl },
+          hyperdrives: { HYPERDRIVE: connectorUrl, HYPERDRIVE_RETAIL: dedicatedConnectorUrl },
           bindings: {
             TEST_MIGRATIONS: migrations,
             // Test-only values, not real secrets: the test Worker never
@@ -57,6 +101,8 @@ export default defineConfig(async () => {
             BETTER_AUTH_URL: "http://localhost",
             // The owner's string, for fixtures only (test/owner-db.ts).
             TEST_OWNER_DATABASE_URL: branch.connectionString,
+            // The same, for the dedicated company's database.
+            TEST_DEDICATED_OWNER_DATABASE_URL: dedicatedOwnerUrl,
             // Lets a test check that it really is on this run's branch, not
             // the dev branch.
             TEST_DATABASE_HOST: new URL(branch.connectionString).host,

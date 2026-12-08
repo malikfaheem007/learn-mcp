@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
+import { createAuth } from "../src/auth";
 import { callMcpAs } from "../src/index";
 import type { Role, TenantContext } from "../src/tenant";
 
@@ -9,7 +10,7 @@ export type Identity = TenantContext;
 
 // A new user in their own made-up company, unless a company is given.
 export function newIdentity(role: Role = "admin", orgId = `org-${crypto.randomUUID()}`): Identity {
-  return { userId: `user-${crypto.randomUUID()}`, orgId, role, tier: "shared", requestId: `test-${crypto.randomUUID()}` };
+  return { userId: `user-${crypto.randomUUID()}`, orgId, role, tier: "shared", database: "HYPERDRIVE", requestId: `test-${crypto.randomUUID()}` };
 }
 
 // An MCP client that talks to the server as `identity`, with no network.
@@ -65,4 +66,56 @@ export async function addMember(identity: Identity, name: string, email: string)
       `INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)`,
     ).bind(crypto.randomUUID(), identity.orgId, identity.userId, identity.role, now),
   ]);
+}
+
+// ------------------------------------------------ real tokens through /mcp
+
+// A user who really is in the sign-in database.
+export async function signedUp(role: Identity["role"], orgId?: string): Promise<Identity> {
+  const who = newIdentity(role, orgId);
+  await addMember(who, `Tenant ${role}`, `${who.userId}@example.com`);
+  return who;
+}
+
+// An access token for /mcp, like the one consent issues. `claims` can leave
+// out or change the company to build tokens the server must refuse.
+export async function tokenFor(claims: Record<string, unknown>): Promise<string> {
+  const auth = createAuth(env);
+  const { baseURL } = await auth.$context;
+  const now = Math.floor(Date.now() / 1000);
+  const { token } = await auth.api.signJWT({
+    body: {
+      payload: {
+        iss: baseURL,
+        aud: "http://localhost/mcp",
+        azp: "https://client.example/oauth/client.json",
+        scope: "openid",
+        iat: now,
+        exp: now + 300,
+        ...claims,
+      },
+    },
+  });
+  return token;
+}
+export const tokenOf = (who: Identity) => tokenFor({ sub: who.userId, org_id: who.orgId });
+
+// Calls a tool through the real /mcp route with a bearer token, as Claude
+// would. A refused request comes back as an error result.
+export async function callWithToken(token: string, name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  const client = new Client({ name: "step-07-token-test", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
+    fetch: (url, init) => {
+      const request = new Request(url, init);
+      request.headers.set("Host", "localhost");
+      request.headers.set("Authorization", `Bearer ${token}`);
+      return exports.default.fetch(request);
+    },
+  });
+  try {
+    await client.connect(transport);
+    return (await client.callTool({ name, arguments: args })) as ToolResult;
+  } catch (error) {
+    return { isError: true, content: [{ type: "text", text: String(error) }] };
+  }
 }

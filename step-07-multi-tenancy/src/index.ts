@@ -7,7 +7,7 @@ import { createAuth } from "./auth";
 import { consentPage, signInPage } from "./pages";
 import { registerSalesTools } from "./sales-tools";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
-import { toolError } from "./tool-result";
+import { logFailure, toolError } from "./tool-result";
 
 // Stockroom's sales server (since step 5). Business data lives in
 // Neon Postgres, reached only through Hyperdrive and src/db.ts as the
@@ -157,7 +157,19 @@ export default {
         async (req, claims) => {
           // Once per request: the company from the token, and the user's
           // membership and role from the database right now.
-          const result = await resolveTenant(env.DB, claims);
+          // Then where the company's data lives (the tenant router reads the
+          // tenants table). If that can't be read, no tool can run safely, so
+          // the request stops here with a clear "try again", not a crash.
+          let result: Awaited<ReturnType<typeof resolveTenant>>;
+          try {
+            result = await resolveTenant(env.DB, claims);
+          } catch (error) {
+            logFailure("resolveTenant", error);
+            return Response.json(
+              { error: "temporarily_unavailable", error_description: "Stockroom can't reach your company's data right now. Try again in a minute." },
+              { status: 503, headers: { "Retry-After": "30" } },
+            );
+          }
           if ("refused" in result) {
             const { status, error, description } = result.refused;
             // A 401 tells the client to sign in again, and where to start.

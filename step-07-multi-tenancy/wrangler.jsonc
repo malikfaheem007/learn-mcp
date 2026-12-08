@@ -16,10 +16,22 @@
   // takes the step-07-dev branch's connector string from the git-ignored .env
   // (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE, written by
   // `npm run db:connector`). Never put a connection string in this file.
+  //
+  // One binding per tenant database (TENANCY.md). HYPERDRIVE is the shared
+  // database; HYPERDRIVE_<NAME> is a dedicated company's own Neon project,
+  // made with `npm run hyperdrive -- create <NAME>`. The tenant router
+  // (src/db.ts) picks one per request from the tenants table.
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
       "id": "67adc5732e8042b4a42f5250f48f8c52"
+    },
+    {
+      // The retail company's own project, stockroom-tenant-retail.
+      // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_RETAIL
+      // in .env (its dev branch), written by `npm run db:connector:retail`.
+      "binding": "HYPERDRIVE_RETAIL",
+      "id": "102e1af845984903b04a37c98d29f4e7"
     }
   ],
   //

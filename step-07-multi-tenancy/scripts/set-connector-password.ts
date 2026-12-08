@@ -10,6 +10,15 @@
 // Both connect as the owner role (DATABASE_URL from .env.step-07-dev or
 // .env.step-07), because only the owner may change the connector's password.
 //
+// A dedicated company's database is its own Neon project, with its own
+// connector role and password. The third argument names the variable holding
+// that database's owner string:
+//
+//   npm run db:connector:retail           -> .env, the local string for
+//                                            HYPERDRIVE_RETAIL
+//   npm run db:connector:retail:step-07   -> .env.step-07, for its Hyperdrive
+//                                            config (npm run hyperdrive -- create RETAIL)
+//
 // Running it again sets a NEW password, so anything using the old one stops
 // working: after `db:connector:step-07`, run `npm run hyperdrive -- update`.
 
@@ -56,17 +65,18 @@ function writeSetting(file: string, key: string, value: string): void {
   writeFileSync(file, `${lines.join("\n").replace(/\n*$/, "")}\n`);
 }
 
-// Run from the command line: node scripts/set-connector-password.ts <file> <KEY>
+// Run from the command line:
+//   node scripts/set-connector-password.ts <file> <KEY> [OWNER_URL_VARIABLE]
 if (import.meta.main) {
-  const [file, key] = process.argv.slice(2);
-  const ownerUrl = process.env.DATABASE_URL;
+  const [file, key, ownerVariable = "DATABASE_URL"] = process.argv.slice(2);
+  const ownerUrl = /^[A-Z0-9_]+$/.test(ownerVariable) ? process.env[ownerVariable] : undefined;
   // Only git-ignored files (.gitignore covers .env and .env.*).
   if (!file || !key || !/^\.env(\.[a-z0-9-]+)?$/.test(file) || !/^[A-Z_]+$/.test(key)) {
-    console.error("Usage: node scripts/set-connector-password.ts <.env file> <KEY>");
+    console.error("Usage: node scripts/set-connector-password.ts <.env file> <KEY> [OWNER_URL_VARIABLE]");
     process.exit(1);
   }
   if (!ownerUrl?.startsWith("postgres")) {
-    console.error("DATABASE_URL (the owner's connection string) is not set: see .env.step-07-dev or .env.step-07.");
+    console.error(`${ownerVariable} (the owner's connection string) is not set: see .env.step-07-dev or .env.step-07.`);
     process.exit(1);
   }
   console.log(`Setting a new password for ${CONNECTOR_ROLE} on ${new URL(ownerUrl).host}`);

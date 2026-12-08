@@ -7,7 +7,7 @@ import { withOwner } from "./owner-db";
 // only way into the database, so its limits are checked on every run, on this
 // run's own throwaway branch.
 
-const tenant = { orgId: `org-roles-test-${crypto.randomUUID()}` };
+const tenant = { orgId: `org-roles-test-${crypto.randomUUID()}`, database: "HYPERDRIVE" };
 
 // The one thing that must never be true: BYPASSRLS skips every row-level
 // security policy (book lesson 19.8). A role made in the Neon console or API
@@ -55,6 +55,9 @@ describe("the connector role", () => {
       { t: "public.order_items", rights: readWrite },
       { t: "public.orders", rights: readWrite },
       { t: "public.products", rights: readWrite },
+      // Read only: the tenant router reads a company's placement, and only
+      // the owner (scripts/set-tier.ts) may move a company.
+      { t: "public.tenants", rights: "SELECT" },
       { t: "staging.flat_sales", rights: "SELECT" },
     ]);
   });

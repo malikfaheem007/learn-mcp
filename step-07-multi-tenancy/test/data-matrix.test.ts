@@ -59,7 +59,7 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.categories", "public.customers", "public.order_items", "public.orders", "public.products",
+      "public.categories", "public.customers", "public.order_items", "public.orders", "public.products", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
     for (const t of tables) {

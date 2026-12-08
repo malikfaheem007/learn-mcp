@@ -1,9 +1,7 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { createAuth } from "../src/auth";
 import { envelopeOf, isAdmin, resolveTenant, resumeTenant, TenantEnvelope, tenantKey, tenantObjectName } from "../src/tenant";
-import { addMember, callTool, connectAs, newIdentity, textOf, type Identity, type ToolResult } from "./helpers";
+import { callTool, callWithToken, connectAs, newIdentity, signedUp, textOf, tokenFor, tokenOf } from "./helpers";
 
 // The tenant module (src/tenant.ts): one tenant context per request, built
 // from the verified token and the membership table.
@@ -13,35 +11,6 @@ import { addMember, callTool, connectAs, newIdentity, textOf, type Identity, typ
 // has no HTTP route), through the real /mcp route: the same signature,
 // issuer, audience and expiry checks Claude's and ChatGPT's tokens pass.
 
-// A user who really is in the sign-in database.
-async function signedUp(role: Identity["role"], orgId?: string): Promise<Identity> {
-  const who = newIdentity(role, orgId);
-  await addMember(who, `Tenant ${role}`, `${who.userId}@example.com`);
-  return who;
-}
-
-// An access token for /mcp, like the one consent issues. `claims` can leave
-// out or change the company to build tokens the server must refuse.
-async function tokenFor(claims: Record<string, unknown>): Promise<string> {
-  const auth = createAuth(env);
-  const { baseURL } = await auth.$context;
-  const now = Math.floor(Date.now() / 1000);
-  const { token } = await auth.api.signJWT({
-    body: {
-      payload: {
-        iss: baseURL,
-        aud: "http://localhost/mcp",
-        azp: "https://client.example/oauth/client.json",
-        scope: "openid",
-        iat: now,
-        exp: now + 300,
-        ...claims,
-      },
-    },
-  });
-  return token;
-}
-const tokenOf = (who: Identity) => tokenFor({ sub: who.userId, org_id: who.orgId });
 
 // Sends one request to the real Worker with a bearer token.
 function postMcp(token: string): Promise<Response> {
@@ -56,26 +25,6 @@ function postMcp(token: string): Promise<Response> {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   });
   return exports.default.fetch(request);
-}
-
-// Calls a tool through the real /mcp route with a bearer token, as Claude
-// would. A refused request comes back as an error result.
-async function callWithToken(token: string, name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
-  const client = new Client({ name: "step-07-token-test", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
-    fetch: (url, init) => {
-      const request = new Request(url, init);
-      request.headers.set("Host", "localhost");
-      request.headers.set("Authorization", `Bearer ${token}`);
-      return exports.default.fetch(request);
-    },
-  });
-  try {
-    await client.connect(transport);
-    return (await client.callTool({ name, arguments: args })) as ToolResult;
-  } catch (error) {
-    return { isError: true, content: [{ type: "text", text: String(error) }] };
-  }
 }
 
 // ------------------------------------------------------------ real tokens
@@ -167,7 +116,7 @@ describe("resolveTenant", () => {
   it("builds one frozen context: company from the token, role from the database", async () => {
     const admin = await signedUp("admin");
     const result = await resolveTenant(env.DB, { sub: admin.userId, org_id: admin.orgId }, "req-1");
-    expect(result).toEqual({ ctx: { orgId: admin.orgId, userId: admin.userId, role: "admin", tier: "shared", requestId: "req-1" } });
+    expect(result).toEqual({ ctx: { orgId: admin.orgId, userId: admin.userId, role: "admin", tier: "shared", database: "HYPERDRIVE", requestId: "req-1" } });
     if (!("ctx" in result)) throw new Error("refused");
     expect(Object.isFrozen(result.ctx)).toBe(true);
     expect(isAdmin(result.ctx)).toBe(true);
@@ -249,7 +198,7 @@ describe("TenantEnvelope", () => {
   it("is re-checked when the work runs: the current role, or nothing once the user has left", async () => {
     const admin = await signedUp("admin");
     const envelope = envelopeOf(admin);
-    expect(await resumeTenant(env.DB, envelope)).toEqual({ ...admin, tier: "shared" });
+    expect(await resumeTenant(env.DB, envelope)).toEqual({ ...admin, tier: "shared", database: "HYPERDRIVE" });
 
     await env.DB.prepare("UPDATE member SET role = 'member' WHERE userId = ?").bind(admin.userId).run();
     expect((await resumeTenant(env.DB, envelope))?.role).toBe("member");

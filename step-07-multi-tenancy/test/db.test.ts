@@ -9,7 +9,7 @@ import { withOwner } from "./owner-db";
 // reaches it through the HYPERDRIVE binding as the connector role; fixtures
 // use the owner (test/owner-db.ts).
 
-const tenant = () => ({ orgId: `org-db-test-${crypto.randomUUID()}` });
+const tenant = () => ({ orgId: `org-db-test-${crypto.randomUUID()}`, database: "HYPERDRIVE" });
 
 describe("the connection through Hyperdrive", () => {
   it("connects as the connector role, never the owner", async () => {

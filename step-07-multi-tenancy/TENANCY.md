@@ -51,6 +51,28 @@ The book keeps two choices apart (18.9 and 19.7):
    - **Tools don't know the tier:** they keep calling `forTenant(ctx, work)` and never see which database they reached.
 5. **Migrations run across every tenant database.** One command applies `db/migrations/` to the shared database and to every dedicated one, and each keeps its own `schema_migrations` ledger, so an edited migration is refused everywhere.
 
+## How the tenant router is built
+
+- **`tenants` table** (migration `0007`). It holds one row per company that is *not* on the default tier: `org_id`, `tier` (`shared` or `dedicated`) and `database_binding` (`HYPERDRIVE_<NAME>`).
+  - **No row** means the company is on the shared tier.
+  - **CHECK constraints** make a dedicated row always name a binding, and a shared row never.
+  - **Row-level security** protects it like every company table, so the connector sees only its own company's row.
+  - **Read only** for the connector: only the owner writes it, through `npm run tenant:tier`, so no tool call can move a company.
+- **Router** (`src/db.ts`).
+  - `placementOf(orgId)` reads the company's row once per request in a read-only transaction, with the company set. `resolveTenant` and `resumeTenant` put the result in the context as `tier` and `database`.
+  - `forTenant(ctx, work)` opens `ctx.database`'s Hyperdrive binding and runs the same transaction as before.
+  - **No fallback:** a binding that isn't `HYPERDRIVE` or `HYPERDRIVE_<NAME>`, or that the Worker doesn't have, is an error. It never falls back to the shared database, because that would write an enterprise company's rows into the shared tables.
+  - **If the tenants table can't be read,** `/mcp` answers 503 "try again" before any tool runs.
+- **Tools don't know the tier.** They receive the context and pass it to `forTenant`. `test/router.test.ts` fails if any tool module mentions the tier, a binding, a connection string or the driver.
+- **Migrations** (`scripts/migrate-all.ts`).
+  - Applies `db/migrations/` to `DATABASE_URL`, then to every `TENANT_DATABASE_URL_<NAME>` in the env file, each with its own ledger.
+  - Fails if the tenants table places a company on a binding the file has no string for, so no tenant database is left behind.
+- **Moving a company** (`scripts/set-tier.ts`).
+  - Refuses while the company still has rows in the database it is leaving, because it doesn't copy data.
+  - Copying a company's rows is a separate, checked job, written when a real company moves.
+- **Tests.** A second database on the test branch (`tenant_retail`, with the same migrations, behind `HYPERDRIVE_RETAIL`) stands in for the dedicated project. The router only ever sees a binding's connection string, so the code path is the one deployed.
+- **The demo company exists in every tenant database.** Migration `0001` loads its sample rows wherever it runs. They are sample data and belong to the `demo` company only, so no customer can see them.
+
 ## Where the server touches company data, and how each gets the tenant context
 
 **The rule (book 18.10):** the company comes only from the verified token. It never comes from a header, the address, a tool input or anything the model writes. No tool takes an `org_id` or `user_id` as input (checked: none of the seven tools' input schemas has one).
@@ -69,7 +91,7 @@ The book keeps two choices apart (18.9 and 19.7):
 | **Logs** (`logFailure` in `src/tool-result.ts`) | On failure only: the error's code, table and constraint. No company, no values. | One line per tool call naming the company, the user, the tool, the outcome and the duration. Never the token, the inputs or the result (book 18.12, rule 6). |
 | **Resources and prompts** | None registered in step 6. | Any added later gets the same context through `buildServer`. No resource URI carries a company ID. |
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
-| **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate:all` across every tenant database. The seed keeps setting the company. |
+| **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-07` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
 | **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11. |
 
 ## Known gaps, accepted for now

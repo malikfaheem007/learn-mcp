@@ -1,6 +1,7 @@
 import type { JWTPayload } from "jose";
 import { z } from "zod";
 import { ORG_CLAIM } from "./auth";
+import { placementOf } from "./db";
 
 // The tenant module: the one place that works out which company a request is
 // for, who is asking and what they may do there (TENANCY.md). Every tool gets
@@ -26,6 +27,10 @@ export interface TenantContext {
   readonly userId: string;
   readonly role: Role;
   readonly tier: Tier;
+  // The Hyperdrive binding of the company's database: "HYPERDRIVE" for the
+  // shared tier, "HYPERDRIVE_<NAME>" for a dedicated company. Only src/db.ts
+  // reads it (and the tier); tools pass the context on without looking.
+  readonly database: string;
   // One ID per request, carried into logs and background work, so a queue
   // message or a Workflow run can be traced back to the call that started it.
   readonly requestId: string;
@@ -55,12 +60,6 @@ async function currentRole(db: D1Database, orgId: string, userId: string): Promi
   // A role this server doesn't know gets no rights at all, rather than
   // being treated as a member or an admin by accident.
   return ROLES.has(member.role) ? (member.role as Role) : null;
-}
-
-// Every company is on the shared tier until the tenant router (prompt 4)
-// reads each company's tier from the tenants table.
-async function tierOf(_orgId: string): Promise<Tier> {
-  return "shared";
 }
 
 // Turns a verified token's claims into the request's tenant context. The
@@ -93,7 +92,10 @@ export async function resolveTenant(
       },
     };
   }
-  const ctx: TenantContext = { orgId, userId, role, tier: await tierOf(orgId), requestId };
+  // Membership is checked first, so a removed member never reaches Neon.
+  // Then the tenant router says where this company's data lives.
+  const { tier, database } = await placementOf(orgId);
+  const ctx: TenantContext = { orgId, userId, role, tier, database, requestId };
   // Frozen, so no handler can change whose request this is.
   return { ctx: Object.freeze(ctx) };
 }
@@ -149,5 +151,8 @@ export async function resumeTenant(db: D1Database, envelope: unknown): Promise<T
   const { orgId, userId, requestId } = parsed.data;
   const role = await currentRole(db, orgId, userId);
   if (!role) return null;
-  return Object.freeze({ orgId, userId, role, tier: await tierOf(orgId), requestId });
+  // Looked up again too: the company may have moved database since the
+  // work was queued.
+  const { tier, database } = await placementOf(orgId);
+  return Object.freeze({ orgId, userId, role, tier, database, requestId });
 }

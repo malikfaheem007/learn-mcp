@@ -1,12 +1,17 @@
-// Creates or updates this step's Hyperdrive config, which pools the Worker's
-// connections to the step-07 Neon branch.
+// Creates or updates a Hyperdrive config: the shared one, which pools the
+// Worker's connections to the step-07 Neon branch, or a dedicated company's.
 //
 //   npm run hyperdrive -- create   once, then put the printed ID in wrangler.jsonc
 //   npm run hyperdrive -- update   after `npm run db:connector:step-07` set a
 //                                  new password for the connector role
 //
-// It reads CONNECTOR_DATABASE_URL from the git-ignored .env.step-07 (written by
-// db:connector:step-07) and runs Wrangler directly, without a shell, so the
+//   npm run hyperdrive -- create RETAIL   a dedicated company's config,
+//   npm run hyperdrive -- update RETAIL   learn-mcp-step-07-retail, for the
+//                                         binding HYPERDRIVE_RETAIL
+//
+// It reads CONNECTOR_DATABASE_URL (or, for a dedicated company,
+// TENANT_CONNECTOR_URL_<NAME>) from the git-ignored .env.step-07 (written by
+// db:connector:step-07 or db:connector:<name>:step-07) and runs Wrangler directly, without a shell, so the
 // password never passes through a shell or a pipe. It prints only the ID.
 //
 // The choices, all on purpose:
@@ -28,20 +33,25 @@ import { CONNECTOR_ROLE } from "./set-connector-password.ts";
 
 export const HYPERDRIVE_NAME = "learn-mcp-step-07";
 
-const action = process.argv[2];
-const connector = process.env.CONNECTOR_DATABASE_URL;
-if (action !== "create" && action !== "update") {
-  console.error("Usage: npm run hyperdrive -- create | update");
+const [action, tenant] = process.argv.slice(2);
+if ((action !== "create" && action !== "update") || (tenant !== undefined && !/^[A-Z0-9_]{1,40}$/.test(tenant))) {
+  console.error("Usage: npm run hyperdrive -- create | update [NAME of a dedicated company's database, e.g. RETAIL]");
   process.exit(1);
 }
+// The shared config, or one dedicated company's.
+const binding = tenant ? `HYPERDRIVE_${tenant}` : "HYPERDRIVE";
+const configName = tenant ? `${HYPERDRIVE_NAME}-${tenant.toLowerCase().replaceAll("_", "-")}` : HYPERDRIVE_NAME;
+const connectorKey = tenant ? `TENANT_CONNECTOR_URL_${tenant}` : "CONNECTOR_DATABASE_URL";
+const connector = process.env[connectorKey];
 if (!connector?.startsWith("postgres")) {
-  console.error("CONNECTOR_DATABASE_URL is not set in .env.step-07: run `npm run db:connector:step-07` first.");
+  const script = tenant ? `db:connector:${tenant.toLowerCase()}:step-07` : "db:connector:step-07";
+  console.error(`${connectorKey} is not set in .env.step-07: run \`npm run ${script}\` first.`);
   process.exit(1);
 }
 
 const url = new URL(connector);
 if (decodeURIComponent(url.username) !== CONNECTOR_ROLE) {
-  console.error(`CONNECTOR_DATABASE_URL must use the ${CONNECTOR_ROLE} role, not ${url.username}.`);
+  console.error(`${connectorKey} must use the ${CONNECTOR_ROLE} role, not ${url.username}.`);
   process.exit(1);
 }
 if (url.hostname.includes("-pooler")) {
@@ -52,12 +62,14 @@ url.search = ""; // sslmode goes in its own flag below
 
 const args = ["hyperdrive"];
 if (action === "create") {
-  args.push("create", HYPERDRIVE_NAME);
+  args.push("create", configName);
 } else {
-  // The ID already in wrangler.jsonc (a "hyperdrive" entry with an "id").
-  const id = /"hyperdrive"[\s\S]*?"id"\s*:\s*"([0-9a-f]{32})"/.exec(readFileSync("wrangler.jsonc", "utf8"))?.[1];
+  // The ID already in wrangler.jsonc: the "hyperdrive" entry for this binding.
+  const entries = readFileSync("wrangler.jsonc", "utf8").match(/\{[^{}]*"binding"\s*:\s*"HYPERDRIVE[A-Z0-9_]*"[^{}]*\}/g) ?? [];
+  const entry = entries.find((e) => e.includes(`"${binding}"`));
+  const id = entry && /"id"\s*:\s*"([0-9a-f]{32})"/.exec(entry)?.[1];
   if (!id) {
-    console.error("No Hyperdrive ID in wrangler.jsonc yet: run `npm run hyperdrive -- create` first.");
+    console.error(`No Hyperdrive ID for ${binding} in wrangler.jsonc yet: run \`npm run hyperdrive -- create${tenant ? ` ${tenant}` : ""}\` first.`);
     process.exit(1);
   }
   args.push("update", id);
@@ -74,5 +86,5 @@ if (run.status !== 0 || !id) {
   console.error(`wrangler hyperdrive ${action} failed:\n${output.trim()}`);
   process.exit(1);
 }
-console.log(`Hyperdrive config ${HYPERDRIVE_NAME} ${action}d: ${id} (caching disabled, sslmode require).`);
-if (action === "create") console.log(`Put this ID in wrangler.jsonc under "hyperdrive".`);
+console.log(`Hyperdrive config ${configName} ${action}d: ${id} (caching disabled, sslmode require).`);
+if (action === "create") console.log(`Put this ID in wrangler.jsonc under "hyperdrive", with the binding "${binding}".`);
