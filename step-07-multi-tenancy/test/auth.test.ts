@@ -1,6 +1,5 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { resolveIdentity } from "../src/index";
 import { addMember, connectAs, newIdentity } from "./helpers";
 
 // Sends a request to the real Worker, the way Claude or ChatGPT would.
@@ -44,29 +43,8 @@ describe("signing in", () => {
   });
 });
 
-describe("who is calling", () => {
-  it("takes the role from the membership table on every request", async () => {
-    const admin = newIdentity("admin");
-    await addMember(admin, "Ali", `ali-${admin.userId}@example.com`);
-    const claims = { sub: admin.userId, org_id: admin.orgId };
-    expect(await resolveIdentity(env.DB, claims)).toEqual(admin);
-
-    // Demoted: the next request sees the new role, whatever the token says.
-    await env.DB.prepare("UPDATE member SET role = 'member' WHERE userId = ?").bind(admin.userId).run();
-    expect((await resolveIdentity(env.DB, claims))?.role).toBe("member");
-
-    // Removed from the company: no identity, so /mcp refuses with 403.
-    await env.DB.prepare("DELETE FROM member WHERE userId = ?").bind(admin.userId).run();
-    expect(await resolveIdentity(env.DB, claims)).toBeNull();
-  });
-
-  it("refuses a token for a company the user does not belong to", async () => {
-    const user = newIdentity("admin");
-    await addMember(user, "Sara", `sara-${user.userId}@example.com`);
-    expect(await resolveIdentity(env.DB, { sub: user.userId, org_id: "org-someone-else" })).toBeNull();
-    expect(await resolveIdentity(env.DB, { sub: user.userId })).toBeNull();
-  });
-});
+// Who is calling (membership and role on every request, removed and demoted
+// users, real tokens) is tested in test/tenant.test.ts.
 
 describe("the notes from steps 2 to 4 are gone", () => {
   it("offers no notes tools, resources or prompts any more", async () => {

@@ -2,11 +2,11 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { McpServer, type AuthInfo, type McpRequestContext } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
-import type { JWTPayload } from "jose";
 import { z } from "zod";
-import { createAuth, ORG_CLAIM } from "./auth";
+import { createAuth } from "./auth";
 import { consentPage, signInPage } from "./pages";
 import { registerSalesTools } from "./sales-tools";
+import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
 import { toolError } from "./tool-result";
 
 // Stockroom's sales server (since step 5). Business data lives in
@@ -14,51 +14,24 @@ import { toolError } from "./tool-result";
 // least-privilege connector role, and sign-in data stays in D1. The sales
 // tools are in src/sales-tools.ts.
 
-// Company roles that may use admin-only tools. Better Auth's built-in
-// "owner" role has every admin right, so it counts too.
-const ADMIN_ROLES = new Set(["admin", "owner"]);
-
 // ------------------------------------------------------------- identity
 
-// Who is calling, as the server worked it out for this one request. It comes
-// only from the verified access token and the database, never from anything
-// the model sends, so a tool can trust it.
-export interface Identity {
-  userId: string;
-  orgId: string;
-  role: string;
-}
-
-// Reads the identity the /mcp route attached to this request (see below).
-function identityOf(ctx: McpRequestContext): Identity {
-  const identity = ctx.authInfo?.extra?.identity as Identity | undefined;
-  // /mcp only calls the MCP handler after the token was checked and the
-  // identity attached, so a missing identity is a bug, not a user error.
-  if (!identity) throw new Error("No verified identity on this request");
-  return identity;
-}
-
-// Turns verified token claims into an identity. The user ID is the token's
-// subject and the company is the org_id claim set at consent. The role is
-// looked up now, on every request, so a user removed from the company or
-// demoted loses access on their next call, not when their token expires.
-export async function resolveIdentity(db: D1Database, claims: JWTPayload): Promise<Identity | null> {
-  const userId = claims.sub;
-  const orgId = claims[ORG_CLAIM];
-  if (typeof userId !== "string" || typeof orgId !== "string") return null;
-  const member = await db
-    .prepare("SELECT role FROM member WHERE userId = ? AND organizationId = ?")
-    .bind(userId, orgId)
-    .first<{ role: string }>();
-  return member ? { userId, orgId, role: member.role } : null;
+// Reads the tenant context the /mcp route built for this request (see below,
+// and src/tenant.ts). /mcp only calls the MCP handler after the token was
+// checked and the context built, so a missing one is a bug, not a user error.
+function tenantOf(request: McpRequestContext): TenantContext {
+  const tenant = request.authInfo?.extra?.tenant as TenantContext | undefined;
+  if (!tenant) throw new Error("No tenant context on this request");
+  return tenant;
 }
 
 // Builds a fresh MCP server for one request. The handler below calls this on
-// every request, so no request can see another request's state. The request
-// context carries the caller's verified identity, and every tool below works
-// only on that caller's company.
-function buildServer(ctx: McpRequestContext): McpServer {
-  const who = identityOf(ctx);
+// every request, so no request can see another request's state. Every tool
+// below gets the caller's tenant context and works only on that company.
+// (The server has no resources or prompts; any added later get it the same
+// way.)
+function buildServer(request: McpRequestContext): McpServer {
+  const ctx = tenantOf(request);
   const server = new McpServer({ name: "learn-mcp-step-07", version: "1.0.0" });
 
   // ---------------------------------------------------------------- tools
@@ -75,7 +48,9 @@ function buildServer(ctx: McpRequestContext): McpServer {
       title: "List company members (admins only)",
       description:
         "Lists the people in your company with their email and role (admin or member). Only company admins may use this; for members it returns a not-allowed error.",
-      inputSchema: z.object({}),
+      // strictObject: an argument the tool doesn't define, such as an org_id
+      // the model adds, is refused rather than silently dropped.
+      inputSchema: z.strictObject({}),
       outputSchema: z.object({ members: z.array(Member) }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -83,9 +58,9 @@ function buildServer(ctx: McpRequestContext): McpServer {
       // The role check runs on every call, here on the server. Hiding the tool
       // from members would not be enough: anyone who knows its name can call
       // it. The role was looked up in the database for this request.
-      if (!ADMIN_ROLES.has(who.role)) {
+      if (!isAdmin(ctx)) {
         return toolError(
-          `Not allowed (403): only company admins can list members, and your role is "${who.role}". Ask an admin of your company if you need this list.`,
+          `Not allowed (403): only company admins can list members, and your role is "${ctx.role}". Ask an admin of your company if you need this list.`,
         );
       }
       const { results } = await env.DB.prepare(
@@ -95,7 +70,7 @@ function buildServer(ctx: McpRequestContext): McpServer {
           ORDER BY m.createdAt
           LIMIT 100`,
       )
-        .bind(who.orgId)
+        .bind(ctx.orgId)
         .all<z.infer<typeof Member>>();
       const lines = results.map((m) => `- ${m.name} <${m.email}> (${m.role})`);
       return {
@@ -105,9 +80,8 @@ function buildServer(ctx: McpRequestContext): McpServer {
     },
   );
 
-  // The sales tools get the verified identity as their tenant context; they
-  // use only its company.
-  registerSalesTools(server, who);
+  // The sales tools get the same tenant context.
+  registerSalesTools(server, ctx);
 
   return server;
 }
@@ -116,13 +90,13 @@ function buildServer(ctx: McpRequestContext): McpServer {
 // for every request, so nothing about a request is kept in module scope.
 const handler = createMcpHandler(buildServer, { route: "/mcp" });
 
-// For the tests only: calls the MCP server with an identity the test chooses,
-// skipping the token check, so the tests can act as several users. It is not
-// reachable over HTTP; requests from outside always go through the /mcp route
-// below, which verifies the token and looks up the role first.
-export function callMcpAs(identity: Identity, request: Request): Promise<Response> {
+// For the tests only: calls the MCP server with a tenant context the test
+// chooses, skipping the token check, so the tests can act as several users.
+// It is not reachable over HTTP; requests from outside always go through the
+// /mcp route below, which verifies the token and builds the context first.
+export function callMcpAs(tenant: TenantContext, request: Request): Promise<Response> {
   return handler.fetch(request, {
-    authInfo: { token: "test", clientId: "test", scopes: [], extra: { identity } },
+    authInfo: { token: "test", clientId: "test", scopes: [], extra: { tenant } },
   });
 }
 
@@ -181,22 +155,26 @@ export default {
       const protectedMcp = requireMcpAuth(
         auth,
         async (req, claims) => {
-          const identity = await resolveIdentity(env.DB, claims);
-          if (!identity) {
-            return Response.json(
-              {
-                error: "forbidden",
-                error_description: "You are not a member of this company any more. Reconnect to sign in again.",
-              },
-              { status: 403 },
-            );
+          // Once per request: the company from the token, and the user's
+          // membership and role from the database right now.
+          const result = await resolveTenant(env.DB, claims);
+          if ("refused" in result) {
+            const { status, error, description } = result.refused;
+            // A 401 tells the client to sign in again, and where to start.
+            const headers: HeadersInit =
+              status === 401
+                ? {
+                    "WWW-Authenticate": `Bearer error="${error}", resource_metadata="${env.BETTER_AUTH_URL}/.well-known/oauth-protected-resource/mcp"`,
+                  }
+                : {};
+            return Response.json({ error, error_description: description }, { status, headers });
           }
           const authInfo: AuthInfo = {
             token: req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "",
             clientId: typeof claims.azp === "string" ? claims.azp : "",
             scopes: typeof claims.scope === "string" ? claims.scope.split(" ") : [],
             expiresAt: claims.exp,
-            extra: { identity },
+            extra: { tenant: result.ctx },
           };
           return handler.fetch(req, { authInfo });
         },

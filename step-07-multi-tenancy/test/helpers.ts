@@ -1,10 +1,15 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { env } from "cloudflare:workers";
-import { callMcpAs, type Identity } from "../src/index";
+import { callMcpAs } from "../src/index";
+import type { Role, TenantContext } from "../src/tenant";
 
-// A new identity in its own made-up company, unless a company is given.
-export function newIdentity(role = "admin", orgId = `org-${crypto.randomUUID()}`): Identity {
-  return { userId: `user-${crypto.randomUUID()}`, orgId, role };
+// Tests act as a tenant context, the same thing the /mcp route builds from a
+// verified token (src/tenant.ts).
+export type Identity = TenantContext;
+
+// A new user in their own made-up company, unless a company is given.
+export function newIdentity(role: Role = "admin", orgId = `org-${crypto.randomUUID()}`): Identity {
+  return { userId: `user-${crypto.randomUUID()}`, orgId, role, tier: "shared", requestId: `test-${crypto.randomUUID()}` };
 }
 
 // An MCP client that talks to the server as `identity`, with no network.

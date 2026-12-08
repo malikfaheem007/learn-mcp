@@ -2,7 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs";
 import { createOrder, OrderInputError } from "./create-order";
-import { forTenant, type TenantContext } from "./db";
+import { forTenant } from "./db";
+import type { TenantContext } from "./tenant";
 import { BadCursorError, listOrders } from "./orders";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
 import { GROUP_BYS, salesSummary } from "./sales-summary";
@@ -17,7 +18,9 @@ import { logFailure, toolError } from "./tool-result";
 //   src/schema-info.ts); the model picks names and values, never SQL;
 // - works only on `ctx.orgId`, the signed-in user's company from the
 //   verified token, inside forTenant (src/db.ts), which sets that company for
-//   one transaction. No tool takes a company or user ID as input;
+//   one transaction. No tool takes a company or user ID as input, and every
+//   input is a strictObject, so an org_id the model adds is refused, not
+//   silently dropped;
 // - is marked readOnlyHint, except create_order, the one tool that writes,
 //   whose transaction is the only one opened with { write: true }.
 
@@ -83,7 +86,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       title: "Describe the sales database",
       description:
         "Describes how your company's sales data is organised: each table's purpose, its columns (type, required), its primary key, its foreign keys (the links between tables), its unique and check rules, and how many rows your company has in it. Use it when the user asks how the data is structured, what a table or column means, or how the tables link. It returns structure only: no sales figures and no sample rows. For numbers use answer_business_question. For why the old spreadsheet was a problem (a customer with two cities or two emails, a product in two categories), use compare_designs, which shows the actual rows that disagree. Set include_flat_sheet to also list the spreadsheet's columns.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         include_flat_sheet: z
           .boolean()
           .default(false)
@@ -118,7 +121,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       title: "Answer a sales question",
       description:
         "Answers one of ten fixed sales questions from your company's own data, for all time or for a date range. Use it for questions about revenue, products, customers, cities, categories, orders and prices, such as \"who bought the most last month?\" (best_customers, with from and to set to the first and last day of last month). Pick the closest question; it can't run any other query and never takes SQL. Call order_summary first if you need the dates the data covers. Amounts are in the currency the sales were recorded in (rupees for the sample data).",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         question: z.enum(QUESTION_NAMES).describe(`Which question to answer:\n${questionList}`),
         from: z.iso.date().optional().describe("First day to include, as YYYY-MM-DD. Leave out to start from the first sale."),
         to: z.iso.date().optional().describe("Last day to include, as YYYY-MM-DD. Leave out to include every sale up to now."),
@@ -167,7 +170,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       title: "Compare the spreadsheet with the normalized design",
       description:
         "Asks one question twice for your company: of staging.flat_sales, the spreadsheet the sales arrived in, and of the normalized tables (customers, categories, products, orders, order_items). It lists every row where the two answers differ and explains which anomaly or broken normal form causes it. Use it whenever the user asks why the old spreadsheet was a problem, why normalization matters, or why the old sheet gave a customer two cities, two emails, or a product two categories: it answers from the company's real rows, not from general knowledge. For ordinary sales questions use answer_business_question instead.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         question: z.enum(COMPARISON_NAMES).describe(`Which question to ask of both designs:\n${comparisonList}`),
       }),
       outputSchema: z.object({
@@ -243,7 +246,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     {
       title: "List orders",
       description: `Lists your company's orders, newest first, one page at a time: order number, date, customer, number of lines, units and order total. Use it to browse or look up orders ("show me last week's orders", "what did Quetta Grocers order?", "which orders included cooking oil?"). Filter by a date range, a customer_id or a product_id (get them from get_sales_summary). Each page has at most ${MAX_PAGE_SIZE} orders; if next_cursor is not null there are more, so call again with the same filters and that cursor. Don't page through everything to add up figures: use get_sales_summary or answer_business_question for totals.`,
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         from: z.iso.date().optional().describe("First order date to include, YYYY-MM-DD."),
         to: z.iso.date().optional().describe("Last order date to include, YYYY-MM-DD."),
         customer_id: z.int().positive().optional().describe("Only this customer's orders (customer_id from get_sales_summary or an earlier list_orders)."),
@@ -290,7 +293,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     {
       title: "Sales summary",
       description: `Totals for a period, grouped by month, product or customer: orders, units, revenue and each group's share of the period's revenue, plus one line of totals for the whole period. Use it for overviews and trends ("how did sales go this year, month by month?", "which products sell best?", "who are our biggest customers?") and to find the customer_id or product_id that list_orders filters by. Months come oldest first (the most recent ${MAX_ROWS} at most); products and customers come biggest first, top ${MAX_ROWS} at most. For one of the fixed business questions (price changes, slow products, lapsed customers) use answer_business_question.`,
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         group_by: z.enum(GROUP_BYS).describe("month, product or customer."),
         from: z.iso.date().optional().describe("First day to include, YYYY-MM-DD. Leave out to start from the first sale."),
         to: z.iso.date().optional().describe("Last day to include, YYYY-MM-DD. Leave out to include every sale up to now."),

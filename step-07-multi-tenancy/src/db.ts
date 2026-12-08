@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
+import type { TenantContext } from "./tenant";
 import { logFailure } from "./tool-result";
 
 // The one place the server opens a database connection. Tools call forTenant
@@ -9,12 +10,6 @@ import { logFailure } from "./tool-result";
 // The driver's client type, so tools can type their parameter without
 // importing pg.
 export type Db = Client;
-
-// Whose work this is. It always comes from the verified token (see Identity
-// in src/index.ts), never from a tool's input.
-export interface TenantContext {
-  orgId: string;
-}
 
 // How long one statement may run before Postgres stops it, so a slow query
 // fails with a clear message instead of holding the call open (lesson 19.17).
@@ -39,7 +34,9 @@ const STATEMENT_TIMEOUT = "5s";
 // row-level security (later in this step) makes the database check the same
 // thing a second time.
 export async function forTenant<T>(
-  ctx: TenantContext,
+  // Only the company is needed here: it comes from the request's tenant
+  // context (src/tenant.ts), never from a tool's input.
+  ctx: Pick<TenantContext, "orgId">,
   work: (db: Db) => Promise<T>,
   { write = false }: { write?: boolean } = {},
 ): Promise<T> {
