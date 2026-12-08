@@ -73,6 +73,23 @@ The book keeps two choices apart (18.9 and 19.7):
 - **Tests.** A second database on the test branch (`tenant_retail`, with the same migrations, behind `HYPERDRIVE_RETAIL`) stands in for the dedicated project. The router only ever sees a binding's connection string, so the code path is the one deployed.
 - **The demo company exists in every tenant database.** Migration `0001` loads its sample rows wherever it runs. They are sample data and belong to the `demo` company only, so no customer can see them.
 
+## Company settings, members and switching
+
+- **Picking a company.** A token speaks for one company for its whole life, and no tool changes that. `list_my_companies` lists the caller's companies and tells them to reconnect to use another one.
+  - **The picker.** Someone in two or more companies gets the `/select-company` page after signing in (Better Auth's `postLogin` step). It sets the session's active company, through Better Auth's `set-active`, which checks membership, and continues the OAuth flow.
+  - **What goes in the token.** The company comes from `companyForToken`, and only while the user is still a member of it.
+  - **No loop.** The picker is never shown on the way back from itself (`isContinuation`). Otherwise a saved consent and a live session cookie on the deployed server would send the person round forever.
+- **Settings** (`company_settings`, migration `0008`). One row per company in Neon, under row-level security. The connector may read, insert and update, but not delete.
+  - **No shared default.** A company without a row is told it has no settings yet.
+  - **Who may change them.** `update_company_settings` is for admins only.
+  - **Cache.** Settings are cached in Workers KV under `tenantKey(ctx, "settings")` = `org:<orgId>:settings` for five minutes. An update deletes the entry after its transaction commits. A cache entry that doesn't parse as settings is ignored.
+- **Members** (`invite_member` and `remove_member`, admins only).
+  - **Why the adapter.** Better Auth's organization endpoints need a browser session cookie, and a tool call carries an OAuth token. So the tools write invitations and memberships through Better Auth's database adapter, with the company from the tenant context, and check the admin role themselves.
+  - **Inviting.** Inviting an address that already has an open invitation renews it instead of making a second one.
+  - **Removing.** It takes two calls: the first only shows who would be removed, and the second, with `confirm: true`, removes them. It refuses to remove yourself, or an owner unless you are one.
+  - **After removal.** The removed person's sessions stop pointing at the company, and their next call is refused (403).
+- **Accepting.** The invitee opens `/invitations` on this server, signs in or signs up, and accepts. Better Auth's `accept-invitation` endpoint checks the invitation is open, that it is for the signed-in address, and that the address is verified (`requireEmailVerificationOnInvitation`).
+
 ## Where the server touches company data, and how each gets the tenant context
 
 **The rule (book 18.10):** the company comes only from the verified token. It never comes from a header, the address, a tool input or anything the model writes. No tool takes an `org_id` or `user_id` as input (checked: none of the seven tools' input schemas has one).
@@ -80,7 +97,7 @@ The book keeps two choices apart (18.9 and 19.7):
 | Place | Today (end of step 6) | Plan in step 7 |
 |---|---|---|
 | **Token check** (`/mcp` in `src/index.ts`) | `requireMcpAuth` checks the token, then `resolveIdentity` reads `org_id` from it and looks up the member's role in D1 on every request. A removed member gets 403 on the next call. | A `tenant` module resolves `{ orgId, userId, role, tier, requestId }` once per request: the role from D1, the tier from the tenants table. A token without `org_id` is refused. Every handler receives this context and nothing else. |
-| **Consent** (`src/auth.ts`, `src/pages.ts`) | A new session's company is the user's **first** membership (`ORDER BY createdAt LIMIT 1`), so a person in two companies can never choose the second. The consent page also says the app "can't change" the data, which is no longer true since `create_order`. | Consent lists only the person's memberships and puts the chosen one in the token. To work in another company, they reconnect. Fix the consent wording. |
+| **Consent** (`src/auth.ts`, `src/pages.ts`) | A new session's company is the user's **first** membership (`ORDER BY createdAt LIMIT 1`), so a person in two companies can never choose the second. The consent page also says the app "can't change" the data, which is no longer true since `create_order`. | Done: someone in two or more companies picks one on `/select-company`, and only a company they belong to goes in the token (`companyForToken`). To work in another company, they reconnect. The consent page names the company and says what the app may change. |
 | **Sales tools** (`src/sales-tools.ts`: `describe_schema`, `answer_business_question`, `compare_designs`, `list_orders`, `get_sales_summary`, `create_order`) | Each runs inside `forTenant(ctx, work)`: one transaction, the company set with `set_config('app.tenant_id', $1, true)`, plus `org_id = $1` in every query and RLS. | Unchanged for the tools. `forTenant` asks the tenant router for the right database. |
 | **`list_company_members`** (`src/index.ts`) | Reads D1 `member` and `user` for `who.orgId`, admin only. | Uses the tenant context. Joined by `invite_member` and `remove_member`, also admin only, writing through Better Auth's database adapter with the company from the context (prompt 5). |
 | **Company settings** | None. | `get_company_settings` and admin-only `update_company_settings`: one row per company in Neon under RLS. There is no shared default: a company without a row is a loading error (19.11). |
@@ -99,3 +116,11 @@ The book keeps two choices apart (18.9 and 19.7):
 - **Removal takes effect on the next call, not mid-call.** The role is re-read from D1 on every request, so this server closes the book's "up to 10 minutes" gap (18.14) for its own tools. A call already running finishes.
 - **One region.** All shared companies are in `ap-southeast-1`. A company that needs another region gets the enterprise tier in that region.
 - **Restoring one shared-tier company** means export and reload, not point-in-time recovery. Only the enterprise tier gets its own restore.
+- **This server sends no email.** Everything about invitations follows from that:
+  - **No email is sent.** `invite_member` gives the admin a link to pass on.
+  - **No address is verified by the server.** Without an email to click, the server can't prove that a person owns an address, so a new account's address is unverified. An invitation is accepted only by a signed-in user whose **verified** address matches it.
+  - **The operator verifies by hand.** After checking with the person, for example on a call, the operator runs `npm run user:verify-email:step-07 -- <address>`.
+  - **Until then, nobody can accept.** Skipping that check would let whoever registered the address first join the company.
+  - **The proper fix** is an email provider for verification links, or SSO (prompt 6), where the company's identity provider vouches for the address.
+- **The settings cache can be a minute stale elsewhere.** Workers KV is eventually consistent. An update deletes the entry where it runs, but another Cloudflare location may serve the old settings for up to about 60 seconds, and never longer than the five-minute expiry. Neon stays the source of truth, and every write goes there.
+- **Switching company means reconnecting.** A token never changes company. A person in two companies reconnects and picks the other one; they can't hold two connections to the same server in one Claude or ChatGPT account.

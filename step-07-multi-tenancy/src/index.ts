@@ -4,7 +4,8 @@ import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { createAuth } from "./auth";
-import { consentPage, signInPage } from "./pages";
+import { registerCompanyTools } from "./company-tools";
+import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
 import { registerSalesTools } from "./sales-tools";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
@@ -80,7 +81,8 @@ function buildServer(request: McpRequestContext): McpServer {
     },
   );
 
-  // The sales tools get the same tenant context.
+  // The company tools and the sales tools get the same tenant context.
+  registerCompanyTools(server, ctx);
   registerSalesTools(server, ctx);
 
   return server;
@@ -129,9 +131,12 @@ export default {
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
 
-    // The pages a person sees while connecting (see src/pages.ts).
+    // The pages a person sees while connecting, and the page where an
+    // invitee accepts an invitation (see src/pages.ts).
     if (request.method === "GET" && path === "/sign-in") return signInPage();
+    if (request.method === "GET" && path === "/select-company") return selectCompanyPage();
     if (request.method === "GET" && path === "/consent") return consentPage();
+    if (request.method === "GET" && path === "/invitations") return invitationsPage();
 
     // Better Auth: sign-in, OAuth (authorize, token, consent), the signing
     // keys, and the discovery documents clients look for after a 401.

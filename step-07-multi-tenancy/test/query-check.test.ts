@@ -6,6 +6,7 @@ import { listOrders, type OrderFilters } from "../src/orders";
 import { QUESTION_NAMES, runQuestion } from "../src/questions";
 import { GROUP_BYS, salesSummary } from "../src/sales-summary";
 import { describeSchema } from "../src/schema-info";
+import { readSettings, writeSettings } from "../src/settings";
 import { LEAK, seedTwoCompanies } from "./fixtures";
 import { newIdentity } from "./helpers";
 import { withOwner } from "./owner-db";
@@ -30,7 +31,7 @@ const ALL_TIME = { from: null, to: null };
 
 // The tables that hold company rows. A statement that reads or writes one of
 // them must be given the company.
-const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf)\b/;
+const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings)\b/;
 
 type Sent = { sql: string; params: unknown[] };
 
@@ -73,6 +74,8 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
     ).map((f) => [`list_orders ${JSON.stringify(f)}`, (db: Db) => listOrders(db, A, f, 50, undefined)]),
   ),
   ...Object.fromEntries(GROUP_BYS.map((g) => [`get_sales_summary ${g}`, (db: Db) => salesSummary(db, A, g, ALL_TIME, 25)])),
+  get_company_settings: (db) => readSettings(db, A),
+  update_company_settings: (db) => writeSettings(db, A, "user-query-check", { sales_threshold: 500 }),
   "create_order (A's customer 1 and product 1)": (db) =>
     createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }),
 };

@@ -35,6 +35,16 @@
     }
   ],
   //
+  // A cache, never a source of truth: each company's settings (from Neon)
+  // under org:<orgId>:settings, built with tenantKey(). Entries expire after
+  // five minutes and are deleted when an admin changes the settings.
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "a0cd789f039d46769faf3cde7f5ac009"
+    }
+  ],
+  //
   // Sign-in data only (users, sessions, companies, members, OAuth clients and
   // tokens), kept by Better Auth. Business data never goes here. This step's
   // own database, so step 5's sign-ins are untouched. The ID is not a secret.

@@ -14,10 +14,21 @@ export async function seedTwoCompanies(a: string, b: string): Promise<void> {
   await withOwner(async (db) => {
     await db.query("BEGIN");
     await seedCompany(db, a);
+    await db.query(
+      `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'PKR', 7, 1234.5, 'fixture')`,
+      [a],
+    );
     // The owner has BYPASSRLS on Neon, so this sets the company only to keep
     // the habit: every write says whose row it is.
     await db.query("SELECT set_config('app.tenant_id', $1, true)", [b]);
     await db.query(`INSERT INTO categories (org_id, category_id, name) VALUES ($1, 1, 'Zebra Supplies')`, [b]);
+    // B's settings have no names to leak, so their values are ones A never
+    // has: ZAR, month 2, 98765.43. A test that finds them in A's answer
+    // has found a leak.
+    await db.query(
+      `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'ZAR', 2, 98765.43, 'fixture')`,
+      [b],
+    );
     await db.query(
       `INSERT INTO products (org_id, product_id, category_id, name, list_price) VALUES ($1, 1, 1, 'Zebra Pen', 99), ($1, 77, 1, 'Zebra Ink', 50)`,
       [b],

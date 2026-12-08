@@ -44,6 +44,37 @@ async function firstOrgId(db: D1Database, userId: string): Promise<string | null
   return row?.organizationId ?? null;
 }
 
+// How many companies a user belongs to.
+export async function companyCount(db: D1Database, userId: string): Promise<number> {
+  const row = await db.prepare("SELECT count(*) AS n FROM member WHERE userId = ?").bind(userId).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+// Whether to show the company picker (/select-company) while connecting.
+// Only for someone in two or more companies, and never on the way back from
+// the picker itself (isContinuation): answering yes there too would send the
+// person back to the picker forever, a loop that only shows once deployed,
+// where the session cookie survives between connections.
+export async function needsCompanyPicker(db: D1Database, userId: string, isContinuation: boolean): Promise<boolean> {
+  return !isContinuation && (await companyCount(db, userId)) > 1;
+}
+
+// The company to put in the access token: the one picked on the session
+// (the picker sets it), if the user is still a member there, otherwise their
+// first company. Never a company they don't belong to.
+export async function companyForToken(db: D1Database, userId: string, active: string | null | undefined): Promise<string> {
+  if (active) {
+    const member = await db
+      .prepare("SELECT 1 AS yes FROM member WHERE userId = ? AND organizationId = ?")
+      .bind(userId, active)
+      .first();
+    if (member) return active;
+  }
+  const first = await firstOrgId(db, userId);
+  if (!first) throw new Error("This account is not in a company yet");
+  return first;
+}
+
 // Builds a Better Auth instance for one request. Workers bindings (DB, env)
 // are only available per request, and the book's lab found that reusing one
 // instance across requests can hang, so we build a fresh one each time.
@@ -100,7 +131,15 @@ export function createAuth(env: AuthEnv) {
 
       // Companies (tenants), members and roles. The person who creates a
       // company becomes its admin; people added later are members.
-      organization({ creatorRole: "admin" }),
+      organization({
+        creatorRole: "admin",
+        // This server sends no email, so the only proof that the person
+        // accepting is the person invited is a VERIFIED email address that
+        // matches the invitation (TENANCY.md, "Known gaps").
+        requireEmailVerificationOnInvitation: true,
+        // Two days, written out so src/members.ts uses the same.
+        invitationExpiresIn: 2 * 24 * 60 * 60,
+      }),
 
       // The OAuth server for MCP clients. It issues tokens bound to our
       // /mcp URL and serves the discovery documents clients look for.
@@ -113,19 +152,17 @@ export function createAuth(env: AuthEnv) {
         allowDynamicClientRegistration: false,
         // Strict refresh: a used refresh token can never be replayed.
         refreshTokenReuseInterval: 0,
-        // Put the user's active company in the token. Right after sign-up the
-        // session was created before the personal company, so it has no
-        // active company yet; then use the user's first company. If they
-        // have none at all, refuse to issue a token without a company.
+        // Which company the token speaks for. Someone in two or more
+        // companies is sent to the company picker after signing in; it sets
+        // the session's active company and continues the flow. The token
+        // then gets that company, checked to be one of theirs. Right after
+        // sign-up the session has no active company yet, so the user's first
+        // company is used. A token never names no company.
         postLogin: {
-          page: "/consent",
-          consentReferenceId: async ({ session }) => {
-            const active = (session as { activeOrganizationId?: string | null }).activeOrganizationId;
-            const orgId = active || (await firstOrgId(env.DB, session.userId));
-            if (!orgId) throw new Error("This account is not in a company yet");
-            return orgId;
-          },
-          shouldRedirect: () => false,
+          page: "/select-company",
+          shouldRedirect: ({ session, isContinuation }) => needsCompanyPicker(env.DB, session.userId, isContinuation),
+          consentReferenceId: ({ session }) =>
+            companyForToken(env.DB, session.userId, (session as { activeOrganizationId?: string | null }).activeOrganizationId),
         },
         customAccessTokenClaims: ({ referenceId }) => ({ [ORG_CLAIM]: referenceId }),
       }),

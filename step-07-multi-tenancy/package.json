@@ -18,7 +18,9 @@
     "db:connector:retail:step-07": "node --env-file=.env.step-07 scripts/set-connector-password.ts .env.step-07 TENANT_CONNECTOR_URL_RETAIL TENANT_DATABASE_URL_RETAIL",
     "hyperdrive": "node --env-file=.env.step-07 scripts/hyperdrive.ts",
     "tenant:tier": "node --env-file=.env.step-07-dev scripts/set-tier.ts",
-    "tenant:tier:step-07": "node --env-file=.env.step-07 scripts/set-tier.ts"
+    "tenant:tier:step-07": "node --env-file=.env.step-07 scripts/set-tier.ts",
+    "user:verify-email": "node scripts/verify-email.ts --local",
+    "user:verify-email:step-07": "node scripts/verify-email.ts --remote"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

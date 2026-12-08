@@ -24,17 +24,23 @@ import { withOwner } from "./owner-db";
 const A = newIdentity("admin");
 const B = newIdentity("admin");
 const LONG = 120_000;
+const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 
 // The tables the connector can reach, and the five it may write.
-const READABLE = ["public.categories", "public.customers", "public.order_items", "public.orders", "public.products", "staging.flat_sales"];
-const WRITABLE = READABLE.filter((t) => t.startsWith("public."));
+const READABLE = [
+  "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders", "public.products",
+  "staging.flat_sales",
+];
+// company_settings can be inserted and updated but never deleted, so it has
+// its own write checks below.
+const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && t !== "public.company_settings");
 // The policy every company table must have, as Postgres prints it.
 const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
 
 beforeAll(async () => {
   await seedTwoCompanies(A.orgId, B.orgId);
   await addMember(A, "Matrix A Admin", `a-${crypto.randomUUID()}@example.com`);
-  await addMember(B, "Zebra Person", `zebra-${crypto.randomUUID()}@example.com`);
+  await addMember(B, "Zebra Person", B_MEMBER_EMAIL);
 });
 
 // ------------------------------------------------------------ 1. policies
@@ -59,7 +65,7 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.categories", "public.customers", "public.order_items", "public.orders", "public.products", "public.tenants",
+      "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders", "public.products", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
     for (const t of tables) {
@@ -155,11 +161,31 @@ describe("matrix 3: writing every table as company A", () => {
   });
 });
 
+describe("matrix 3b: company_settings as company A", () => {
+  it("refuses a row for B, moving A's row to B, and changing B's row", async () => {
+    const insert = await asAThenUndo(
+      "INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'USD', 1, 1, 'x')",
+      [B.orgId],
+    );
+    expect(insert.error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE company_settings SET org_id = $2 WHERE org_id = $1", [A.orgId, B.orgId])).error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE company_settings SET currency = 'USD' WHERE org_id = $1", [B.orgId])).rowCount).toBe(0);
+    // Positive control: A can change its own.
+    expect((await asAThenUndo("UPDATE company_settings SET currency = 'USD' WHERE org_id = $1", [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("can't be deleted by the connector at all", async () => {
+    expect((await asAThenUndo("DELETE FROM company_settings WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+  });
+});
+
 // --------------------------------------------------------------- 4. tools
 
 type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean };
 const rows = (r: ToolResult) => (r.structuredContent?.rows ?? []) as unknown[];
 const notError = (r: ToolResult) => !r.isError;
+// B's settings values (test/fixtures.ts); A's answers must never hold them.
+const B_SETTINGS = /ZAR|98765/;
 const QUESTIONS = ["monthly_revenue", "top_products", "best_customers", "revenue_by_category", "revenue_by_city", "order_summary",
   "largest_orders", "price_changes", "slow_products", "lapsed_customers"];
 const COMPARISONS = ["customer_cities", "product_categories", "best_customers", "revenue_by_city", "revenue_by_category"];
@@ -168,6 +194,14 @@ const COMPARISONS = ["customer_cities", "product_categories", "best_customers", 
 // IDs B also has (1), and IDs only B has (77). `own` is the positive control.
 const CALLS: Record<string, Call[]> = {
   list_company_members: [{ args: {}, own: (r) => JSON.stringify(r).includes("Matrix A Admin") }],
+  list_my_companies: [{ args: {}, own: (r) => JSON.stringify(r).includes(`Company ${A.orgId}`) && !JSON.stringify(r).includes(B.orgId) }],
+  get_company_settings: [{ args: {}, own: (r) => JSON.stringify(r).includes("PKR") && !B_SETTINGS.test(JSON.stringify(r)) }],
+  update_company_settings: [
+    { args: { sales_threshold: 1234.5 }, own: (r) => notError(r) && JSON.stringify(r).includes("PKR") && !B_SETTINGS.test(JSON.stringify(r)) },
+  ],
+  invite_member: [{ args: { email: "new-person@example.com" }, own: notError }],
+  // B's member is no member of A's company, so there is nobody to remove.
+  remove_member: [{ args: { email: B_MEMBER_EMAIL }, own: (r) => JSON.stringify(r).includes("isn't a member of your company") }],
   describe_schema: [{ args: { include_flat_sheet: true }, own: (r) => JSON.stringify(r).includes("60 rows in your company") }],
   answer_business_question: QUESTIONS.map((question) => ({ args: { question, limit: 25 }, own: (r) => rows(r).length > 0 })),
   compare_designs: COMPARISONS.map((question) => ({

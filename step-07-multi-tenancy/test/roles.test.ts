@@ -51,6 +51,8 @@ describe("the connector role", () => {
     const readWrite = "DELETE,INSERT,SELECT,UPDATE";
     expect(grants).toEqual([
       { t: "public.categories", rights: readWrite },
+      // No DELETE: a company's settings are changed, never removed.
+      { t: "public.company_settings", rights: "INSERT,SELECT,UPDATE" },
       { t: "public.customers", rights: readWrite },
       { t: "public.order_items", rights: readWrite },
       { t: "public.orders", rights: readWrite },
