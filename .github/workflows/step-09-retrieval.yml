@@ -1,0 +1,42 @@
+# Step 09's retrieval question set, in CI (book lesson 19.16).
+#
+# Runs evals/retrieval.json with the test embedder: no network, no Cloudflare
+# token and no database, so it needs no secrets. The job fails if
+# found-in-the-top-three or correct abstentions drop below
+# step-09-generative-ui-mcp-apps/evals/retrieval-baseline.json.
+#
+# The same questions also run through the real search_sales_policy tool, its
+# SQL and row-level security, in test/retrieval.test.ts (npm test), which
+# needs a Neon API key and so runs on your machine.
+
+name: step-09 retrieval
+
+on:
+  push:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09-retrieval.yml"
+  pull_request:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09-retrieval.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-09-generative-ui-mcp-apps
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-09-generative-ui-mcp-apps/package-lock.json
+      - run: npm ci
+      - name: Retrieval question set (test embedder)
+        run: npm run eval:retrieval -- --embedder test --check

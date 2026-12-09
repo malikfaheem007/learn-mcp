@@ -1,0 +1,79 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-09",
+  "main": "src/index.ts",
+  // The day this step was created. Node.js compatibility is on by default
+  // from 2026-08-04, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-09",
+  "observability": { "enabled": true },
+  // Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
+  // which keeps warm, pooled connections to the step-09 branch. The Worker
+  // holds no connection string. The config (made by `npm run hyperdrive --
+  // create`) connects as the least-privilege stockroom_connector role, to
+  // Neon's direct host, with query caching off. The ID is not a secret.
+  //
+  // Local runs (`npm run dev`, the tests) never use this ID: `wrangler dev`
+  // takes the step-09-dev branch's connector string from the git-ignored .env
+  // (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE, written by
+  // `npm run db:connector`). Never put a connection string in this file.
+  //
+  // One binding per tenant database (TENANCY.md). HYPERDRIVE is the shared
+  // database; HYPERDRIVE_<NAME> is a dedicated company's own Neon project,
+  // made with `npm run hyperdrive -- create <NAME>`. The tenant router
+  // (src/db.ts) picks one per request from the tenants table.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "dd0a00df721a4020a8068485628572fb"
+    },
+    {
+      // The retail company's own project, stockroom-tenant-retail.
+      // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_RETAIL
+      // in .env (its dev branch), written by `npm run db:connector:retail`.
+      "binding": "HYPERDRIVE_RETAIL",
+      "id": "15a826c98465424587f1087d5f801b54"
+    }
+  ],
+  //
+  // A cache, never a source of truth: each company's settings (from Neon)
+  // under org:<orgId>:settings, built with tenantKey(). Entries expire after
+  // five minutes and are deleted when an admin changes the settings.
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "d540290fa72a40868afcb87dae9f0ba8"
+    }
+  ],
+  //
+  // Sign-in data only (users, sessions, companies, members, OAuth clients and
+  // tokens), kept by Better Auth. Business data never goes here. This step's
+  // own database, so step 5's sign-ins are untouched. The ID is not a secret.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-09-auth",
+      "database_id": "c84df20f-bbd8-49e5-819f-b1d8287927a0",
+      "migrations_dir": "migrations"
+    }
+  ],
+  //
+  // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no local
+  // copy of the models, so `npm run dev` calls Cloudflare too ("remote": true,
+  // which needs `wrangler login` and counts toward the daily free allowance).
+  // The tests never call it: they set EMBEDDINGS to "test" and turn remote
+  // bindings off (vitest.config.ts).
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+  // The public address of this Worker. Better Auth uses it as the issuer and
+  // to build its links. Not a secret; BETTER_AUTH_SECRET is set with
+  // `wrangler secret put` and, for local runs, in the git-ignored .dev.vars.
+  //
+  // EMBEDDINGS picks the embedder: "workers-ai" (bge-m3, the real model) or
+  // "test" (the test embedder: no network, for the tests).
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-09.mcp-bootcamp-4821.workers.dev",
+    "EMBEDDINGS": "workers-ai"
+  }
+}
