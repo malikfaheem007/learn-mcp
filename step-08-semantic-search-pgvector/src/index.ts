@@ -1,0 +1,208 @@
+import { requireMcpAuth } from "@better-auth/mcp";
+import { McpServer, type AuthInfo, type McpRequestContext } from "@modelcontextprotocol/server";
+import { createMcpHandler } from "agents/mcp/server";
+import { env } from "cloudflare:workers";
+import { z } from "zod";
+import { createAuth } from "./auth";
+import { registerCompanyTools } from "./company-tools";
+import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
+import { registerSalesTools } from "./sales-tools";
+import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
+import { logFailure, toolError } from "./tool-result";
+
+// Stockroom's sales server (since step 5). Business data lives in
+// Neon Postgres, reached only through Hyperdrive and src/db.ts as the
+// least-privilege connector role, and sign-in data stays in D1. The sales
+// tools are in src/sales-tools.ts.
+
+// ------------------------------------------------------------- identity
+
+// Reads the tenant context the /mcp route built for this request (see below,
+// and src/tenant.ts). /mcp only calls the MCP handler after the token was
+// checked and the context built, so a missing one is a bug, not a user error.
+function tenantOf(request: McpRequestContext): TenantContext {
+  const tenant = request.authInfo?.extra?.tenant as TenantContext | undefined;
+  if (!tenant) throw new Error("No tenant context on this request");
+  return tenant;
+}
+
+// Builds a fresh MCP server for one request. The handler below calls this on
+// every request, so no request can see another request's state. Every tool
+// below gets the caller's tenant context and works only on that company.
+// (The server has no resources or prompts; any added later get it the same
+// way.)
+function buildServer(request: McpRequestContext): McpServer {
+  const ctx = tenantOf(request);
+  const server = new McpServer({ name: "learn-mcp-step-08", version: "1.0.0" });
+
+  // ---------------------------------------------------------------- tools
+
+  const Member = z.object({
+    name: z.string(),
+    email: z.string(),
+    role: z.string().describe("The member's role in the company: admin or member (owner for a company's owner)."),
+  });
+
+  server.registerTool(
+    "list_company_members",
+    {
+      title: "List company members (admins only)",
+      description:
+        "Lists the people in your company with their email and role (admin or member). Only company admins may use this; for members it returns a not-allowed error.",
+      // strictObject: an argument the tool doesn't define, such as an org_id
+      // the model adds, is refused rather than silently dropped.
+      inputSchema: z.strictObject({}),
+      outputSchema: z.object({ members: z.array(Member) }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async () => {
+      // The role check runs on every call, here on the server. Hiding the tool
+      // from members would not be enough: anyone who knows its name can call
+      // it. The role was looked up in the database for this request.
+      if (!isAdmin(ctx)) {
+        return toolError(
+          `Not allowed (403): only company admins can list members, and your role is "${ctx.role}". Ask an admin of your company if you need this list.`,
+        );
+      }
+      const { results } = await env.DB.prepare(
+        `SELECT u.name AS name, u.email AS email, m.role AS role
+           FROM member m JOIN user u ON u.id = m.userId
+          WHERE m.organizationId = ?
+          ORDER BY m.createdAt
+          LIMIT 100`,
+      )
+        .bind(ctx.orgId)
+        .all<z.infer<typeof Member>>();
+      const lines = results.map((m) => `- ${m.name} <${m.email}> (${m.role})`);
+      return {
+        content: [{ type: "text", text: `${results.length} member(s) in your company:\n${lines.join("\n")}` }],
+        structuredContent: { members: results },
+      };
+    },
+  );
+
+  // The company tools and the sales tools get the same tenant context.
+  registerCompanyTools(server, ctx);
+  registerSalesTools(server, ctx);
+
+  return server;
+}
+
+// Created once when the Worker starts. It serves /mcp and calls buildServer
+// for every request, so nothing about a request is kept in module scope.
+const handler = createMcpHandler(buildServer, { route: "/mcp" });
+
+// For the tests only: calls the MCP server with a tenant context the test
+// chooses, skipping the token check, so the tests can act as several users.
+// It is not reachable over HTTP; requests from outside always go through the
+// /mcp route below, which verifies the token and builds the context first.
+export function callMcpAs(tenant: TenantContext, request: Request): Promise<Response> {
+  return handler.fetch(request, {
+    authInfo: { token: "test", clientId: "test", scopes: [], extra: { tenant } },
+  });
+}
+
+// ---------------------------------------------------------------- routes
+
+// OAuth endpoints a browser-based client (such as the MCP Inspector) calls
+// with fetch(), so they need CORS. None of them uses cookies, so allowing any
+// origin is safe. The sign-in, authorize and consent endpoints use the
+// session cookie and are deliberately left without CORS.
+function isPublicOAuthPath(path: string): boolean {
+  return (
+    path.startsWith("/.well-known/") ||
+    path === "/api/auth/oauth2/token" ||
+    path === "/api/auth/oauth2/revoke" ||
+    path === "/api/auth/jwks"
+  );
+}
+
+function withPublicCors(response: Response): Response {
+  const res = new Response(response.body, response);
+  res.headers.set("Access-Control-Allow-Origin", "*");
+  res.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Method, Mcp-Name, MCP-Protocol-Version, DPoP");
+  // Lets a browser client read the 401's pointer to the sign-in metadata.
+  res.headers.set("Access-Control-Expose-Headers", "WWW-Authenticate");
+  return res;
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const path = new URL(request.url).pathname;
+
+    // The pages a person sees while connecting, and the page where an
+    // invitee accepts an invitation (see src/pages.ts).
+    if (request.method === "GET" && path === "/sign-in") return signInPage();
+    if (request.method === "GET" && path === "/select-company") return selectCompanyPage();
+    if (request.method === "GET" && path === "/consent") return consentPage();
+    if (request.method === "GET" && path === "/invitations") return invitationsPage();
+
+    // Better Auth: sign-in, OAuth (authorize, token, consent), the signing
+    // keys, and the discovery documents clients look for after a 401.
+    if (path.startsWith("/.well-known/") || path.startsWith("/api/auth/")) {
+      if (isPublicOAuthPath(path)) {
+        if (request.method === "OPTIONS") return withPublicCors(new Response(null, { status: 204 }));
+        return withPublicCors(await createAuth(env).handler(request));
+      }
+      return createAuth(env).handler(request);
+    }
+
+    if (path === "/mcp") {
+      // CORS preflight carries no token; the MCP handler answers it.
+      if (request.method === "OPTIONS") return handler(request, env, ctx);
+
+      // Without a valid token for this server (signature, issuer, audience
+      // /mcp, expiry), requireMcpAuth answers 401 with a WWW-Authenticate
+      // header pointing at /.well-known/oauth-protected-resource, which starts
+      // the client's sign-in. With one, it passes us the verified claims.
+      const auth = createAuth(env);
+      const protectedMcp = requireMcpAuth(
+        auth,
+        async (req, claims) => {
+          // Once per request: the company from the token, and the user's
+          // membership and role from the database right now.
+          // Then where the company's data lives (the tenant router reads the
+          // tenants table). If that can't be read, no tool can run safely, so
+          // the request stops here with a clear "try again", not a crash.
+          let result: Awaited<ReturnType<typeof resolveTenant>>;
+          try {
+            result = await resolveTenant(env.DB, claims);
+          } catch (error) {
+            logFailure("resolveTenant", error);
+            return Response.json(
+              { error: "temporarily_unavailable", error_description: "Stockroom can't reach your company's data right now. Try again in a minute." },
+              { status: 503, headers: { "Retry-After": "30" } },
+            );
+          }
+          if ("refused" in result) {
+            const { status, error, description } = result.refused;
+            // A 401 tells the client to sign in again, and where to start.
+            const headers: HeadersInit =
+              status === 401
+                ? {
+                    "WWW-Authenticate": `Bearer error="${error}", resource_metadata="${env.BETTER_AUTH_URL}/.well-known/oauth-protected-resource/mcp"`,
+                  }
+                : {};
+            return Response.json({ error, error_description: description }, { status, headers });
+          }
+          const authInfo: AuthInfo = {
+            token: req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "",
+            clientId: typeof claims.azp === "string" ? claims.azp : "",
+            scopes: typeof claims.scope === "string" ? claims.scope.split(" ") : [],
+            expiresAt: claims.exp,
+            extra: { tenant: result.ctx },
+          };
+          return handler.fetch(req, { authInfo });
+        },
+        { resource: `${env.BETTER_AUTH_URL}/mcp` },
+      );
+      const response = await protectedMcp(request);
+      return response.status === 401 || response.status === 403 ? withPublicCors(response) : response;
+    }
+
+    return new Response("learn-mcp-step-08: the MCP endpoint is at /mcp", {
+      status: 404,
+    });
+  },
+} satisfies ExportedHandler<Env>;

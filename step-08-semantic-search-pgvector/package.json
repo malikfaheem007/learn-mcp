@@ -1,0 +1,46 @@
+{
+  "name": "learn-mcp-step-08",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "wrangler types && tsc",
+    "test": "vitest run",
+    "db:migrate": "node --env-file=.env.step-08-dev scripts/migrate-all.ts",
+    "db:migrate:step-08": "node --env-file=.env.step-08 scripts/migrate-all.ts",
+    "db:seed": "node --env-file=.env.step-08-dev scripts/seed-my-company.ts",
+    "db:seed:step-08": "node --env-file=.env.step-08 scripts/seed-my-company.ts",
+    "db:connector": "node --env-file=.env.step-08-dev scripts/set-connector-password.ts .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
+    "db:connector:step-08": "node --env-file=.env.step-08 scripts/set-connector-password.ts .env.step-08 CONNECTOR_DATABASE_URL",
+    "db:connector:retail": "node --env-file=.env.step-08-dev scripts/set-connector-password.ts .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_RETAIL TENANT_DATABASE_URL_RETAIL",
+    "db:connector:retail:step-08": "node --env-file=.env.step-08 scripts/set-connector-password.ts .env.step-08 TENANT_CONNECTOR_URL_RETAIL TENANT_DATABASE_URL_RETAIL",
+    "hyperdrive": "node --env-file=.env.step-08 scripts/hyperdrive.ts",
+    "tenant:tier": "node --env-file=.env.step-08-dev scripts/set-tier.ts",
+    "tenant:tier:step-08": "node --env-file=.env.step-08 scripts/set-tier.ts",
+    "user:verify-email": "node scripts/verify-email.ts --local",
+    "user:verify-email:step-08": "node scripts/verify-email.ts --remote"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.34.1",
+    "better-auth": "1.7.29",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.3",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.29",
+    "kysely": "0.29.9",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.171.0"
+  }
+}
