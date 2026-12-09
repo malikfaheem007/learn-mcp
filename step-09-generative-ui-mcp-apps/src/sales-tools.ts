@@ -1,3 +1,4 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs";
@@ -9,6 +10,7 @@ import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
 import { GROUP_BYS, salesSummary } from "./sales-summary";
 import { describeSchema } from "./schema-info";
 import { logFailure, toolError } from "./tool-result";
+import { WIDGETS } from "./widgets";
 
 // Stockroom's sales tools: describe_schema, answer_business_question and
 // compare_designs (step 5); list_orders, get_sales_summary and create_order
@@ -241,7 +243,13 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     order_total: z.string(),
   });
 
-  server.registerTool(
+  // Shown in the OrdersTable widget (MCP Apps, src/widgets.ts): the host
+  // renders the ui:// screen and hands it this result. registerAppTool is the
+  // standard helper; it sets _meta.ui.resourceUri (and the older
+  // "ui/resourceUri" key) on the tool. Hosts without MCP Apps ignore it and
+  // show the text.
+  registerAppTool(
+    server,
     "list_orders",
     {
       title: "List orders",
@@ -258,8 +266,13 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         orders: z.array(OrderRow),
         next_cursor: z.string().nullable().describe("Pass this as cursor, with the same filters, for the next page. Null when this is the last page."),
         total_matching: z.number().nullable().describe("How many orders match the filters (first page only)."),
+        filters: z
+          .object({ from: z.string().nullable(), to: z.string().nullable(), customer_id: z.number().nullable(), product_id: z.number().nullable() })
+          .describe("The filters this page was made with. The next page must use the same ones."),
+        page_size: z.number(),
       }),
       annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: WIDGETS.ordersTable.uri } },
     },
     async ({ from, to, customer_id, product_id, page_size, cursor }) => {
       if (from && to && from > to) {
@@ -279,7 +292,10 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
           ? `\n\nMore orders: call list_orders again with the same filters and cursor "${page.next_cursor}".`
           : "\n\nThat is the last page.";
         const text = page.orders.length === 0 ? "No orders match those filters." : `${heading}\n${lines.join("\n")}${more}`;
-        return { content: [{ type: "text", text }], structuredContent: { ...page } };
+        // filters and page_size let the widget ask for the next page itself
+        // (its Load more button) without relying on the host to pass it the
+        // tool's arguments.
+        return { content: [{ type: "text", text }], structuredContent: { ...page, filters, page_size } };
       } catch (error) {
         if (error instanceof BadCursorError) return toolError(error.message);
         logFailure("list_orders", error);
