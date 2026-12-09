@@ -14,6 +14,25 @@ export const LEAK = /Zebra/;
 // ZAR, month 2, 98765.43. Finding them in A's answer is a leak too.
 export const B_SETTINGS = /ZAR|98765/;
 
+// A stand-in embedding for fixtures: 1,024 numbers, all zero but one. Two
+// passages with different `axis` values are as far apart as vectors get.
+// (The search tests use the test embedder instead; these rows only have to
+// exist, so every policy table has rows of both companies to leak.)
+export function axisVector(axis: number): string {
+  return JSON.stringify(Array.from({ length: 1024 }, (_, i) => (i === axis ? 1 : 0)));
+}
+
+// One policy document with one passage, for company `org` (inside the
+// caller's transaction, with that company set).
+async function seedPolicy(db: Client, org: string, title: string, rule: string, axis: number): Promise<void> {
+  await db.query(`INSERT INTO policy_documents (org_id, document_id, title, updated_by) VALUES ($1, 'discounts', $2, 'fixture')`, [org, title]);
+  await db.query(
+    `INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model)
+     VALUES ($1, 'discounts', 3, $2, $3::vector, 'fixture')`,
+    [org, rule, axisVector(axis)],
+  );
+}
+
 // Company a's rows, in the database `db` is connected to (inside the
 // caller's transaction).
 export async function seedCompanyA(db: Client, a: string): Promise<void> {
@@ -22,6 +41,8 @@ export async function seedCompanyA(db: Client, a: string): Promise<void> {
     `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'PKR', 7, 1234.5, 'fixture')`,
     [a],
   );
+  await db.query("SELECT set_config('app.tenant_id', $1, true)", [a]);
+  await seedPolicy(db, a, "Discount rules", "A new customer may get at most 15% off a first order.", 0);
 }
 
 // Company b's "Zebra" rows, in the database `db` is connected to (inside the
@@ -36,9 +57,14 @@ export async function seedCompanyB(db: Client, b: string): Promise<void> {
     [b],
   );
   await db.query(
-    `INSERT INTO products (org_id, product_id, category_id, name, list_price) VALUES ($1, 1, 1, 'Zebra Pen', 99), ($1, 77, 1, 'Zebra Ink', 50)`,
+    `INSERT INTO products (org_id, product_id, category_id, name, list_price, description)
+     VALUES ($1, 1, 1, 'Zebra Pen', 99, 'A Zebra ballpoint pen for signing invoices.'),
+            ($1, 77, 1, 'Zebra Ink', 50, 'Zebra refill ink for fountain pens.')`,
     [b],
   );
+  // The same document name as a's, with a different rule: a search that
+  // lost the company would return this "Zebra" rule.
+  await seedPolicy(db, b, "Zebra discount rules", "Zebra customers may get at most 10% off a first order.", 1);
   await db.query(
     `INSERT INTO customers (org_id, customer_id, name, email, city)
      VALUES ($1, 1, 'Zebra Traders', 'buy@zebra.example', 'Zebracity'), ($1, 77, 'Zebra Two', 'two@zebra.example', 'Zebracity')`,

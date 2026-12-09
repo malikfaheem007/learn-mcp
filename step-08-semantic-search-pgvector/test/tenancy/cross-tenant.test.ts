@@ -283,7 +283,7 @@ describe("4. KV keys", () => {
 // ------------------------------------- a query with its WHERE removed
 
 describe("5. a query with its WHERE clause removed: row-level security still blocks it", () => {
-  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "staging.flat_sales"];
+  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "policy_documents", "policy_passages", "staging.flat_sales"];
   const companiesIn = (ctx: { orgId: string; database: string }, table: string) =>
     forTenant(ctx, async (db) => (await db.query<{ org_id: string }>(`SELECT DISTINCT org_id FROM ${table}`)).rows.map((r) => r.org_id));
 

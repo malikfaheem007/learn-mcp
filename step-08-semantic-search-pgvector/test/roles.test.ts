@@ -56,6 +56,9 @@ describe("the connector role", () => {
       { t: "public.customers", rights: readWrite },
       { t: "public.order_items", rights: readWrite },
       { t: "public.orders", rights: readWrite },
+      // DELETE: add_policy_document replaces a document's old passages.
+      { t: "public.policy_documents", rights: readWrite },
+      { t: "public.policy_passages", rights: readWrite },
       { t: "public.products", rights: readWrite },
       // Read only: the tenant router reads a company's placement, and only
       // the owner (scripts/set-tier.ts) may move a company.

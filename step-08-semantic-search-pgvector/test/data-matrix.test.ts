@@ -28,8 +28,8 @@ const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 
 // The tables the connector can reach, and the five it may write.
 const READABLE = [
-  "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders", "public.products",
-  "staging.flat_sales",
+  "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders",
+  "public.policy_documents", "public.policy_passages", "public.products", "staging.flat_sales",
 ];
 // company_settings can be inserted and updated but never deleted, so it has
 // its own write checks below.
@@ -65,7 +65,8 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders", "public.products", "public.tenants",
+      "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders",
+      "public.policy_documents", "public.policy_passages", "public.products", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
     for (const t of tables) {
@@ -140,6 +141,9 @@ const INSERT_AS_B: Record<string, string> = {
   "public.customers": "INSERT INTO customers (org_id, customer_id, name, email, city) VALUES ($1, 900, 'Planted', 'p@planted.example', 'X')",
   "public.orders": "INSERT INTO orders (org_id, order_id, order_no, customer_id, order_date) VALUES ($1, 900, 'SO-9000', 1, '2026-01-01')",
   "public.order_items": "INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price) VALUES ($1, 1, 77, 1, 1)",
+  "public.policy_documents": "INSERT INTO policy_documents (org_id, document_id, title, updated_by) VALUES ($1, 'planted', 'Planted', 'x')",
+  "public.policy_passages":
+    "INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model) VALUES ($1, 'discounts', 900, 'Planted', array_fill(0.5::real, ARRAY[1024])::vector, 'planted')",
 };
 
 describe("matrix 3: writing every table as company A", () => {

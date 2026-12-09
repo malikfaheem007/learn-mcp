@@ -30,7 +30,9 @@ const ORG_ID = /^[A-Za-z0-9_-]{1,100}$/;
 // input.
 const COPIES: [table: string, columns: string][] = [
   ["public.categories", "category_id, name"],
-  ["public.products", "product_id, category_id, name, list_price"],
+  // The description, not its embedding: `npm run embed` embeds each
+  // company's products with the current model.
+  ["public.products", "product_id, category_id, name, list_price, description"],
   ["public.customers", "customer_id, name, email, city"],
   ["public.orders", "order_id, order_no, customer_id, order_date"],
   ["public.order_items", "order_id, product_id, quantity, unit_price"],
