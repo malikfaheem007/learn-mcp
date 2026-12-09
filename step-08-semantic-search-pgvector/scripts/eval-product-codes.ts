@@ -71,16 +71,21 @@ async function main(): Promise<void> {
     ).rows;
     for (const q of questions) {
       // The same search by words as find_products (src/search.ts, step 2 of
-      // searchProducts): plainto_tsquery joins the question's words with &
-      // (all must match); swapping in | lets any of them match, and ts_rank
-      // prefers more. Change one, change both.
+      // searchProducts): any word of the question may match; products
+      // matching one of its codes (a word with a digit, such as 950g) come
+      // first, then ts_rank prefers more matching words. Change one, change both.
       const { rows } = await db.query<{ name: string }>(
-        `SELECT p.name
-           FROM products p,
-                CAST(replace(plainto_tsquery('english', $2)::text, '&', '|') AS tsquery) AS q
+        `WITH request AS (
+           SELECT CAST(replace(plainto_tsquery('english', $2)::text, '&', '|') AS tsquery) AS any_word,
+                  CAST(NULLIF(array_to_string(ARRAY(
+                    SELECT quote_literal(word) FROM unnest(tsvector_to_array(to_tsvector('english', $2))) AS word
+                     WHERE word ~ '[0-9]'), ' | '), '') AS tsquery) AS codes
+         )
+         SELECT p.name
+           FROM products p, request r, to_tsvector('english', p.name || ' ' || coalesce(p.description, '')) AS doc
           WHERE p.org_id = $1
-            AND to_tsvector('english', p.name || ' ' || p.description) @@ q
-          ORDER BY ts_rank(to_tsvector('english', p.name || ' ' || p.description), q) DESC, p.product_id`,
+            AND doc @@ r.any_word
+          ORDER BY coalesce(doc @@ r.codes, false) DESC, ts_rank(doc, r.any_word) DESC, p.product_id`,
         [orgId, q.question],
       );
       byWords.set(q.id, rows.map((r) => r.name));

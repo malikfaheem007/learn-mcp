@@ -134,6 +134,18 @@ describe("find_products", () => {
     expect(textOf(result)).toContain("by words");
   });
 
+  // Found in Claude and ChatGPT after the deploy: "pack" is in the biscuits'
+  // name AND description, so on word counts alone they beat the product the
+  // code names. A code (a word with a digit in it) outranks common words.
+  it.each([
+    ["What does the 6x1.5L pack cost?", "Mineral water 6x1.5L"],
+    ["Do we have the 950g pack?", "Black tea 950g"],
+  ])("puts the product a code names first, above one that only shares a common word: %s", async (description, name) => {
+    const result = await callTool(shop, "find_products", { description });
+    expect(productsOf(result).map((p) => p.name)).toContain("Chocolate biscuits 12-pack");
+    expect(productsOf(result)[0]).toMatchObject({ name, matched_by: ["words"] });
+  });
+
   it("puts a product found by both meaning and words first, and says so", async () => {
     const result = await callTool(shop, "find_products", { description: "a sweet fruit drink for summer" });
     expect(productsOf(result)[0]).toMatchObject({ name: "Mango juice 1L", matched_by: ["meaning", "words"] });

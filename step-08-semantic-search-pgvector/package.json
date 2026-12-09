@@ -24,7 +24,8 @@
     "embed": "node --env-file=.env.step-08-dev scripts/embed.ts",
     "embed:step-08": "node --env-file=.env.step-08 scripts/embed.ts",
     "eval:retrieval": "node scripts/eval-retrieval.ts",
-    "eval:product-codes": "node --env-file=.env.step-08-dev scripts/eval-product-codes.ts"
+    "eval:product-codes": "node --env-file=.env.step-08-dev scripts/eval-product-codes.ts",
+    "db:explain": "node scripts/explain-search.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

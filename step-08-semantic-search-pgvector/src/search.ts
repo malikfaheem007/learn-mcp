@@ -74,8 +74,20 @@ async function decide<T extends { similarity: number }>(
   return { model, threshold, hits, empty: models.length > 0 ? { kind: "other-model", models } : { kind: "none-loaded" } };
 }
 
+// When the planner uses an HNSW index (migration 0010), the index returns the
+// nearest vectors of EVERY company, and org_id = $1 then drops the others'.
+// Without this, a company whose rows are a small share of the table could get
+// fewer rows than asked for, even none: a false abstention. strict_order makes
+// the index keep walking, in distance order, until it has enough rows that
+// pass the filter. set_config(..., true) lasts only for this transaction, so
+// a pooled connection doesn't carry it to the next request.
+async function scanUntilEnough(db: Db): Promise<void> {
+  await db.query("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)");
+}
+
 // The company's policy passages nearest to the question.
 export async function searchPolicies(db: Db, orgId: string, question: Embeddings, limit = POLICY_RESULTS): Promise<SearchResult<PassageHit>> {
+  await scanUntilEnough(db);
   const { rows } = await db.query<PassageHit>(
     `SELECT p.document_id, d.title, p.line, p.content, 1 - (p.embedding <=> $2::vector) AS similarity
        FROM policy_passages p
@@ -119,6 +131,7 @@ const PRODUCT_COLUMNS = `p.product_id, p.name, c.name AS category, p.list_price:
 
 export async function searchProducts(db: Db, orgId: string, wanted: Embeddings, words: string, limit: number): Promise<SearchResult<ProductMatch>> {
   const vector = vectorLiteral(wanted.vectors[0]!);
+  await scanUntilEnough(db);
 
   // 1. By meaning: the nearest descriptions, then the threshold (decide).
   const { rows: near } = await db.query<ProductHit & { product_id: string }>(
@@ -145,18 +158,31 @@ export async function searchProducts(db: Db, orgId: string, wanted: Embeddings, 
 
   // 2. By words: Postgres full-text search over the name and description.
   // plainto_tsquery turns the request into words joined by & (all must
-  // match); swapping in | lets any of them match, and ts_rank puts products
-  // matching more of them first. A request of only small words ("the", "a")
-  // becomes an empty query, which matches nothing.
+  // match); swapping in | lets any of them match. A request of only small
+  // words ("the", "a") becomes an empty query, which matches nothing.
+  //
+  // Order: products matching one of the request's CODES first (a word with a
+  // digit in it, such as 6x1.5l or 950g), then ts_rank (more matching words
+  // first). Without the first rule, "What does the 6x1.5L pack cost?" put the
+  // biscuits first: "pack" is in their name AND description, two matches,
+  // against one for the mineral water the code names. Found in Claude and
+  // ChatGPT after the first deploy.
   const { rows: worded } = await db.query<ProductHit & { product_id: string; similarity: number | null }>(
-    `SELECT ${PRODUCT_COLUMNS},
+    `WITH request AS (
+       SELECT CAST(replace(plainto_tsquery('english', $2)::text, '&', '|') AS tsquery) AS any_word,
+              CAST(NULLIF(array_to_string(ARRAY(
+                SELECT quote_literal(word) FROM unnest(tsvector_to_array(to_tsvector('english', $2))) AS word
+                 WHERE word ~ '[0-9]'), ' | '), '') AS tsquery) AS codes
+     )
+     SELECT ${PRODUCT_COLUMNS},
             CASE WHEN p.description_model = $4 THEN 1 - (p.description_embedding <=> $3::vector) END AS similarity
        FROM products p
        JOIN categories c ON c.org_id = p.org_id AND c.category_id = p.category_id,
-            CAST(replace(plainto_tsquery('english', $2)::text, '&', '|') AS tsquery) AS q
+            request r,
+            to_tsvector('english', p.name || ' ' || coalesce(p.description, '')) AS doc
       WHERE p.org_id = $1
-        AND to_tsvector('english', p.name || ' ' || coalesce(p.description, '')) @@ q
-      ORDER BY ts_rank(to_tsvector('english', p.name || ' ' || coalesce(p.description, '')), q) DESC, p.product_id
+        AND doc @@ r.any_word
+      ORDER BY coalesce(doc @@ r.codes, false) DESC, ts_rank(doc, r.any_word) DESC, p.product_id
       LIMIT $5`,
     [orgId, words, vector, wanted.model, limit],
   );
