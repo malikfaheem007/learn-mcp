@@ -91,6 +91,10 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
+        // No remote bindings: the AI binding would call Cloudflare (and need a
+        // login). The tests use the test embedder instead (EMBEDDINGS below),
+        // so they need no network beyond their own Neon branch.
+        remoteBindings: false,
         miniflare: {
           hyperdrives: { HYPERDRIVE: connectorUrl, HYPERDRIVE_RETAIL: dedicatedConnectorUrl },
           bindings: {
@@ -99,6 +103,8 @@ export default defineConfig(async () => {
             // leaves this machine, and the branch is deleted after the run.
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
             BETTER_AUTH_URL: "http://localhost",
+            // The test embedder (src/test-embedder.ts), not bge-m3.
+            EMBEDDINGS: "test",
             // The owner's string, for fixtures only (test/owner-db.ts).
             TEST_OWNER_DATABASE_URL: branch.connectionString,
             // The same, for the dedicated company's database.

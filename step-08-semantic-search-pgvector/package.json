@@ -20,7 +20,9 @@
     "tenant:tier": "node --env-file=.env.step-08-dev scripts/set-tier.ts",
     "tenant:tier:step-08": "node --env-file=.env.step-08 scripts/set-tier.ts",
     "user:verify-email": "node scripts/verify-email.ts --local",
-    "user:verify-email:step-08": "node scripts/verify-email.ts --remote"
+    "user:verify-email:step-08": "node scripts/verify-email.ts --remote",
+    "embed": "node --env-file=.env.step-08-dev scripts/embed.ts",
+    "embed:step-08": "node --env-file=.env.step-08 scripts/embed.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",
