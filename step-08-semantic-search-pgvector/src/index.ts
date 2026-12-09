@@ -7,6 +7,7 @@ import { createAuth } from "./auth";
 import { registerCompanyTools } from "./company-tools";
 import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
 import { registerSalesTools } from "./sales-tools";
+import { registerSearchTools } from "./search-tools";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 
@@ -81,9 +82,10 @@ function buildServer(request: McpRequestContext): McpServer {
     },
   );
 
-  // The company tools and the sales tools get the same tenant context.
+  // The company, sales and search tools all get the same tenant context.
   registerCompanyTools(server, ctx);
   registerSalesTools(server, ctx);
+  registerSearchTools(server, ctx);
 
   return server;
 }

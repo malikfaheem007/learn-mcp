@@ -7,7 +7,8 @@
 //   3. Map each word through a short fixed word list to one "concept", so a
 //      few everyday words land where the policy's words do ("refund" and
 //      "return", "PO" and "order").
-//   4. Hash each concept to one of the 1,024 positions and count it there.
+//   4. Count each concept at its own position, and hash any other word to
+//      one of the remaining positions.
 //   5. Scale the list to length 1, so cosine distance compares direction only.
 //
 // What it proves: the wiring around search (the company, the citations, the
@@ -63,15 +64,37 @@ function concept(word: string): string {
   return word;
 }
 
-// FNV-1a, a small, well-known string hash: the same word always lands on
-// the same position.
-function position(token: string): number {
+// Each concept in the word list has a position of its own (0, 1, 2, ...),
+// so no other word can ever land on "discount" or "return" by chance.
+const CONCEPTS = [...new Set(Object.values(LEXICON))].sort();
+const CONCEPT_POSITION = new Map(CONCEPTS.map((c, i) => [c, i]));
+
+// FNV-1a, a small, well-known string hash, followed by MurmurHash3's final
+// mix, which spreads short words evenly over the positions (FNV-1a alone
+// put "karachi" and "transit" on the same one): the same word always gives
+// the same number.
+function fnv1a(token: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < token.length; i++) {
     hash ^= token.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
-  return hash % DIMENSIONS;
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b) >>> 0;
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 0xc2b2ae35) >>> 0;
+  hash ^= hash >>> 16;
+  return hash >>> 0;
+}
+
+// Any other word is hashed into the positions after the concepts, with a
+// sign from a second hash ("feature hashing"): when two unrelated words do
+// share a position, half the time they cancel instead of adding up, so a
+// chance match stays well below the threshold.
+function placeOf(token: string): { at: number; sign: number } {
+  const known = CONCEPT_POSITION.get(token);
+  if (known !== undefined) return { at: known, sign: 1 };
+  return { at: CONCEPTS.length + (fnv1a(token) % (DIMENSIONS - CONCEPTS.length)), sign: fnv1a(`${token}#sign`) % 2 === 0 ? 1 : -1 };
 }
 
 export function testEmbed(text: string): number[] {
@@ -80,7 +103,10 @@ export function testEmbed(text: string): number[] {
   const concepts = words.filter((w) => !STOPWORDS.has(w)).map(concept);
   // A text of only small words still gets a direction (one no rule shares),
   // because a vector of zeros has no cosine distance to anything.
-  for (const c of concepts.length > 0 ? concepts : ["<nothing>"]) vector[position(c)]! += 1;
+  for (const c of concepts.length > 0 ? concepts : ["<nothing>"]) {
+    const { at, sign } = placeOf(c);
+    vector[at]! += sign;
+  }
   const length = Math.sqrt(vector.reduce((sum, x) => sum + x * x, 0));
   return vector.map((x) => x / length);
 }

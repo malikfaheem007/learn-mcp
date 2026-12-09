@@ -148,6 +148,19 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       { args: { customer_id: 1, lines: [{ product_id: 77, quantity: 1 }] }, own: isA ? has("not found in your company") : notError },
       { args: { customer_id: 1, lines: [{ product_id: 1, quantity: 1 }] }, own: (r) => notError(r) && has("SO-")(r) },
     ],
+    // The same question for both: each company's own rule answers it, and a
+    // search that lost the company would return the other's rule as well.
+    search_sales_policy: [
+      {
+        args: { question: "How much discount can a new customer get on a first order?" },
+        // A's rule has no word A_LEAK knows, so B's check names it outright.
+        own: isA ? has("15% off") : (r) => has("Zebra customers")(r) && !has("15% off")(r),
+      },
+    ],
+    find_products: [
+      { args: { description: "sweet mango fruit drink" }, own: isA ? has("Mango juice") : (r) => notError(r) && !has("Mango")(r) },
+      { args: { description: "pen for signing invoices" }, own: isA ? (r) => notError(r) && !has("Pen")(r) : has("Zebra Pen") },
+    ],
   };
 }
 
@@ -155,6 +168,7 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
 const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
+  "search_sales_policy", "find_products",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {

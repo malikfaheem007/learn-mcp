@@ -225,6 +225,15 @@ const CALLS: Record<string, Call[]> = {
     { args: { customer_id: 1, lines: [{ product_id: 77, quantity: 1 }] }, own: (r) => JSON.stringify(r).includes("not found in your company") },
     { args: { customer_id: 1, lines: [{ product_id: 1, quantity: 1 }] }, own: (r) => notError(r) && JSON.stringify(r).includes("SO-") },
   ],
+  // B's rule answers this question as well as A's does: only the company keeps it out.
+  search_sales_policy: [
+    { args: { question: "How much discount can a new customer get on a first order?" }, own: (r) => JSON.stringify(r).includes("15% off") },
+  ],
+  find_products: [
+    { args: { description: "sweet mango fruit drink" }, own: (r) => JSON.stringify(r).includes("Mango juice") },
+    // Words only B's products have: A must abstain, not borrow B's pens.
+    { args: { description: "pen for signing invoices", limit: 10 }, own: notError },
+  ],
 };
 
 describe("matrix 4: every tool as company A", () => {

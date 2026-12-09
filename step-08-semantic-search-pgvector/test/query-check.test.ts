@@ -6,6 +6,8 @@ import { listOrders, type OrderFilters } from "../src/orders";
 import { QUESTION_NAMES, runQuestion } from "../src/questions";
 import { GROUP_BYS, salesSummary } from "../src/sales-summary";
 import { describeSchema } from "../src/schema-info";
+import { embedForTests } from "../src/embeddings";
+import { searchPolicies, searchProducts } from "../src/search";
 import { readSettings, writeSettings } from "../src/settings";
 import { LEAK, seedTwoCompanies } from "./fixtures";
 import { newIdentity } from "./helpers";
@@ -76,6 +78,11 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   ...Object.fromEntries(GROUP_BYS.map((g) => [`get_sales_summary ${g}`, (db: Db) => salesSummary(db, A, g, ALL_TIME, 25)])),
   get_company_settings: (db) => readSettings(db, A),
   update_company_settings: (db) => writeSettings(db, A, "user-query-check", { sales_threshold: 500 }),
+  search_sales_policy: (db) => searchPolicies(db, A, embedForTests(["How much discount can a new customer get on a first order?"])),
+  // A question nothing answers runs the follow-up query (which models are in use) too.
+  "search_sales_policy (nothing close)": (db) => searchPolicies(db, A, embedForTests(["weather tomorrow"])),
+  find_products: (db) => searchProducts(db, A, embedForTests(["sweet mango fruit drink"]), 10),
+  "find_products (only B's pens match)": (db) => searchProducts(db, A, embedForTests(["pen for signing invoices"]), 10),
   "create_order (A's customer 1 and product 1)": (db) =>
     createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }),
 };
