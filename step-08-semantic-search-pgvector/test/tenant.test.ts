@@ -83,7 +83,7 @@ describe("who is calling: real tokens through /mcp", () => {
 describe("no tool takes a company or a user from its arguments", () => {
   it("defines no such argument on any tool, and refuses arguments a tool doesn't define", async () => {
     const { tools } = await (await connectAs(newIdentity("admin"))).listTools();
-    expect(tools.length).toBe(14);
+    expect(tools.length).toBe(15);
     for (const tool of tools) {
       const properties = Object.keys((tool.inputSchema.properties ?? {}) as Record<string, unknown>);
       expect(properties.filter((p) => /org|company|tenant|user/i.test(p)), tool.name).toEqual([]);
@@ -106,6 +106,7 @@ describe("no tool takes a company or a user from its arguments", () => {
     ["create_order", { customer_id: 1, lines: [{ product_id: 1, quantity: 1 }] }],
     ["search_sales_policy", { question: "How much discount can a new customer get?" }],
     ["find_products", { description: "something sweet to drink" }],
+    ["add_policy_document", { document_id: "delivery", text: "# Delivery rules\n\n1. Orders confirmed before noon ship the same day.\n2. Delivery is free above 50 cartons." }],
   ])("%s refuses an org_id or user_id that names another company", async (tool, args) => {
     const caller = newIdentity("admin");
     const other = newIdentity("admin");

@@ -234,6 +234,13 @@ const CALLS: Record<string, Call[]> = {
     // Words only B's products have: A must abstain, not borrow B's pens.
     { args: { description: "pen for signing invoices", limit: 10 }, own: notError },
   ],
+  // B has a document with the same ID: A's call must add A's own, not replace B's.
+  add_policy_document: [
+    {
+      args: { document_id: "discounts", text: "# Discount rules\n\n1. A new customer may get at most 15% off a first order." },
+      own: (r) => notError(r) && r.structuredContent?.previous_passages === 1,
+    },
+  ],
 };
 
 describe("matrix 4: every tool as company A", () => {

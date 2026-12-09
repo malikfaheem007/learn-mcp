@@ -3,21 +3,30 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { forTenant } from "./db";
 import { embed, type Embeddings } from "./embeddings";
+import { MemberError, requireAdmin } from "./members";
+import { MAX_DOCUMENT_CHARS, MAX_RULES, PolicyInputError, replaceDocument, splitPolicy } from "./policies";
 import { searchPolicies, searchProducts, type Empty } from "./search";
 import type { TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 
-// Stockroom's search-by-meaning tools (step 8): search_sales_policy and
-// find_products. Like every tool, each one:
+// Stockroom's search-by-meaning tools (step 8): search_sales_policy,
+// find_products and add_policy_document. Like every tool, each one:
 // - searches only `ctx.orgId`, the signed-in user's company from the
 //   verified token, inside forTenant (row-level security, and the tenant
 //   router picks the company's own database on the dedicated tier); the
 //   question is the only input, never a company;
-// - is read-only.
+// - is read-only, except add_policy_document, which only admins may call.
 // The question is embedded BEFORE the database transaction opens, so a slow
 // call to Workers AI never holds a database connection.
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+// add_policy_document writes, and replaces (so loses) the previous version of
+// a document with the same ID: destructive. Sending the same document twice
+// leaves the same result: idempotent.
+const REPLACES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+// The schema's own ceiling, well above the document limit, so a document that
+// is too large reaches splitPolicy and gets its clear message.
+const MAX_TEXT_CHARS = MAX_DOCUMENT_CHARS * 3;
 const MAX_PRODUCTS = 10;
 
 const DATABASE_ERROR =
@@ -25,10 +34,10 @@ const DATABASE_ERROR =
 const EMBEDDING_ERROR =
   "Search by meaning is unavailable just now (the embeddings model didn't answer). Try once more in a moment; if it still fails, tell the user the policy search is down, and don't answer from memory.";
 
-// The question as one embedding, or null if Workers AI failed (logged).
-async function embedQuestion(where: string, text: string): Promise<Embeddings | null> {
+// One embedding per text, or null if Workers AI failed (logged).
+async function embedTexts(where: string, texts: string[]): Promise<Embeddings | null> {
   try {
-    return await embed(env, [text]);
+    return await embed(env, texts);
   } catch (error) {
     logFailure(`${where} embedding`, error);
     return null;
@@ -46,7 +55,7 @@ function whyEmpty(empty: Empty, what: "policy passage" | "product", threshold: n
       return `Your company's ${what === "product" ? "product descriptions were" : "policies were"} embedded with ${empty.models.join(", ")}, not the model searching now. Tell the user an admin must run npm run embed for your company before this search works.`;
     case "none-loaded":
       return what === "policy passage"
-        ? "Your company has no sales policies loaded yet, so there is nothing to search. Tell the user an admin must load them first."
+        ? "Your company has no sales policies loaded yet, so there is nothing to search. Tell the user an admin can add them with add_policy_document."
         : "Your company's products have no searchable descriptions yet. Tell the user an admin must run npm run embed for your company.";
   }
 }
@@ -82,7 +91,7 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
       annotations: READ_ONLY,
     },
     async ({ question }) => {
-      const embedded = await embedQuestion("search_sales_policy", question);
+      const embedded = await embedTexts("search_sales_policy", [question]);
       if (!embedded) return toolError(EMBEDDING_ERROR);
       try {
         const result = await forTenant(ctx, (db) => searchPolicies(db, ctx.orgId, embedded));
@@ -133,7 +142,7 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
       annotations: READ_ONLY,
     },
     async ({ description, limit }) => {
-      const embedded = await embedQuestion("find_products", description);
+      const embedded = await embedTexts("find_products", [description]);
       if (!embedded) return toolError(EMBEDDING_ERROR);
       try {
         const result = await forTenant(ctx, (db) => searchProducts(db, ctx.orgId, embedded, limit));
@@ -151,6 +160,66 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
         };
       } catch (error) {
         logFailure("find_products", error);
+        return toolError(DATABASE_ERROR);
+      }
+    },
+  );
+
+  // ------------------------------------------------------ add_policy_document
+
+  server.registerTool(
+    "add_policy_document",
+    {
+      title: "Add or replace a policy document",
+      description: `Admins only. Adds one of your company's policy documents (for example its discount rules or returns policy) so search_sales_policy can find and cite it, or replaces the previous version of a document with the same document_id. The previous version's rules are deleted, so check with the user before replacing one. Send the whole document as Markdown: a title line such as "# Discount rules", then one rule per numbered line ("1. A new customer may get at most 10% off."). Each numbered line becomes one passage, cited by its line number counted from the title; other lines are kept out of the search. At most ${MAX_RULES} rules and ${MAX_DOCUMENT_CHARS} characters; split anything larger into several documents.`,
+      inputSchema: z.strictObject({
+        document_id: z
+          .string()
+          .max(40)
+          .describe("A short ID for the document, such as discounts or credit-terms: lower-case letters, digits and dashes. The same ID replaces that document."),
+        text: z.string().min(1).max(MAX_TEXT_CHARS).describe("The whole document in Markdown: a # title line, then numbered rules."),
+        title: z.string().trim().min(1).max(100).optional().describe("The title to cite. Leave out to use the document's # title line."),
+      }),
+      outputSchema: z.object({
+        document_id: z.string(),
+        title: z.string(),
+        passages: z.number().describe("How many rules were stored, one passage each."),
+        replaced: z.boolean().describe("True if an earlier version of this document was replaced."),
+        previous_passages: z.number().describe("How many rules the earlier version had (0 for a new document)."),
+        lines: z.array(z.number()).describe("The line number of each stored rule, for citations."),
+        model: z.string(),
+      }),
+      annotations: REPLACES,
+    },
+    async ({ document_id, text, title }) => {
+      try {
+        // Checked before anything else, so a member's call costs no embedding.
+        requireAdmin(ctx, "add or replace policy documents");
+        const doc = splitPolicy(document_id, text, title);
+        const embedded = await embedTexts("add_policy_document", doc.passages.map((p) => p.content));
+        if (!embedded) return toolError(EMBEDDING_ERROR);
+        // One write transaction: the document row, the old passages out and
+        // the new ones in, all for ctx.orgId, or nothing at all.
+        const { previousPassages } = await forTenant(ctx, (db) => replaceDocument(db, ctx.orgId, ctx.userId, doc, embedded), { write: true });
+        const result = {
+          document_id: doc.documentId,
+          title: doc.title,
+          passages: doc.passages.length,
+          replaced: previousPassages > 0,
+          previous_passages: previousPassages,
+          lines: doc.passages.map((p) => p.line),
+          model: embedded.model,
+        };
+        const rules = (n: number) => (n === 1 ? "1 rule" : `${n} rules`);
+        const what = result.replaced ? `Replaced "${doc.title}" (${rules(previousPassages)} before)` : `Added "${doc.title}"`;
+        const where = result.lines.length === 1 ? "line" : "lines";
+        return {
+          content: [{ type: "text", text: `${what}: ${rules(result.passages)} stored, on ${where} ${result.lines.join(", ")}. search_sales_policy can find them now.` }],
+          structuredContent: result,
+        };
+      } catch (error) {
+        if (error instanceof MemberError || error instanceof PolicyInputError) return toolError(error.message);
+        logFailure("add_policy_document", error);
         return toolError(DATABASE_ERROR);
       }
     },

@@ -71,7 +71,14 @@ export function splitPolicy(documentId: string, text: string, title?: string): P
 // document row, then its passages, deleted and inserted again. Runs inside
 // the caller's transaction with the company set (forTenant in the Worker, or
 // the owner's transaction in scripts/embed.ts), so it all lands or none does.
-export async function replaceDocument(db: Client, orgId: string, updatedBy: string, doc: PolicyDocument, embeddings: Embeddings): Promise<void> {
+// Returns how many passages the previous version had (0 for a new document).
+export async function replaceDocument(
+  db: Client,
+  orgId: string,
+  updatedBy: string,
+  doc: PolicyDocument,
+  embeddings: Embeddings,
+): Promise<{ previousPassages: number }> {
   if (embeddings.vectors.length !== doc.passages.length) throw new Error("one embedding per passage");
   await db.query(
     `INSERT INTO policy_documents (org_id, document_id, title, updated_by)
@@ -79,11 +86,12 @@ export async function replaceDocument(db: Client, orgId: string, updatedBy: stri
      ON CONFLICT (org_id, document_id) DO UPDATE SET title = EXCLUDED.title, updated_by = EXCLUDED.updated_by, updated_at = now()`,
     [orgId, doc.documentId, doc.title, updatedBy],
   );
-  await db.query("DELETE FROM policy_passages WHERE org_id = $1 AND document_id = $2", [orgId, doc.documentId]);
+  const removed = await db.query("DELETE FROM policy_passages WHERE org_id = $1 AND document_id = $2", [orgId, doc.documentId]);
   await db.query(
     `INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model)
      SELECT $1, $2, p.line, p.content, p.embedding::vector, $6
        FROM unnest($3::int[], $4::text[], $5::text[]) AS p (line, content, embedding)`,
     [orgId, doc.documentId, doc.passages.map((p) => p.line), doc.passages.map((p) => p.content), embeddings.vectors.map(vectorLiteral), embeddings.model],
   );
+  return { previousPassages: removed.rowCount ?? 0 };
 }

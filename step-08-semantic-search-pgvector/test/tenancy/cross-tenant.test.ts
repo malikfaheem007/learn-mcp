@@ -161,6 +161,20 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       { args: { description: "sweet mango fruit drink" }, own: isA ? has("Mango juice") : (r) => notError(r) && !has("Mango")(r) },
       { args: { description: "pen for signing invoices" }, own: isA ? (r) => notError(r) && !has("Pen")(r) : has("Zebra Pen") },
     ],
+    // Each company adds a document with the same ID: each must get its own,
+    // as a new document, never replacing (or seeing) the other's.
+    add_policy_document: [
+      {
+        args: { document_id: "delivery", text: `# ${isA ? "Delivery rules" : "Zebra delivery rules"}
+
+1. Orders confirmed before noon ship the same day.` },
+        // Checked on the structured result: has() searches JSON, where quotes are escaped.
+        own: (r) =>
+          notError(r) &&
+          r.structuredContent?.title === (isA ? "Delivery rules" : "Zebra delivery rules") &&
+          r.structuredContent?.replaced === false,
+      },
+    ],
   };
 }
 
@@ -168,7 +182,7 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
 const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
-  "search_sales_policy", "find_products",
+  "search_sales_policy", "find_products", "add_policy_document",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {

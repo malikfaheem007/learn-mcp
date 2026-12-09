@@ -7,6 +7,7 @@ import { QUESTION_NAMES, runQuestion } from "../src/questions";
 import { GROUP_BYS, salesSummary } from "../src/sales-summary";
 import { describeSchema } from "../src/schema-info";
 import { embedForTests } from "../src/embeddings";
+import { replaceDocument, splitPolicy } from "../src/policies";
 import { searchPolicies, searchProducts } from "../src/search";
 import { readSettings, writeSettings } from "../src/settings";
 import { LEAK, seedTwoCompanies } from "./fixtures";
@@ -83,6 +84,11 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   "search_sales_policy (nothing close)": (db) => searchPolicies(db, A, embedForTests(["weather tomorrow"])),
   find_products: (db) => searchProducts(db, A, embedForTests(["sweet mango fruit drink"]), 10),
   "find_products (only B's pens match)": (db) => searchProducts(db, A, embedForTests(["pen for signing invoices"]), 10),
+  // B has a "discounts" document too: every statement must name A.
+  add_policy_document: (db) => {
+    const doc = splitPolicy("discounts", "# Discount rules\n\n1. At most 15% off.\n2. Ask the manager above that.");
+    return replaceDocument(db, A, "user-query-check", doc, embedForTests(doc.passages.map((p) => p.content)));
+  },
   "create_order (A's customer 1 and product 1)": (db) =>
     createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }),
 };

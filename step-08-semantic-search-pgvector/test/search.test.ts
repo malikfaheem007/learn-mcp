@@ -142,3 +142,68 @@ describe("find_products", () => {
     expect(productsOf(result).length).toBeLessThanOrEqual(2);
   });
 });
+
+describe("add_policy_document (admins only)", () => {
+  const company = `org-${crypto.randomUUID()}`;
+  const admin = newIdentity("admin", company);
+  const member = newIdentity("member", company);
+  const v1 = "# Delivery rules\n\nOwner: logistics.\n\n1. Orders confirmed before noon ship the same day.\n2. Delivery is free above 50 cartons.\n3. Remote areas take up to five days.";
+  const v2 = "# Delivery rules\n\n1. Orders confirmed before 3 pm ship the same day.";
+
+  const stored = () =>
+    forTenant(admin, async (db) =>
+      (await db.query<{ line: number; content: string }>("SELECT line, content FROM policy_passages WHERE org_id = $1 AND document_id = 'delivery' ORDER BY line", [company])).rows,
+    );
+
+  it("refuses a member (403) before embedding or storing anything", async () => {
+    const result = await callTool(member, "add_policy_document", { document_id: "delivery", text: v1 });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Not allowed (403): only company admins can add or replace policy documents");
+    expect(await stored()).toEqual([]);
+  });
+
+  it("splits one passage per numbered rule, with lines counted from the title, and search finds them", async () => {
+    const result = await callTool(admin, "add_policy_document", { document_id: "delivery", text: v1 });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ document_id: "delivery", title: "Delivery rules", passages: 3, replaced: false, lines: [5, 6, 7] });
+    expect((await stored()).map((r) => r.line)).toEqual([5, 6, 7]);
+    const found = await callTool(member, "search_sales_policy", { question: "Is delivery free above 50 cartons?" });
+    expect(passagesOf(found)[0]).toMatchObject({ citation: "Delivery rules, line 6" });
+  });
+
+  it("replaces the previous version in one go: the old rules are gone", async () => {
+    const result = await callTool(admin, "add_policy_document", { document_id: "delivery", text: v2 });
+    expect(result.structuredContent).toMatchObject({ passages: 1, replaced: true, previous_passages: 3, lines: [3] });
+    expect(await stored()).toEqual([{ line: 3, content: "Orders confirmed before 3 pm ship the same day." }]);
+  });
+
+  it("leaves another company's document with the same ID alone", async () => {
+    const other = newIdentity("admin");
+    await callTool(other, "add_policy_document", { document_id: "delivery", text: "# Delivery rules\n\n1. We only deliver on Fridays." });
+    // This company's version is untouched, and the other's search sees only its own.
+    expect(await stored()).toEqual([{ line: 3, content: "Orders confirmed before 3 pm ship the same day." }]);
+    const theirs = await callTool(other, "search_sales_policy", { question: "When do orders ship, what delivery days?" });
+    for (const p of passagesOf(theirs)) expect(p.content).not.toContain("3 pm");
+  });
+
+  it.each([
+    ["too large", "delivery", `# Delivery rules\n\n1. ${"Long rule. ".repeat(2_100)}`, "limit is 20000"],
+    ["too many rules", "delivery", `# Delivery rules\n\n${Array.from({ length: 101 }, (_, i) => `${i + 1}. Rule ${i + 1}.`).join("\n")}`, "limit is 100"],
+    ["without numbered rules", "delivery", "# Delivery rules\n\nWe deliver when we can.", "No rules found"],
+    ["with a bad document_id", "Delivery Rules!", v1, "document_id must be"],
+  ])("refuses a document %s with a message that says how to fix it, and changes nothing", async (_, document_id, text, message) => {
+    const result = await callTool(admin, "add_policy_document", { document_id, text });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(message);
+    expect(await stored()).toEqual([{ line: 3, content: "Orders confirmed before 3 pm ship the same day." }]);
+  });
+
+  it("is marked as a write that replaces data, never read-only", async () => {
+    const { tools } = await (await (await import("./helpers")).connectAs(admin)).listTools();
+    expect(tools.find((t) => t.name === "add_policy_document")?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+    });
+  });
+});
