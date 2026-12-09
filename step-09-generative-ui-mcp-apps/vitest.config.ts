@@ -1,4 +1,5 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { existsSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { Client } from "pg";
 import { defineConfig } from "vitest/config";
@@ -47,6 +48,11 @@ async function createDatabase(ownerUrl: string, database: string): Promise<void>
 }
 
 export default defineConfig(async () => {
+  // The Worker imports the built widgets (src/widgets.ts). Stop before making
+  // a Neon branch if they were never built, with the command that fixes it.
+  if (!existsSync("./widgets/dist/widgets.ts")) {
+    throw new Error("The widgets aren't built. Run `npm test` (it builds them first) or `npm run build:widgets`.");
+  }
   const migrations = await readD1Migrations("./migrations");
 
   const branch = await createTestBranch();

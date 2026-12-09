@@ -6,6 +6,7 @@ import { COMPARISON_NAMES } from "../../src/compare-designs";
 import { forTenant, SHARED_DATABASE } from "../../src/db";
 import { QUESTION_NAMES } from "../../src/questions";
 import { resolveTenant, resumeTenant, tenantKey } from "../../src/tenant";
+import { WIDGETS } from "../../src/widgets";
 import { B_SETTINGS, LEAK, seedCompanyA, seedCompanyB } from "../fixtures";
 import { addMember, callWithToken, newIdentity, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity, type ToolResult } from "../helpers";
 import { placeCompany, withOwner } from "../owner-db";
@@ -252,10 +253,21 @@ describe("2. guessed IDs and cursors", () => {
 // ------------------------------------------- resources, prompts and URIs
 
 describe("3. resources, prompts and guessed URIs", () => {
-  it("offers no resources or prompts, and opens no URI or prompt name guessed from B", async () => {
+  it("lists only the widgets as resources, and their HTML holds none of B's data", async () => {
+    const client = await clientWith(await tokenOf(A));
+    const { resources } = await client.listResources();
+    // The only resources are the MCP Apps screens (src/widgets.ts): the same
+    // HTML for every company, with no company data in it.
+    expect(resources.map((r) => r.uri).sort()).toEqual(Object.values(WIDGETS).map((w) => w.uri).sort());
+    for (const { uri } of resources) {
+      const read = await client.readResource({ uri });
+      expect(leaksB(read), `${uri} leaked B's data`).toBe(false);
+    }
+  });
+
+  it("offers no prompts, and opens no URI or prompt name guessed from B", async () => {
     const client = await clientWith(await tokenOf(A));
     const attempts: [string, () => Promise<unknown>][] = [
-      ["resources/list", () => client.listResources()],
       ["resources/read company URI", () => client.readResource({ uri: `stockroom://companies/${B.orgId}/orders` })],
       ["resources/read note URI", () => client.readResource({ uri: `note://org:${B.orgId}/1` })],
       ["resources/read KV-style URI", () => client.readResource({ uri: `kv://org:${B.orgId}:settings` })],

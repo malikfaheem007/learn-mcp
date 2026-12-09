@@ -10,6 +10,7 @@ import { registerSalesTools } from "./sales-tools";
 import { registerSearchTools } from "./search-tools";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
+import { registerWidgets } from "./widgets";
 
 // Stockroom's sales server (since step 5). Business data lives in
 // Neon Postgres, reached only through Hyperdrive and src/db.ts as the
@@ -30,8 +31,8 @@ function tenantOf(request: McpRequestContext): TenantContext {
 // Builds a fresh MCP server for one request. The handler below calls this on
 // every request, so no request can see another request's state. Every tool
 // below gets the caller's tenant context and works only on that company.
-// (The server has no resources or prompts; any added later get it the same
-// way.)
+// The server's only resources are the widgets' ui:// screens (src/widgets.ts),
+// which are the same for every user and hold no company data.
 function buildServer(request: McpRequestContext): McpServer {
   const ctx = tenantOf(request);
   const server = new McpServer({ name: "learn-mcp-step-09", version: "1.0.0" });
@@ -86,6 +87,9 @@ function buildServer(request: McpRequestContext): McpServer {
   registerCompanyTools(server, ctx);
   registerSalesTools(server, ctx);
   registerSearchTools(server, ctx);
+
+  // The screens (MCP Apps) that tools can show their results in.
+  registerWidgets(server);
 
   return server;
 }
