@@ -92,26 +92,98 @@ export async function searchPolicies(db: Db, orgId: string, question: Embeddings
   );
 }
 
-// The company's products whose descriptions are nearest to what was asked for.
-export async function searchProducts(db: Db, orgId: string, wanted: Embeddings, limit: number): Promise<SearchResult<ProductHit>> {
-  const { rows } = await db.query<ProductHit & { product_id: string }>(
-    `SELECT p.product_id, p.name, c.name AS category, p.list_price::text AS list_price, p.description,
-            1 - (p.description_embedding <=> $2::vector) AS similarity
+// Products are found by meaning AND by words: hybrid search (lesson 19.14).
+// Meaning finds "something sweet to drink" from a description; it misses a
+// code such as "6x1.5L" or "950g", which only the product's name carries and
+// which an embedding doesn't keep. Words find exactly those. The question set
+// in evals/product-codes.json showed it (npm run eval:product-codes): words
+// put all three code questions in the top three where meaning abstained on
+// every one, and merging lost nothing on the questions asked by meaning.
+//
+// The two lists are merged by reciprocal rank fusion: each product scores
+// 1/(60 + its rank) in each list, summed, so a product both searches found
+// comes first, and neither list's raw numbers (similarity, ts_rank) need to
+// be comparable. A meaning match counts only at or above the threshold; a
+// word match always counts, because the word is really there.
+export const RRF_K = 60;
+
+export type MatchedBy = "meaning" | "words";
+
+export interface ProductMatch extends Omit<ProductHit, "similarity"> {
+  // null when the product's description has no embedding from this model.
+  similarity: number | null;
+  matched_by: MatchedBy[];
+}
+
+const PRODUCT_COLUMNS = `p.product_id, p.name, c.name AS category, p.list_price::text AS list_price, p.description`;
+
+export async function searchProducts(db: Db, orgId: string, wanted: Embeddings, words: string, limit: number): Promise<SearchResult<ProductMatch>> {
+  const vector = vectorLiteral(wanted.vectors[0]!);
+
+  // 1. By meaning: the nearest descriptions, then the threshold (decide).
+  const { rows: near } = await db.query<ProductHit & { product_id: string }>(
+    `SELECT ${PRODUCT_COLUMNS}, 1 - (p.description_embedding <=> $2::vector) AS similarity
        FROM products p
        JOIN categories c ON c.org_id = p.org_id AND c.category_id = p.category_id
       WHERE p.org_id = $1 AND p.description_model = $3
       ORDER BY p.description_embedding <=> $2::vector
       LIMIT $4`,
-    [orgId, vectorLiteral(wanted.vectors[0]!), wanted.model, limit],
+    [orgId, vector, wanted.model, limit],
   );
   // bigint comes back as text from pg; product IDs are small.
-  const hits = rows.map((r) => ({ ...r, product_id: Number(r.product_id) }));
-  return decide(hits, wanted.model, async () =>
-    (
-      await db.query<{ model: string }>(
-        "SELECT DISTINCT description_model AS model FROM products WHERE org_id = $1 AND description_model IS NOT NULL ORDER BY 1",
-        [orgId],
-      )
-    ).rows.map((r) => r.model),
+  const byMeaning = await decide(
+    near.map((r) => ({ ...r, product_id: Number(r.product_id) })),
+    wanted.model,
+    async () =>
+      (
+        await db.query<{ model: string }>(
+          "SELECT DISTINCT description_model AS model FROM products WHERE org_id = $1 AND description_model IS NOT NULL ORDER BY 1",
+          [orgId],
+        )
+      ).rows.map((r) => r.model),
   );
+
+  // 2. By words: Postgres full-text search over the name and description.
+  // plainto_tsquery turns the request into words joined by & (all must
+  // match); swapping in | lets any of them match, and ts_rank puts products
+  // matching more of them first. A request of only small words ("the", "a")
+  // becomes an empty query, which matches nothing.
+  const { rows: worded } = await db.query<ProductHit & { product_id: string; similarity: number | null }>(
+    `SELECT ${PRODUCT_COLUMNS},
+            CASE WHEN p.description_model = $4 THEN 1 - (p.description_embedding <=> $3::vector) END AS similarity
+       FROM products p
+       JOIN categories c ON c.org_id = p.org_id AND c.category_id = p.category_id,
+            CAST(replace(plainto_tsquery('english', $2)::text, '&', '|') AS tsquery) AS q
+      WHERE p.org_id = $1
+        AND to_tsvector('english', p.name || ' ' || coalesce(p.description, '')) @@ q
+      ORDER BY ts_rank(to_tsvector('english', p.name || ' ' || coalesce(p.description, '')), q) DESC, p.product_id
+      LIMIT $5`,
+    [orgId, words, vector, wanted.model, limit],
+  );
+
+  // 3. Merged by reciprocal rank fusion.
+  const merged = new Map<number, ProductMatch & { score: number }>();
+  const add = (hit: ProductHit | (Omit<ProductHit, "similarity"> & { similarity: number | null }), by: MatchedBy, rank: number) => {
+    const id = Number(hit.product_id);
+    const entry = merged.get(id) ?? {
+      ...hit,
+      product_id: id,
+      similarity: hit.similarity === null ? null : round(hit.similarity),
+      matched_by: [],
+      score: 0,
+    };
+    entry.matched_by.push(by);
+    entry.score += 1 / (RRF_K + rank + 1);
+    merged.set(id, entry);
+  };
+  byMeaning.hits.forEach((hit, rank) => add(hit, "meaning", rank));
+  worded.forEach((hit, rank) => add(hit, "words", rank));
+  const hits = [...merged.values()]
+    .sort((a, b) => b.score - a.score || a.product_id - b.product_id)
+    .slice(0, limit)
+    .map(({ score: _score, ...hit }) => hit);
+
+  // Nothing either way: say why, as the search by meaning saw it.
+  if (hits.length === 0) return { ...byMeaning, hits: [] };
+  return { model: byMeaning.model, threshold: byMeaning.threshold, hits, empty: null };
 }

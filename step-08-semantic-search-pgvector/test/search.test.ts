@@ -121,8 +121,24 @@ describe("find_products", () => {
     }),
   );
 
-  type Product = { name: string; description: string; similarity: number; product_id: number };
+  type Product = { name: string; description: string; similarity: number | null; product_id: number; matched_by: string[] };
   const productsOf = (r: ToolResult) => (r.structuredContent?.products ?? []) as Product[];
+
+  // Hybrid search (src/search.ts): a code in a product's name is found by
+  // words, which meaning alone misses.
+  it("finds a product by the code in its name (6x1.5L), by words", async () => {
+    const result = await callTool(shop, "find_products", { description: "What does the 6x1.5L cost?" });
+    expect(result.structuredContent?.abstained).toBe(false);
+    expect(productsOf(result)[0]).toMatchObject({ name: "Mineral water 6x1.5L" });
+    expect(productsOf(result)[0]?.matched_by).toContain("words");
+    expect(textOf(result)).toContain("by words");
+  });
+
+  it("puts a product found by both meaning and words first, and says so", async () => {
+    const result = await callTool(shop, "find_products", { description: "a sweet fruit drink for summer" });
+    expect(productsOf(result)[0]).toMatchObject({ name: "Mango juice 1L", matched_by: ["meaning", "words"] });
+    expect(productsOf(result)[0]?.similarity).toBeGreaterThanOrEqual(THRESHOLD[TEST_MODEL]!);
+  });
 
   it("finds a product by what it is for, with the description it matched", async () => {
     const result = await callTool(shop, "find_products", { description: "a sweet fruit drink for summer" });

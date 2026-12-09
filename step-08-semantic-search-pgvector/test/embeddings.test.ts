@@ -64,9 +64,11 @@ describe("checkVectors: fails loudly unless every vector has 1,024 numbers", () 
     expect(checkVectors({ shape: [1, DIMENSIONS], data: [good] }, 1)).toEqual([good]);
   });
 
-  it("knows the real model and starts its threshold at 0.5", () => {
+  // Pinned on purpose: a new threshold comes from a new run of
+  // npm run eval:retrieval, not from an edit made to pass something else.
+  it("knows the real model and uses the threshold tuned with the question set (0.56)", () => {
     expect(WORKERS_AI_MODEL).toBe("@cf/baai/bge-m3");
-    expect(THRESHOLD[WORKERS_AI_MODEL]).toBe(0.5);
+    expect(THRESHOLD[WORKERS_AI_MODEL]).toBe(0.56);
   });
 });
 

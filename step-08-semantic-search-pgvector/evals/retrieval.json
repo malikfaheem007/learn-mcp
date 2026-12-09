@@ -1,0 +1,78 @@
+{
+  "about": "The retrieval question set (book lesson 19.16). Six questions per policy set in policies/: five the policies answer, in a user's words rather than the policy's, and one they don't. Each answered question names the document and line that must come back in the top three; an off-topic question expects \"abstain\". Run it with npm run eval:retrieval. Change a question only on purpose: the numbers are compared run to run.",
+  "top": 3,
+  "questions": [
+    {
+      "id": "wholesale-new-customer-discount",
+      "policies": "wholesale",
+      "question": "Can I give 15% off to a client placing their very first order with us?",
+      "expect": { "document": "discounts", "line": 5 }
+    },
+    {
+      "id": "wholesale-opened-food",
+      "policies": "wholesale",
+      "question": "A shop opened a carton of cooking oil and now wants to send it back. Is that allowed?",
+      "expect": { "document": "returns", "line": 6 }
+    },
+    {
+      "id": "wholesale-regular-payment-days",
+      "policies": "wholesale",
+      "question": "How long does a regular customer have to pay an invoice?",
+      "expect": { "document": "credit-terms", "line": 6 }
+    },
+    {
+      "id": "wholesale-broken-in-delivery",
+      "policies": "wholesale",
+      "question": "A delivery arrived broken. How soon does the buyer have to tell us?",
+      "expect": { "document": "returns", "line": 7 }
+    },
+    {
+      "id": "wholesale-discount-after-invoice",
+      "policies": "wholesale",
+      "question": "Can I still add a discount once the bill has gone out to the customer?",
+      "expect": { "document": "discounts", "line": 10 }
+    },
+    {
+      "id": "wholesale-off-topic-leave",
+      "policies": "wholesale",
+      "question": "How many days of annual leave do warehouse staff get?",
+      "expect": "abstain"
+    },
+    {
+      "id": "retail-new-customer-discount",
+      "policies": "retail",
+      "question": "What's the most I can knock off for someone buying from us for the first time?",
+      "expect": { "document": "discounts", "line": 5 }
+    },
+    {
+      "id": "retail-promo-code-stacking",
+      "policies": "retail",
+      "question": "A customer has the SPRING10 code. Can I give them my staff discount on top?",
+      "expect": { "document": "discounts", "line": 7 }
+    },
+    {
+      "id": "retail-unwrapped-return",
+      "policies": "retail",
+      "question": "Can a shopper bring back something they already unwrapped?",
+      "expect": { "document": "returns", "line": 6 }
+    },
+    {
+      "id": "retail-first-time-pay-later",
+      "policies": "retail",
+      "question": "Do first-time customers get to pay later?",
+      "expect": { "document": "credit-terms", "line": 5 }
+    },
+    {
+      "id": "retail-ten-days-late",
+      "policies": "retail",
+      "question": "A customer is ten days late on an invoice. Can they still buy on credit?",
+      "expect": { "document": "credit-terms", "line": 8 }
+    },
+    {
+      "id": "retail-off-topic-opening-hours",
+      "policies": "retail",
+      "question": "What time does the store open on Sundays?",
+      "expect": "abstain"
+    }
+  ]
+}

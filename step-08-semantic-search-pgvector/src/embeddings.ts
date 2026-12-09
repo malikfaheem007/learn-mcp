@@ -31,9 +31,19 @@ export const MODEL_OF: Record<EmbedderName, string> = { "workers-ai": WORKERS_AI
 
 // The lowest similarity (1 - cosine distance) a search accepts; below it,
 // the tools abstain. Each model's numbers run differently, so each has its
-// own. bge-m3 starts at 0.5 (field guide F4) and is tuned with the question
-// set (npm run eval:retrieval); the test embedder's is 0.3.
-export const THRESHOLD: Record<string, number> = { [WORKERS_AI_MODEL]: 0.5, [TEST_MODEL]: 0.3 };
+// own; the test embedder's is 0.3.
+//
+// bge-m3 started at 0.5 (field guide F4) and was tuned with the question set
+// (npm run eval:retrieval). At 0.5, "What time does the store open on
+// Sundays?" pulled in a returns rule at 0.551 instead of abstaining. The
+// weakest right answer scored 0.574 and the strongest off-topic match 0.551,
+// so 0.56 gets all twelve right: 10 of 10 found, 2 of 2 abstained. The gap is
+// narrow (twelve more questions in evals/threshold-probe.json put an
+// off-topic one at 0.574 too), which is why search_sales_policy also tells
+// the model to say so when the passages returned don't answer the question.
+// Re-run the eval and re-tune whenever the policies, the questions or the
+// model change.
+export const THRESHOLD: Record<string, number> = { [WORKERS_AI_MODEL]: 0.56, [TEST_MODEL]: 0.3 };
 
 // Texts per Workers AI call. A policy has a few dozen rules at most, so
 // this keeps each call small without many round trips.

@@ -1,0 +1,11 @@
+{
+  "about": "Search by words beside search by meaning, for find_products (book lesson 19.14). Three questions name a product by its code (the pack size in its name), which embeddings tend to miss; three ask by meaning in words the descriptions do not use, as controls, so a change that helps codes can be seen not to hurt meaning. Run with npm run eval:product-codes -- <org id>.",
+  "questions": [
+    { "id": "code-950g", "kind": "code", "question": "Do we have the 950g pack?", "expect": "Black tea 950g" },
+    { "id": "code-6x1.5l", "kind": "code", "question": "What does the 6x1.5L cost?", "expect": "Mineral water 6x1.5L" },
+    { "id": "code-10kg", "kind": "code", "question": "Is the 10kg bag in stock?", "expect": "Wheat flour 10kg" },
+    { "id": "meaning-fruity", "kind": "meaning", "question": "a fruity beverage", "expect": "Mango juice 1L" },
+    { "id": "meaning-flatbreads", "kind": "meaning", "question": "dough for flatbreads", "expect": "Wheat flour 10kg" },
+    { "id": "meaning-crockery", "kind": "meaning", "question": "what do I use to wash up the crockery?", "expect": "Dishwashing liquid 1L" }
+  ]
+}

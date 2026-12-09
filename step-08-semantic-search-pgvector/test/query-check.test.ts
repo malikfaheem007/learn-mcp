@@ -82,8 +82,8 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   search_sales_policy: (db) => searchPolicies(db, A, embedForTests(["How much discount can a new customer get on a first order?"])),
   // A question nothing answers runs the follow-up query (which models are in use) too.
   "search_sales_policy (nothing close)": (db) => searchPolicies(db, A, embedForTests(["weather tomorrow"])),
-  find_products: (db) => searchProducts(db, A, embedForTests(["sweet mango fruit drink"]), 10),
-  "find_products (only B's pens match)": (db) => searchProducts(db, A, embedForTests(["pen for signing invoices"]), 10),
+  find_products: (db) => searchProducts(db, A, embedForTests(["sweet mango fruit drink"]), "sweet mango fruit drink", 10),
+  "find_products (only B's pens match)": (db) => searchProducts(db, A, embedForTests(["pen for signing invoices"]), "pen for signing invoices", 10),
   // B has a "discounts" document too: every statement must name A.
   add_policy_document: (db) => {
     const doc = splitPolicy("discounts", "# Discount rules\n\n1. At most 15% off.\n2. Ask the manager above that.");
