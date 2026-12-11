@@ -38,7 +38,9 @@ describe("formatting", () => {
   it("formats a calendar day without shifting it by time zone", () => {
     expect(formatDate("2026-12-09")).toBe("9 Dec 2026");
     expect(formatDate("2026-01-01")).toBe("1 Jan 2026");
+    expect(formatDate("2026-09-30")).toBe("30 Sep 2026");
     expect(formatDate("not a date")).toBe("not a date");
+    expect(formatDate("2026-13-01")).toBe("2026-13-01");
   });
 
   it("describes the filters a list was made with", () => {

@@ -5,6 +5,7 @@ import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs"
 import { createOrder, OrderInputError } from "./create-order";
 import { forTenant } from "./db";
 import type { TenantContext } from "./tenant";
+import { MAX_FORM_CHOICES, orderFormChoices } from "./order-form";
 import { BadCursorError, listOrders } from "./orders";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
 import { GROUP_BYS, salesSummary } from "./sales-summary";
@@ -14,7 +15,9 @@ import { WIDGETS } from "./widgets";
 
 // Stockroom's sales tools: describe_schema, answer_business_question and
 // compare_designs (step 5); list_orders, get_sales_summary and create_order
-// (step 6). Each one:
+// (step 6); open_order_form (step 9). list_orders, get_sales_summary and
+// open_order_form also show a screen (MCP Apps widgets, src/widgets.ts).
+// Each one:
 // - runs only SQL written in this project (src/questions.ts, src/orders.ts,
 //   src/sales-summary.ts, src/create-order.ts, src/compare-designs.ts,
 //   src/schema-info.ts); the model picks names and values, never SQL;
@@ -304,7 +307,9 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     },
   );
 
-  server.registerTool(
+  // Shown in the SalesChart widget (src/widgets.ts).
+  registerAppTool(
+    server,
     "get_sales_summary",
     {
       title: "Sales summary",
@@ -328,6 +333,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         }),
       }),
       annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: WIDGETS.salesChart.uri } },
     },
     async ({ group_by, from, to, limit }) => {
       if (from && to && from > to) {
@@ -346,6 +352,79 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         return { content: [{ type: "text", text }], structuredContent: { group_by, period, ...summary } };
       } catch (error) {
         logFailure("get_sales_summary", error);
+        return toolError(DATABASE_ERROR);
+      }
+    },
+  );
+
+  // ------------------------------------------------------- the order form
+
+  const FormCustomer = z.object({ customer_id: z.number(), name: z.string(), city: z.string() });
+  const FormProduct = z.object({ product_id: z.number(), name: z.string(), category: z.string(), list_price: z.string() });
+  const FormLine = z.strictObject({
+    product_id: z.int().positive().describe("The product (product_id from get_sales_summary)."),
+    quantity: z.int().min(1).max(MAX_QUANTITY).describe(`How many units, 1 to ${MAX_QUANTITY}.`),
+  });
+
+  // Opens the OrderForm widget (src/widgets.ts), where the person picks the
+  // customer, products and quantities and presses "Create order"; the widget
+  // then calls create_order through the host. This tool only reads: it
+  // creates nothing, so showing the form can never record an order. (Pointing
+  // create_order itself at the form would create an order just to show it.)
+  registerAppTool(
+    server,
+    "open_order_form",
+    {
+      title: "Open the order form",
+      description: `Opens an order form for your company in the chat, with its customers and products (up to ${MAX_FORM_CHOICES} of each) and their list prices, where the user picks the customer, products and quantities and creates the order themselves. It creates nothing by itself. Pass customer_id or lines to fill in what the user already said. If the form doesn't appear, ask the user for the customer, products and quantities and use create_order.`,
+      inputSchema: z.strictObject({
+        customer_id: z.int().positive().optional().describe("Fill in this customer (customer_id from get_sales_summary or list_orders)."),
+        lines: z.array(FormLine).max(MAX_ORDER_LINES).optional().describe(`Fill in these lines, at most ${MAX_ORDER_LINES}.`),
+      }),
+      outputSchema: z.object({
+        customers: z.array(FormCustomer),
+        products: z.array(FormProduct),
+        truncated: z.boolean().describe(`True if the company has more than ${MAX_FORM_CHOICES} customers or products, so some aren't listed.`),
+        today: z.string(),
+        prefill: z.object({
+          customer_id: z.number().nullable(),
+          lines: z.array(z.object({ product_id: z.number(), quantity: z.number() })),
+        }),
+        limits: z.object({ max_lines: z.number(), max_quantity: z.number(), max_backdate_days: z.number() }),
+      }),
+      annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: WIDGETS.orderForm.uri } },
+    },
+    async ({ customer_id, lines }) => {
+      try {
+        const choices = await forTenant(ctx, (db) => orderFormChoices(db, ctx.orgId));
+        const today = new Date().toISOString().slice(0, 10);
+        // Only prefill what is in this company's lists; anything else is
+        // dropped, and the person picks it in the form.
+        const customerIds = new Set(choices.customers.map((c) => c.customer_id));
+        const productIds = new Set(choices.products.map((p) => p.product_id));
+        const prefill = {
+          customer_id: customer_id !== undefined && customerIds.has(customer_id) ? customer_id : null,
+          lines: (lines ?? []).filter((l) => productIds.has(l.product_id)),
+        };
+        const text =
+          choices.customers.length === 0 || choices.products.length === 0
+            ? "Your company has no customers or no products yet, so there is nothing to put on an order."
+            : `Opened the order form with ${choices.customers.length} customer(s) and ${choices.products.length} product(s)` +
+              `${choices.truncated ? ` (the first ${MAX_FORM_CHOICES} of each, by name)` : ""}. ` +
+              "The user fills it in and presses Create order; nothing is recorded until then. " +
+              "If the user can't see a form, ask them for the customer, products and quantities and use create_order.";
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            ...choices,
+            today,
+            prefill,
+            limits: { max_lines: MAX_ORDER_LINES, max_quantity: MAX_QUANTITY, max_backdate_days: MAX_BACKDATE_DAYS },
+          },
+        };
+      } catch (error) {
+        logFailure("open_order_form", error);
         return toolError(DATABASE_ERROR);
       }
     },

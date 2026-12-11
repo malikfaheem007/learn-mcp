@@ -220,6 +220,14 @@ const CALLS: Record<string, Call[]> = {
     args: { group_by, limit: 25 },
     own: (r) => rows(r).length > 0,
   })),
+  open_order_form: [
+    { args: {}, own: (r) => JSON.stringify(r).includes("Mango juice") },
+    // IDs only B has: nothing of B's may be filled in.
+    {
+      args: { customer_id: 77, lines: [{ product_id: 77, quantity: 1 }] },
+      own: (r) => JSON.stringify(r.structuredContent?.prefill) === JSON.stringify({ customer_id: null, lines: [] }),
+    },
+  ],
   create_order: [
     { args: { customer_id: 77, lines: [{ product_id: 1, quantity: 1 }] }, own: (r) => JSON.stringify(r).includes("not found in your company") },
     { args: { customer_id: 1, lines: [{ product_id: 77, quantity: 1 }] }, own: (r) => JSON.stringify(r).includes("not found in your company") },

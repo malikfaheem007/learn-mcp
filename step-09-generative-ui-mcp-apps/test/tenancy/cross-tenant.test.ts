@@ -144,6 +144,15 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       // B's member is no member of A, and A's admin is no member of B.
       { args: { email: isA ? zebraEmail : `${A.userId}@example.com` }, own: has("isn't a member of your company") },
     ],
+    open_order_form: [
+      // The form lists only the company's own customers and products.
+      { args: {}, own: has(isA ? "Mango juice" : "Zebra Traders") },
+      // IDs only B has (77): A's form fills in nothing; B's fills in its own.
+      {
+        args: { customer_id: 77, lines: [{ product_id: 77, quantity: 1 }] },
+        own: isA ? (r) => JSON.stringify(r.structuredContent?.prefill) === JSON.stringify({ customer_id: null, lines: [] }) : notError,
+      },
+    ],
     create_order: [
       { args: { customer_id: 77, lines: [{ product_id: 1, quantity: 1 }] }, own: isA ? has("not found in your company") : notError },
       { args: { customer_id: 1, lines: [{ product_id: 77, quantity: 1 }] }, own: isA ? has("not found in your company") : notError },
@@ -183,7 +192,7 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
 const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
-  "search_sales_policy", "find_products", "add_policy_document",
+  "search_sales_policy", "find_products", "add_policy_document", "open_order_form",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {

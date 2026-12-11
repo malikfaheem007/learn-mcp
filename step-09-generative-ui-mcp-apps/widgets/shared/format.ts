@@ -18,12 +18,18 @@ export function formatCount(value: number): string {
   return new Intl.NumberFormat("en").format(value);
 }
 
-// "2026-12-09" -> "9 Dec 2026". Read as a calendar day (UTC), so the day
-// never shifts with the viewer's time zone.
+// Fixed three-letter month names: the browser's locale data differs between
+// hosts (en-GB writes "Sept"), and the widgets should read the same in every
+// client.
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+// "2026-12-09" -> "9 Dec 2026". Read as a calendar day, straight from the
+// text, so the day never shifts with the viewer's time zone.
 export function formatDate(isoDate: string): string {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return isoDate;
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  if (!match || !month || Number(match[3]) < 1 || Number(match[3]) > 31) return isoDate;
+  return `${Number(match[3])} ${month} ${match[1]}`;
 }
 
 // ------------------------------------------------------------ list_orders

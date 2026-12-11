@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { COMPARISON_NAMES, runComparison } from "../src/compare-designs";
 import { createOrder, OrderInputError } from "../src/create-order";
+import { orderFormChoices } from "../src/order-form";
 import type { Db } from "../src/db";
 import { listOrders, type OrderFilters } from "../src/orders";
 import { QUESTION_NAMES, runQuestion } from "../src/questions";
@@ -89,6 +90,7 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
     const doc = splitPolicy("discounts", "# Discount rules\n\n1. At most 15% off.\n2. Ask the manager above that.");
     return replaceDocument(db, A, "user-query-check", doc, embedForTests(doc.passages.map((p) => p.content)));
   },
+  open_order_form: (db) => orderFormChoices(db, A),
   "create_order (A's customer 1 and product 1)": (db) =>
     createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }),
 };
