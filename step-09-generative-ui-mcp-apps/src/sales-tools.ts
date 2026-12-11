@@ -125,7 +125,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     {
       title: "Answer a sales question",
       description:
-        "Answers one of ten fixed sales questions from your company's own data, for all time or for a date range. Use it for questions about revenue, products, customers, cities, categories, orders and prices, such as \"who bought the most last month?\" (best_customers, with from and to set to the first and last day of last month). Pick the closest question; it can't run any other query and never takes SQL. Call order_summary first if you need the dates the data covers. Amounts are in the currency the sales were recorded in (rupees for the sample data).",
+        "Answers one of ten fixed sales questions from your company's own data, in text, for all time or for a date range. Use it for questions about revenue, products, customers, cities, categories, orders and prices, such as \"who bought the most last month?\" (best_customers, with from and to set to the first and last day of last month), and above all for what no other tool covers: price changes, slow products, lapsed customers, revenue by city or category, the largest orders. It shows no screen: when the user wants to see or compare sales by month, product or customer (\"show me\", \"chart\", \"trend\", \"top 10\"), use get_sales_summary, which shows a chart. Pick the closest question; it can't run any other query and never takes SQL. Call order_summary first if you need the dates the data covers. Amounts are in the currency the sales were recorded in (rupees for the sample data).",
       inputSchema: z.strictObject({
         question: z.enum(QUESTION_NAMES).describe(`Which question to answer:\n${questionList}`),
         from: z.iso.date().optional().describe("First day to include, as YYYY-MM-DD. Leave out to start from the first sale."),
@@ -255,8 +255,8 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     server,
     "list_orders",
     {
-      title: "List orders",
-      description: `Lists your company's orders, newest first, one page at a time: order number, date, customer, number of lines, units and order total. Use it to browse or look up orders ("show me last week's orders", "what did Quetta Grocers order?", "which orders included cooking oil?"). Filter by a date range, a customer_id or a product_id (get them from get_sales_summary). Each page has at most ${MAX_PAGE_SIZE} orders; if next_cursor is not null there are more, so call again with the same filters and that cursor. Don't page through everything to add up figures: use get_sales_summary or answer_business_question for totals.`,
+      title: "Show orders (table)",
+      description: `Shows your company's individual orders as an interactive table in the chat, newest first: order number, date, customer, number of lines, units and order total, with a Load more button the user can press for older orders. Use it when the user wants to see, browse or look up orders themselves ("show me last week's orders", "what did Quetta Grocers order?", "which orders included cooking oil?"). Filter by a date range, a customer_id or a product_id (get them from get_sales_summary). Each page has at most ${MAX_PAGE_SIZE} orders; if next_cursor is not null there are more, and the table's Load more fetches them, so only call again with the same filters and that cursor if you need those orders yourself. It is not for totals or trends: for those use get_sales_summary (a chart) or answer_business_question, and don't page through everything to add up figures.`,
       inputSchema: z.strictObject({
         from: z.iso.date().optional().describe("First order date to include, YYYY-MM-DD."),
         to: z.iso.date().optional().describe("Last order date to include, YYYY-MM-DD."),
@@ -312,8 +312,8 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     server,
     "get_sales_summary",
     {
-      title: "Sales summary",
-      description: `Totals for a period, grouped by month, product or customer: orders, units, revenue and each group's share of the period's revenue, plus one line of totals for the whole period. Use it for overviews and trends ("how did sales go this year, month by month?", "which products sell best?", "who are our biggest customers?") and to find the customer_id or product_id that list_orders filters by. Months come oldest first (the most recent ${MAX_ROWS} at most); products and customers come biggest first, top ${MAX_ROWS} at most. For one of the fixed business questions (price changes, slow products, lapsed customers) use answer_business_question.`,
+      title: "Sales chart",
+      description: `Shows your company's sales totals as a bar chart in the chat, grouped by month (a trend, oldest first), by product or by customer (a ranking, biggest first): orders, units, revenue and each group's share of the period's revenue, plus the totals for the whole period. Use it whenever the user wants an overview, a trend or a comparison ("how did sales go this year, month by month?", "chart our best-selling products", "who are our biggest customers?", "compare this quarter's months") and to find the customer_id or product_id that list_orders and create_order use. Months: the most recent ${MAX_ROWS} at most; products and customers: top ${MAX_ROWS} at most. It sums orders, it doesn't list them: for individual orders use list_orders (a table). For price changes, slow products, lapsed customers or revenue by city or category, use answer_business_question.`,
       inputSchema: z.strictObject({
         group_by: z.enum(GROUP_BYS).describe("month, product or customer."),
         from: z.iso.date().optional().describe("First day to include, YYYY-MM-DD. Leave out to start from the first sale."),
@@ -375,8 +375,8 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     server,
     "open_order_form",
     {
-      title: "Open the order form",
-      description: `Opens an order form for your company in the chat, with its customers and products (up to ${MAX_FORM_CHOICES} of each) and their list prices, where the user picks the customer, products and quantities and creates the order themselves. It creates nothing by itself. Pass customer_id or lines to fill in what the user already said. If the form doesn't appear, ask the user for the customer, products and quantities and use create_order.`,
+      title: "Order form (fill in an order)",
+      description: `Shows an order form in the chat, with your company's customers and products (up to ${MAX_FORM_CHOICES} of each) and their list prices, where the user picks the customer, products and quantities and presses Create order themselves. Use it when the user wants to enter or place an order but hasn't given every detail ("I want to place an order", "new order for Quetta Grocers", "let me fill in an order"): open the form instead of asking for the details one question at a time. Pass customer_id or lines for anything the user already said. Opening it creates nothing; the order is only created when the user presses Create order, so never call create_order for an order the user is entering in the form. If the user says they can't see a form, ask them for the customer, products and quantities and use create_order.`,
       inputSchema: z.strictObject({
         customer_id: z.int().positive().optional().describe("Fill in this customer (customer_id from get_sales_summary or list_orders)."),
         lines: z.array(FormLine).max(MAX_ORDER_LINES).optional().describe(`Fill in these lines, at most ${MAX_ORDER_LINES}.`),
@@ -435,8 +435,8 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
   server.registerTool(
     "create_order",
     {
-      title: "Create an order",
-      description: `Records a new sales order for one of your company's customers: the customer, the order date and 1 to ${MAX_ORDER_LINES} lines (a product and a quantity each). Each line's price is the product's current list price, taken from the database; you can't set prices. It returns the new order number and the saved lines with their prices and total. Use it only when the user clearly asks to record a sale, and first confirm the customer, products and quantities with them, because every call creates a new order. Look up customer_id and product_id with get_sales_summary (group_by customer or product). If it fails with "couldn't answer", check list_orders for the order before trying again, so it isn't recorded twice.`,
+      title: "Create an order (no screen)",
+      description: `Records a new sales order for one of your company's customers: the customer, the order date and 1 to ${MAX_ORDER_LINES} lines (a product and a quantity each). Each line's price is the product's current list price, taken from the database; you can't set prices. It returns the new order number and the saved lines with their prices and total. It shows no screen. Use it only when the user has given the customer and every product and quantity in the chat and clearly asks to record the sale, and first confirm them with the user, because every call creates a new order. If details are missing, or the user wants to fill in the order themselves, use open_order_form (a form) instead. Look up customer_id and product_id with get_sales_summary (group_by customer or product). If it fails with "couldn't answer", check list_orders for the order before trying again, so it isn't recorded twice.`,
       // strictObject: a field this tool doesn't know (say, a unit_price the
       // model made up) is refused, not silently dropped.
       inputSchema: z.strictObject({
