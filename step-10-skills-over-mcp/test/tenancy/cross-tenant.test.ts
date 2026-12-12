@@ -1,10 +1,12 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport, type VersionNegotiationOptions } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { companyForToken } from "../../src/auth";
 import { COMPARISON_NAMES } from "../../src/compare-designs";
 import { forTenant, SHARED_DATABASE } from "../../src/db";
 import { QUESTION_NAMES } from "../../src/questions";
+import { PLAYBOOK_URI } from "../../src/skills";
 import { resolveTenant, resumeTenant, tenantKey } from "../../src/tenant";
 import { WIDGETS } from "../../src/widgets";
 import { B_SETTINGS, LEAK, seedCompanyA, seedCompanyB } from "../fixtures";
@@ -65,9 +67,10 @@ beforeAll(async () => {
 
 });
 
-// An MCP client with a bearer token, for resources and prompts.
-async function clientWith(token: string): Promise<Client> {
-  const client = new Client({ name: "cross-tenant-test", version: "1.0.0" });
+// An MCP client with a bearer token, for resources, prompts and skills.
+// Skills are read on the 2026-07-28 protocol, whose results carry cacheScope.
+async function clientWith(token: string, versionNegotiation?: VersionNegotiationOptions): Promise<Client> {
+  const client = new Client({ name: "cross-tenant-test", version: "1.0.0" }, versionNegotiation ? { versionNegotiation } : {});
   await client.connect(
     new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
       fetch: (url, init) => {
@@ -139,6 +142,7 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
     get_sales_summary: ["month", "product", "customer"].map((group_by) => ({ args: { group_by, limit: 25 }, own: notError })),
     get_company_settings: [{ args: {}, own: has(isA ? "PKR" : "ZAR") }],
     update_company_settings: [{ args: { fiscal_year_start_month: isA ? 7 : 2 }, own: has(isA ? "PKR" : "ZAR") }],
+    update_company_playbook: [{ args: { monthly_target: isA ? 250000 : 98765 }, own: has(isA ? "Mango juice ships" : "Zebra pens") }],
     invite_member: [{ args: { email: `invitee-${crypto.randomUUID()}@example.com` }, own: notError }],
     remove_member: [
       // B's member is no member of A, and A's admin is no member of B.
@@ -192,7 +196,7 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
 const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
-  "search_sales_policy", "find_products", "add_policy_document", "open_order_form",
+  "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {
@@ -301,6 +305,74 @@ describe("3. resources, prompts and guessed URIs", () => {
   });
 });
 
+// ------------------------------------------------------------- skills
+
+describe("3b. skills: each company gets its own playbook, and only its own", () => {
+  const MODERN = { mode: { pin: "2026-07-28" } } as const;
+  const skillsOf = async (who: Identity) => {
+    const client = await clientWith(await tokenOf(who), MODERN);
+    return { client, skills: new SkillsClient(client) };
+  };
+  // What each company's playbook says (test/fixtures.ts), and what only the
+  // other company's says.
+  const OWN = { A: "Mango juice ships", B: "Zebra pens" } as const;
+  const leaks = (self: "A" | "B", r: unknown) => (self === "A" ? leaksB(r) : leaksA(r));
+
+  it.each(["A", "B"] as const)("as %s: skills/list, skills/get and resources/read show only its own playbook, cached private", { timeout: LONG }, async (self) => {
+    const { client, skills } = await skillsOf(self === "A" ? A : B);
+    const listing = await skills.list();
+    expect(listing.cacheScope).toBe("private");
+    expect(listing.skills.map((s) => s.uri)).toContain(PLAYBOOK_URI);
+    expect(leaks(self, listing), "skills/list").toBe(false);
+
+    const { skill, cacheScope } = await skills.get(PLAYBOOK_URI);
+    expect(cacheScope).toBe("private");
+    const file = await skills.read(skill);
+    expect(file.verified).toBe(true);
+    expect(file.text).toContain(OWN[self]);
+    expect(leaks(self, file.text), "skills/get + read").toBe(false);
+
+    // The plain resources/read a client without the SkillsClient would send.
+    const raw = await client.readResource({ uri: PLAYBOOK_URI });
+    expect(JSON.stringify(raw)).toContain(OWN[self]);
+    expect(leaks(self, raw), "resources/read").toBe(false);
+  });
+
+  it("gives both companies the same URI with different content, so different digests", async () => {
+    const digestOf = async (who: Identity) =>
+      (await (await skillsOf(who)).skills.get(PLAYBOOK_URI)).skill.resources;
+    expect(JSON.stringify(await digestOf(A))).not.toBe(JSON.stringify(await digestOf(B)));
+  });
+
+  it("offers a company with no playbook no playbook at all, and answers as for a skill nobody has", async () => {
+    const none = await signedUp("admin");
+    const { client, skills } = await skillsOf(none);
+    const listing = await skills.list();
+    expect(listing.skills.map((s) => s.uri)).not.toContain(PLAYBOOK_URI);
+    // Positive control: the shared skill is there.
+    expect(listing.skills.map((s) => s.uri)).toContain("skill://stockroom/monthly-sales-review/SKILL.md");
+
+    const errorOf = async (attempt: () => Promise<unknown>) => {
+      try {
+        return `no error: ${JSON.stringify(await attempt())}`;
+      } catch (error) {
+        return String(error);
+      }
+    };
+    const nobodys = "skill://stockroom/no-such-skill/SKILL.md";
+    const sameShape = (text: string, uri: string) => text.replaceAll(uri, "<uri>");
+    for (const [name, attempt] of [
+      ["skills/get", (uri: string) => skills.get(uri)],
+      ["resources/read", (uri: string) => client.readResource({ uri })],
+    ] as const) {
+      const playbook = await errorOf(() => attempt(PLAYBOOK_URI));
+      expect(playbook, name).not.toMatch(/^no error/);
+      expect(sameShape(playbook, PLAYBOOK_URI), name).toBe(sameShape(await errorOf(() => attempt(nobodys)), nobodys));
+      expect(leaksA(playbook) || leaksB(playbook), name).toBe(false);
+    }
+  });
+});
+
 // ------------------------------------------------------------ KV keys
 
 describe("4. KV keys", () => {
@@ -332,7 +404,7 @@ describe("4. KV keys", () => {
 // ------------------------------------- a query with its WHERE removed
 
 describe("5. a query with its WHERE clause removed: row-level security still blocks it", () => {
-  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "policy_documents", "policy_passages", "staging.flat_sales"];
+  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "company_playbook", "policy_documents", "policy_passages", "staging.flat_sales"];
   const companiesIn = (ctx: { orgId: string; database: string }, table: string) =>
     forTenant(ctx, async (db) => (await db.query<{ org_id: string }>(`SELECT DISTINCT org_id FROM ${table}`)).rows.map((r) => r.org_id));
 

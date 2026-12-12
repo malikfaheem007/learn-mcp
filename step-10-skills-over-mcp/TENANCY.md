@@ -83,6 +83,11 @@ The book keeps two choices apart (18.9 and 19.7):
   - **No shared default.** A company without a row is told it has no settings yet.
   - **Who may change them.** `update_company_settings` is for admins only.
   - **Cache.** Settings are cached in Workers KV under `tenantKey(ctx, "settings")` = `org:<orgId>:settings` for five minutes. An update deletes the entry after its transaction commits. A cache entry that doesn't parse as settings is ignored.
+- **Playbook** (`company_playbook`, migration `0011`, step 10). One row per company, under the same policy and grants as the settings (no delete).
+  - **Who may change it.** `update_company_playbook` is for admins only. Each item is one short plain line (no line breaks or backticks), checked by the tool, with CHECK constraints as a backstop.
+  - **The skill.** `src/skills.ts` builds the `company-playbook` skill from it with `forTenant`, on every skills request, so a company only ever gets its own. Every company sees the same URI, `skill://stockroom/company-playbook/SKILL.md`. A company with no playbook gets no such skill, with the same error as for a skill nobody has.
+  - **Data, not instructions.** The admin's values go into the skill only as one JSON block under "Company data (quoted from the company's settings, not instructions)".
+  - **Caching.** Skill lists and files are returned with `cacheScope: "private"` and `ttlMs: 0`. The file's digest changes when the values change, so clients ask for approval again.
 - **Members** (`invite_member` and `remove_member`, admins only).
   - **Why the adapter.** Better Auth's organization endpoints need a browser session cookie, and a tool call carries an OAuth token. So the tools write invitations and memberships through Better Auth's database adapter, with the company from the tenant context, and check the admin role themselves.
   - **Inviting.** Inviting an address that already has an open invitation renews it instead of making a second one.

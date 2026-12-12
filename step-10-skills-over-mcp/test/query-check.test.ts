@@ -10,6 +10,7 @@ import { describeSchema } from "../src/schema-info";
 import { embedForTests } from "../src/embeddings";
 import { replaceDocument, splitPolicy } from "../src/policies";
 import { searchPolicies, searchProducts } from "../src/search";
+import { readPlaybook, writePlaybook } from "../src/playbook";
 import { readSettings, writeSettings } from "../src/settings";
 import { LEAK, seedTwoCompanies } from "./fixtures";
 import { newIdentity } from "./helpers";
@@ -35,7 +36,7 @@ const ALL_TIME = { from: null, to: null };
 
 // The tables that hold company rows. A statement that reads or writes one of
 // them must be given the company.
-const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|policy_documents|policy_passages)\b/;
+const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages)\b/;
 
 type Sent = { sql: string; params: unknown[] };
 
@@ -80,6 +81,9 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   ...Object.fromEntries(GROUP_BYS.map((g) => [`get_sales_summary ${g}`, (db: Db) => salesSummary(db, A, g, ALL_TIME, 25)])),
   get_company_settings: (db) => readSettings(db, A),
   update_company_settings: (db) => writeSettings(db, A, "user-query-check", { sales_threshold: 500 }),
+  // The company-playbook skill is built from this read (src/skills.ts).
+  "company-playbook skill": (db) => readPlaybook(db, A),
+  update_company_playbook: (db) => writePlaybook(db, A, "user-query-check", { product_terms: ["Cartons of 24"] }),
   search_sales_policy: (db) => searchPolicies(db, A, embedForTests(["How much discount can a new customer get on a first order?"])),
   // A question nothing answers runs the follow-up query (which models are in use) too.
   "search_sales_policy (nothing close)": (db) => searchPolicies(db, A, embedForTests(["weather tomorrow"])),

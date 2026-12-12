@@ -56,6 +56,11 @@ export async function seedCompanyA(db: Client, a: string): Promise<void> {
     `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'PKR', 7, 1234.5, 'fixture')`,
     [a],
   );
+  await db.query(
+    `INSERT INTO company_playbook (org_id, monthly_target, product_terms, signoff_steps, updated_by)
+     VALUES ($1, 250000, ARRAY['Mango juice ships in cartons of 24'], ARRAY['Sales manager checks the top five customers'], 'fixture')`,
+    [a],
+  );
   await db.query("SELECT set_config('app.tenant_id', $1, true)", [a]);
   await seedPolicy(db, a, "Discount rules", "A new customer may get at most 15% off a first order.");
   await embedProducts(db, a);
@@ -70,6 +75,11 @@ export async function seedCompanyB(db: Client, b: string): Promise<void> {
   await db.query(`INSERT INTO categories (org_id, category_id, name) VALUES ($1, 1, 'Zebra Supplies')`, [b]);
   await db.query(
     `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'ZAR', 2, 98765.43, 'fixture')`,
+    [b],
+  );
+  await db.query(
+    `INSERT INTO company_playbook (org_id, monthly_target, product_terms, signoff_steps, updated_by)
+     VALUES ($1, 98765, ARRAY['Zebra pens are sold by the box'], ARRAY['Zebra director signs the review'], 'fixture')`,
     [b],
   );
   await db.query(

@@ -28,12 +28,13 @@ const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 
 // The tables the connector can reach, and the five it may write.
 const READABLE = [
-  "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders",
+  "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.order_items", "public.orders",
   "public.policy_documents", "public.policy_passages", "public.products", "staging.flat_sales",
 ];
-// company_settings can be inserted and updated but never deleted, so it has
-// its own write checks below.
-const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && t !== "public.company_settings");
+// company_settings and company_playbook can be inserted and updated but
+// never deleted, so they have their own write checks below.
+const ONE_ROW_TABLES = ["public.company_settings", "public.company_playbook"];
+const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && !ONE_ROW_TABLES.includes(t));
 // The policy every company table must have, as Postgres prints it.
 const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
 
@@ -65,7 +66,7 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders",
+      "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.order_items", "public.orders",
       "public.policy_documents", "public.policy_passages", "public.products", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
@@ -183,6 +184,26 @@ describe("matrix 3b: company_settings as company A", () => {
   });
 });
 
+describe("matrix 3c: company_playbook as company A", () => {
+  it("refuses a row for B, moving A's row to B, and changing B's row", async () => {
+    const insert = await asAThenUndo("INSERT INTO company_playbook (org_id, monthly_target, updated_by) VALUES ($1, 1, 'x')", [B.orgId]);
+    expect(insert.error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE company_playbook SET org_id = $2 WHERE org_id = $1", [A.orgId, B.orgId])).error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE company_playbook SET monthly_target = 1 WHERE org_id = $1", [B.orgId])).rowCount).toBe(0);
+    // Positive control: A can change its own.
+    expect((await asAThenUndo("UPDATE company_playbook SET monthly_target = 1 WHERE org_id = $1", [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("can't be deleted by the connector at all", async () => {
+    expect((await asAThenUndo("DELETE FROM company_playbook WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+  });
+
+  it("refuses more items than the tool allows, even written straight to the table", async () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => `term ${i}`);
+    expect((await asAThenUndo("UPDATE company_playbook SET product_terms = $2 WHERE org_id = $1", [A.orgId, eleven])).error).toContain("check constraint");
+  });
+});
+
 // --------------------------------------------------------------- 4. tools
 
 type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean };
@@ -200,6 +221,13 @@ const CALLS: Record<string, Call[]> = {
   get_company_settings: [{ args: {}, own: (r) => JSON.stringify(r).includes("PKR") && !B_SETTINGS.test(JSON.stringify(r)) }],
   update_company_settings: [
     { args: { sales_threshold: 1234.5 }, own: (r) => notError(r) && JSON.stringify(r).includes("PKR") && !B_SETTINGS.test(JSON.stringify(r)) },
+  ],
+  // B's playbook has "Zebra" in it and B's target is 98765 (B_SETTINGS).
+  update_company_playbook: [
+    {
+      args: { monthly_target: 300000 },
+      own: (r) => notError(r) && JSON.stringify(r).includes("Mango juice ships") && !B_SETTINGS.test(JSON.stringify(r)),
+    },
   ],
   invite_member: [{ args: { email: "new-person@example.com" }, own: notError }],
   // B's member is no member of A's company, so there is nobody to remove.

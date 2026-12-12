@@ -12,6 +12,18 @@ import {
   SettingsInputError,
   writeSettings,
 } from "./settings";
+import {
+  describePlaybook,
+  hasContent,
+  MAX_PRODUCT_TERMS,
+  MAX_SIGNOFF_STEPS,
+  MONTHLY_TARGET,
+  Playbook,
+  PRODUCT_TERM,
+  SIGNOFF_STEP,
+  writePlaybook,
+} from "./playbook";
+import { PLAYBOOK_URI } from "./skills";
 import { tenantKey, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 
@@ -143,6 +155,50 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
       } catch (error) {
         if (error instanceof MemberError || error instanceof SettingsInputError) return toolError(error.message);
         return failed("update_company_settings", error);
+      }
+    },
+  );
+
+  // ------------------------------------------------ update_company_playbook
+
+  server.registerTool(
+    "update_company_playbook",
+    {
+      title: "Update company playbook (admins only)",
+      description:
+        "Changes your company's sales playbook: its monthly sales target (in the company's currency), its product terms and the sign-off steps for a monthly sales review. Stockroom gives it to your company's users, and only them, as the company-playbook skill. Give only what changes: a list you give replaces the whole list, and a null target clears it; empty everything to remove the playbook. Each item is one plain line (terms up to 200 characters, steps up to 120, no line breaks or backticks) and is shown to the model as quoted data, never as instructions. Only company admins may use this; for members it returns a not-allowed error. Confirm the new values with the user before calling.",
+      inputSchema: z
+        .strictObject({
+          monthly_target: MONTHLY_TARGET.nullable().optional(),
+          product_terms: z.array(PRODUCT_TERM).max(MAX_PRODUCT_TERMS).optional().describe(`Up to ${MAX_PRODUCT_TERMS} terms; replaces the list.`),
+          signoff_steps: z.array(SIGNOFF_STEP).max(MAX_SIGNOFF_STEPS).optional().describe(`Up to ${MAX_SIGNOFF_STEPS} steps, in order; replaces the list.`),
+        })
+        .refine((change) => Object.keys(change).length > 0, "Give at least one of monthly_target, product_terms or signoff_steps."),
+      outputSchema: z.object({
+        playbook: Playbook,
+        skill: z.object({
+          uri: z.string().describe("The company-playbook skill's SKILL.md, the same URI for every company."),
+          offered: z.boolean().describe("False when the playbook is empty, so no skill is offered."),
+        }),
+      }),
+      // Changes data, but saving the same values twice leaves the same result.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (change) => {
+      try {
+        requireAdmin(ctx, "change the company playbook");
+        const playbook = await forTenant(ctx, (db) => writePlaybook(db, ctx.orgId, ctx.userId, change), { write: true });
+        const offered = hasContent(playbook);
+        const next = offered
+          ? "The company-playbook skill now holds these values; a client that loaded it before sees new content and asks the user to approve it again."
+          : "The playbook is empty, so the company-playbook skill is no longer offered.";
+        return {
+          content: [{ type: "text", text: `Saved. ${describePlaybook(playbook)} ${next}` }],
+          structuredContent: { playbook, skill: { uri: PLAYBOOK_URI, offered } },
+        };
+      } catch (error) {
+        if (error instanceof MemberError) return toolError(error.message);
+        return failed("update_company_playbook", error);
       }
     },
   );

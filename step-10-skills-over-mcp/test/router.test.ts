@@ -11,10 +11,12 @@ import createOrder from "../src/create-order.ts?raw";
 import dbModule from "../src/db.ts?raw";
 import indexModule from "../src/index.ts?raw";
 import orders from "../src/orders.ts?raw";
+import playbook from "../src/playbook.ts?raw";
 import questions from "../src/questions.ts?raw";
 import salesSummary from "../src/sales-summary.ts?raw";
 import salesTools from "../src/sales-tools.ts?raw";
 import schemaInfo from "../src/schema-info.ts?raw";
+import skills from "../src/skills.ts?raw";
 
 // The tenant router (src/db.ts, TENANCY.md): a company on the shared tier
 // uses the shared database; a company on the dedicated tier uses its own
@@ -242,6 +244,8 @@ describe("no tool knows which tier it is on", () => {
     ["src/create-order.ts", createOrder],
     ["src/compare-designs.ts", compareDesigns],
     ["src/schema-info.ts", schemaInfo],
+    ["src/playbook.ts", playbook],
+    ["src/skills.ts", skills],
   ])("%s never mentions the tier, a database binding or the driver", (file, source) => {
     expect(source.length, `${file} was not read`).toBeGreaterThan(100);
     const hit = source.split("\n").findIndex((line) => TIER_WORDS.test(line));
