@@ -1,0 +1,119 @@
+/* SalesChart. Colours and fonts come from theme.css (the host's tokens). */
+
+.sc-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 4px;
+}
+
+.sc-totals dt {
+  color: var(--sr-text-muted);
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.sc-totals dd {
+  margin: 0;
+  font-size: var(--font-heading-sm-size, 16px);
+  font-weight: var(--font-weight-semibold, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-period {
+  margin: 0 0 10px;
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+/* Month columns (SVG). */
+.sc-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sc-grid {
+  stroke: var(--sr-border);
+  stroke-width: 1;
+}
+
+.sc-axis {
+  fill: var(--sr-text-muted);
+  font-size: 11px;
+  font-family: var(--sr-font);
+}
+
+.sc-bar {
+  fill: var(--sr-accent);
+}
+
+.sc-bar:hover {
+  opacity: 0.8;
+}
+
+/* Product and customer rows (HTML). */
+.sc-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sc-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.2fr) 2fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.sc-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-detail {
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.sc-track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--sr-bg-subtle);
+  overflow: hidden;
+}
+
+.sc-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--sr-accent);
+}
+
+.sc-row-value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* On a narrow phone, the bar goes under the name. */
+@media (max-width: 420px) {
+  .sc-row {
+    grid-template-columns: 1fr auto;
+  }
+  .sc-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+/* Read by screen readers, not shown. Put it on a block (a div), never on a
+   <table>, which ignores height and overflow. */
+.sc-visually-hidden {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

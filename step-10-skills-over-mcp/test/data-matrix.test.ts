@@ -1,0 +1,348 @@
+import { env } from "cloudflare:workers";
+import { Client } from "pg";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { CONNECTOR_ROLE } from "../scripts/set-connector-password";
+import { forTenant } from "../src/db";
+import { logFailure } from "../src/tool-result";
+import { B_SETTINGS, LEAK, seedTwoCompanies } from "./fixtures";
+import { addMember, callTool, connectAs, newIdentity, type ToolResult } from "./helpers";
+import { withOwner } from "./owner-db";
+
+// The data matrix (book lesson 19.12): act as one company, A, against every
+// table and every tool, and find nothing of another company's, B.
+//
+// B's rows reuse A's IDs (customer 1, product 1, order 1, even order number
+// SO-1001), so a query that forgot the company would mix them up, and every
+// one of B's names contains "Zebra", which A's data never does, so a leak
+// shows up as that one word. Every check also has a positive control: A must
+// see its OWN rows, because "nothing came back" is also what a broken query
+// looks like.
+//
+// Row-level security is what's tested here, so the reads and writes below run
+// as the connector role through forTenant, exactly as the Worker does.
+
+const A = newIdentity("admin");
+const B = newIdentity("admin");
+const LONG = 120_000;
+const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
+
+// The tables the connector can reach, and the five it may write.
+const READABLE = [
+  "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders",
+  "public.policy_documents", "public.policy_passages", "public.products", "staging.flat_sales",
+];
+// company_settings can be inserted and updated but never deleted, so it has
+// its own write checks below.
+const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && t !== "public.company_settings");
+// The policy every company table must have, as Postgres prints it.
+const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
+
+beforeAll(async () => {
+  await seedTwoCompanies(A.orgId, B.orgId);
+  await addMember(A, "Matrix A Admin", `a-${crypto.randomUUID()}@example.com`);
+  await addMember(B, "Zebra Person", B_MEMBER_EMAIL);
+});
+
+// ------------------------------------------------------------ 1. policies
+
+describe("matrix 1: every company table has the policy", () => {
+  it("finds every table with an org_id column, and each has RLS enabled, forced, and one rule for reads and writes", async () => {
+    const tables = await withOwner(
+      async (db) =>
+        (
+          await db.query<{ t: string; enabled: boolean; forced: boolean; policies: { cmd: string; roles: string[]; qual: string; check: string }[] }>(
+            `SELECT n.nspname || '.' || c.relname AS t, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced,
+                    coalesce((SELECT json_agg(json_build_object('cmd', p.cmd, 'roles', p.roles, 'qual', p.qual, 'check', p.with_check))
+                                FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname), '[]') AS policies
+               FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+               JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped
+              WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'staging')
+              ORDER BY 1`,
+          )
+        ).rows,
+    );
+    // A new table with an org_id column shows up here by itself, and fails
+    // until it gets the same policy.
+    expect(tables.map((t) => t.t)).toEqual([
+      "public.categories", "public.company_settings", "public.customers", "public.order_items", "public.orders",
+      "public.policy_documents", "public.policy_passages", "public.products", "public.tenants",
+      "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
+    ]);
+    for (const t of tables) {
+      expect({ table: t.t, enabled: t.enabled, forced: t.forced }).toEqual({ table: t.t, enabled: true, forced: true });
+      // One permissive policy, for every command and every role, whose
+      // WITH CHECK is the same rule as its USING.
+      expect(t.policies, t.t).toEqual([{ cmd: "ALL", roles: ["public"], qual: RULE, check: RULE }]);
+    }
+  });
+});
+
+// --------------------------------------------------------------- 2. reads
+
+describe("matrix 2: reading every table as company A", () => {
+  it.each(READABLE)("%s shows A's rows and none of B's, even with no WHERE clause", async (table) => {
+    const [counts] = await forTenant(
+      A,
+      async (db) =>
+        // No company filter on purpose: here only row-level security decides.
+        (await db.query<{ own: number; others: number }>(
+          `SELECT count(*) FILTER (WHERE org_id = $1)::int AS own, count(*) FILTER (WHERE org_id <> $1)::int AS others FROM ${table}`,
+          [A.orgId],
+        )).rows,
+    );
+    expect(counts?.others, `${table}: rows of another company`).toBe(0);
+    expect(counts?.own, `${table}: A's own rows (positive control)`).toBeGreaterThan(0);
+  });
+
+  it.each(READABLE)("%s shows nothing at all when no company is set (fails closed)", async (table) => {
+    // A connection that skipped forTenant: the connector, with no company.
+    const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+    // After end() the Workers socket reports that it closed; without a
+    // listener that becomes an unhandled error (forTenant has the same one).
+    client.on("error", () => undefined);
+    await client.connect();
+    try {
+      await client.query("BEGIN READ ONLY");
+      const { rows } = await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`);
+      expect(rows[0]?.n).toBe(0);
+      await client.query("ROLLBACK");
+    } finally {
+      await client.end();
+    }
+  });
+});
+
+// -------------------------------------------------------------- 3. writes
+
+// Runs one statement as A in a write transaction, then always undoes it, so
+// the matrix never changes the data other checks rely on.
+class Undo extends Error {}
+async function asAThenUndo(sql: string, params: unknown[]): Promise<{ rowCount: number | null; error: string | null }> {
+  let rowCount: number | null = null;
+  try {
+    await forTenant(
+      A,
+      async (db) => {
+        rowCount = (await db.query(sql, params)).rowCount;
+        throw new Undo();
+      },
+      { write: true },
+    );
+  } catch (error) {
+    if (!(error instanceof Undo)) return { rowCount: null, error: error instanceof Error ? error.message : String(error) };
+  }
+  return { rowCount, error: null };
+}
+
+const INSERT_AS_B: Record<string, string> = {
+  "public.categories": "INSERT INTO categories (org_id, category_id, name) VALUES ($1, 900, 'Planted')",
+  "public.products": "INSERT INTO products (org_id, product_id, category_id, name, list_price) VALUES ($1, 900, 1, 'Planted', 1)",
+  "public.customers": "INSERT INTO customers (org_id, customer_id, name, email, city) VALUES ($1, 900, 'Planted', 'p@planted.example', 'X')",
+  "public.orders": "INSERT INTO orders (org_id, order_id, order_no, customer_id, order_date) VALUES ($1, 900, 'SO-9000', 1, '2026-01-01')",
+  "public.order_items": "INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price) VALUES ($1, 1, 77, 1, 1)",
+  "public.policy_documents": "INSERT INTO policy_documents (org_id, document_id, title, updated_by) VALUES ($1, 'planted', 'Planted', 'x')",
+  "public.policy_passages":
+    "INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model) VALUES ($1, 'discounts', 900, 'Planted', array_fill(0.5::real, ARRAY[1024])::vector, 'planted')",
+};
+
+describe("matrix 3: writing every table as company A", () => {
+  it.each(WRITABLE)("%s refuses a new row for company B (WITH CHECK)", async (table) => {
+    const result = await asAThenUndo(INSERT_AS_B[table]!, [B.orgId]);
+    expect(result.error ?? "no error: the row went in", `${table}: inserted a row for another company`).toContain("row-level security policy");
+  });
+
+  it.each(WRITABLE)("%s refuses to move A's rows to company B (WITH CHECK on update)", async (table) => {
+    const result = await asAThenUndo(`UPDATE ${table} SET org_id = $2 WHERE org_id = $1`, [A.orgId, B.orgId]);
+    expect(result.error ?? "no error: the rows moved", `${table}: moved rows to another company`).toContain("row-level security policy");
+  });
+
+  it.each(WRITABLE)("%s can't update or delete B's rows: they aren't there for A (USING)", async (table) => {
+    expect((await asAThenUndo(`UPDATE ${table} SET org_id = org_id WHERE org_id = $1`, [B.orgId])).rowCount).toBe(0);
+    expect((await asAThenUndo(`DELETE FROM ${table} WHERE org_id = $1`, [B.orgId])).rowCount).toBe(0);
+    // Positive control: A's own rows are there to update.
+    expect((await asAThenUndo(`UPDATE ${table} SET org_id = org_id WHERE org_id = $1`, [A.orgId])).rowCount).toBeGreaterThan(0);
+  });
+});
+
+describe("matrix 3b: company_settings as company A", () => {
+  it("refuses a row for B, moving A's row to B, and changing B's row", async () => {
+    const insert = await asAThenUndo(
+      "INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'USD', 1, 1, 'x')",
+      [B.orgId],
+    );
+    expect(insert.error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE company_settings SET org_id = $2 WHERE org_id = $1", [A.orgId, B.orgId])).error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE company_settings SET currency = 'USD' WHERE org_id = $1", [B.orgId])).rowCount).toBe(0);
+    // Positive control: A can change its own.
+    expect((await asAThenUndo("UPDATE company_settings SET currency = 'USD' WHERE org_id = $1", [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("can't be deleted by the connector at all", async () => {
+    expect((await asAThenUndo("DELETE FROM company_settings WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+  });
+});
+
+// --------------------------------------------------------------- 4. tools
+
+type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean };
+const rows = (r: ToolResult) => (r.structuredContent?.rows ?? []) as unknown[];
+const notError = (r: ToolResult) => !r.isError;
+const QUESTIONS = ["monthly_revenue", "top_products", "best_customers", "revenue_by_category", "revenue_by_city", "order_summary",
+  "largest_orders", "price_changes", "slow_products", "lapsed_customers"];
+const COMPARISONS = ["customer_cities", "product_categories", "best_customers", "revenue_by_city", "revenue_by_category"];
+
+// Every tool, with calls that would surface B's rows if the company were lost:
+// IDs B also has (1), and IDs only B has (77). `own` is the positive control.
+const CALLS: Record<string, Call[]> = {
+  list_company_members: [{ args: {}, own: (r) => JSON.stringify(r).includes("Matrix A Admin") }],
+  list_my_companies: [{ args: {}, own: (r) => JSON.stringify(r).includes(`Company ${A.orgId}`) && !JSON.stringify(r).includes(B.orgId) }],
+  get_company_settings: [{ args: {}, own: (r) => JSON.stringify(r).includes("PKR") && !B_SETTINGS.test(JSON.stringify(r)) }],
+  update_company_settings: [
+    { args: { sales_threshold: 1234.5 }, own: (r) => notError(r) && JSON.stringify(r).includes("PKR") && !B_SETTINGS.test(JSON.stringify(r)) },
+  ],
+  invite_member: [{ args: { email: "new-person@example.com" }, own: notError }],
+  // B's member is no member of A's company, so there is nobody to remove.
+  remove_member: [{ args: { email: B_MEMBER_EMAIL }, own: (r) => JSON.stringify(r).includes("isn't a member of your company") }],
+  describe_schema: [{ args: { include_flat_sheet: true }, own: (r) => JSON.stringify(r).includes("60 rows in your company") }],
+  answer_business_question: QUESTIONS.map((question) => ({ args: { question, limit: 25 }, own: (r) => rows(r).length > 0 })),
+  compare_designs: COMPARISONS.map((question) => ({
+    args: { question },
+    own: (r) => ((r.structuredContent?.normalized ?? []) as unknown[]).length > 0,
+  })),
+  list_orders: [
+    { args: { page_size: 50 }, own: (r) => JSON.stringify(r).includes("SO-1060") },
+    { args: { customer_id: 1, page_size: 50 }, own: notError },
+    { args: { product_id: 1, page_size: 50 }, own: notError },
+    { args: { from: "2026-06-01", to: "2026-06-30" }, own: notError },
+  ],
+  get_sales_summary: ["month", "product", "customer"].map((group_by) => ({
+    args: { group_by, limit: 25 },
+    own: (r) => rows(r).length > 0,
+  })),
+  open_order_form: [
+    { args: {}, own: (r) => JSON.stringify(r).includes("Mango juice") },
+    // IDs only B has: nothing of B's may be filled in.
+    {
+      args: { customer_id: 77, lines: [{ product_id: 77, quantity: 1 }] },
+      own: (r) => JSON.stringify(r.structuredContent?.prefill) === JSON.stringify({ customer_id: null, lines: [] }),
+    },
+  ],
+  create_order: [
+    { args: { customer_id: 77, lines: [{ product_id: 1, quantity: 1 }] }, own: (r) => JSON.stringify(r).includes("not found in your company") },
+    { args: { customer_id: 1, lines: [{ product_id: 77, quantity: 1 }] }, own: (r) => JSON.stringify(r).includes("not found in your company") },
+    { args: { customer_id: 1, lines: [{ product_id: 1, quantity: 1 }] }, own: (r) => notError(r) && JSON.stringify(r).includes("SO-") },
+  ],
+  // B's rule answers this question as well as A's does: only the company keeps it out.
+  search_sales_policy: [
+    { args: { question: "How much discount can a new customer get on a first order?" }, own: (r) => JSON.stringify(r).includes("15% off") },
+  ],
+  find_products: [
+    { args: { description: "sweet mango fruit drink" }, own: (r) => JSON.stringify(r).includes("Mango juice") },
+    // Words only B's products have: A must abstain, not borrow B's pens.
+    { args: { description: "pen for signing invoices", limit: 10 }, own: notError },
+  ],
+  // B has a document with the same ID: A's call must add A's own, not replace B's.
+  add_policy_document: [
+    {
+      args: { document_id: "discounts", text: "# Discount rules\n\n1. A new customer may get at most 15% off a first order." },
+      own: (r) => notError(r) && r.structuredContent?.previous_passages === 1,
+    },
+  ],
+};
+
+describe("matrix 4: every tool as company A", () => {
+  it("covers every tool the server lists", async () => {
+    const { tools } = await (await connectAs(A)).listTools();
+    // A new tool fails here until it has calls in the matrix.
+    expect(tools.map((t) => t.name).sort()).toEqual(Object.keys(CALLS).sort());
+  });
+
+  it.each(Object.keys(CALLS))("%s returns A's data and nothing of B's", { timeout: LONG }, async (tool) => {
+    for (const call of CALLS[tool]!) {
+      const result = await callTool(A, tool, call.args);
+      const shown = JSON.stringify(result);
+      expect(shown, `${tool} ${JSON.stringify(call.args)} leaked B's rows`).not.toMatch(LEAK);
+      expect(call.own(result), `${tool} ${JSON.stringify(call.args)}: A's own data missing (positive control): ${shown.slice(0, 300)}`).toBe(true);
+    }
+  });
+});
+
+// ----------------------------------------------- 5. what RLS doesn't cover
+
+// Lesson 19.10: the ways around row-level security, each closed.
+describe("matrix 5: the gaps row-level security leaves", () => {
+  it("lets the connector call no SECURITY DEFINER function (it would run as the owner, who bypasses RLS)", async () => {
+    const reachable = await withOwner(
+      async (db) =>
+        (
+          await db.query(
+            `SELECT p.oid::regprocedure::text AS fn
+               FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                AND has_function_privilege($1, p.oid, 'EXECUTE')`,
+            [CONNECTOR_ROLE],
+          )
+        ).rows,
+    );
+    expect(reachable).toEqual([]);
+  });
+
+  it("lets the connector read no view that isn't security_invoker, and no materialized view", async () => {
+    // A plain view runs with its OWNER's rights, so it would skip the policies.
+    const reachable = await withOwner(
+      async (db) =>
+        (
+          await db.query(
+            `SELECT c.oid::regclass::text AS relation, c.relkind
+               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                AND (c.relkind = 'm' OR (c.relkind = 'v' AND NOT coalesce('security_invoker=true' = ANY (c.reloptions), false)))
+                AND has_table_privilege($1, c.oid, 'SELECT')`,
+            [CONNECTOR_ROLE],
+          )
+        ).rows,
+    );
+    expect(reachable).toEqual([]);
+  });
+
+  it("lets neither role TRUNCATE a company table (RLS doesn't apply to TRUNCATE)", async () => {
+    const allowed = await withOwner(
+      async (db) =>
+        (
+          await db.query(
+            `SELECT r.who, c.oid::regclass::text AS t
+               FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+               JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id'
+               CROSS JOIN (VALUES ($1::text), (current_user::text)) AS r(who)
+              WHERE c.relkind = 'r' AND n.nspname IN ('public', 'staging')
+                AND has_table_privilege(r.who, c.oid, 'TRUNCATE')`,
+            [CONNECTOR_ROLE],
+          )
+        ).rows,
+    );
+    expect(allowed).toEqual([]);
+  });
+
+  describe("logs", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("keep a failed query's kind and the schema names, never the values it quoted", () => {
+      const logged: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(" ")));
+      // What node-postgres throws for a duplicate customer email.
+      const error = Object.assign(new Error('duplicate key value violates unique constraint "customers_org_id_email_key"'), {
+        code: "23505",
+        table: "customers",
+        constraint: "customers_org_id_email_key",
+        detail: "Key (org_id, email)=(org-secret, ali@quettagrocers.example) already exists.",
+      });
+      logFailure("create_order", error);
+      logFailure("list_orders", new Error('invalid input syntax for type date: "Quetta Grocers"'));
+      expect(logged.join("\n")).not.toMatch(/quettagrocers|Quetta|org-secret/);
+      expect(logged[0]).toContain('"code":"23505"');
+      expect(logged[0]).toContain('"constraint":"customers_org_id_email_key"');
+    });
+  });
+});

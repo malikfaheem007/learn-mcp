@@ -1,0 +1,90 @@
+{
+  "about": "Twelve extra questions used to check the threshold chosen with evals/retrieval.json: NOT the fixed set, and not run in CI. Try them with npm run eval:retrieval -- --questions evals/threshold-probe.json.",
+  "top": 3,
+  "questions": [
+    {
+      "id": "w-x-wifi",
+      "policies": "wholesale",
+      "question": "What's the Wi-Fi password in the warehouse?",
+      "expect": "abstain"
+    },
+    {
+      "id": "w-x-delivery-city",
+      "policies": "wholesale",
+      "question": "Do we deliver to Islamabad?",
+      "expect": "abstain"
+    },
+    {
+      "id": "w-x-salary",
+      "policies": "wholesale",
+      "question": "When are salaries paid this month?",
+      "expect": "abstain"
+    },
+    {
+      "id": "w-x-supplier",
+      "policies": "wholesale",
+      "question": "Which supplier do we buy our rice from?",
+      "expect": "abstain"
+    },
+    {
+      "id": "w-x-big-order",
+      "policies": "wholesale",
+      "question": "Is there an extra deal for really big orders?",
+      "expect": {
+        "document": "discounts",
+        "line": 7
+      }
+    },
+    {
+      "id": "w-x-refund-time",
+      "policies": "wholesale",
+      "question": "How quickly does the money come back after a refund?",
+      "expect": {
+        "document": "returns",
+        "line": 8
+      }
+    },
+    {
+      "id": "r-x-giftcard",
+      "policies": "retail",
+      "question": "Do we sell gift cards?",
+      "expect": "abstain"
+    },
+    {
+      "id": "r-x-parking",
+      "policies": "retail",
+      "question": "Is there customer parking behind the shop?",
+      "expect": "abstain"
+    },
+    {
+      "id": "r-x-uniform",
+      "policies": "retail",
+      "question": "What should cashiers wear to work?",
+      "expect": "abstain"
+    },
+    {
+      "id": "r-x-loyalty",
+      "policies": "retail",
+      "question": "How do loyalty points work?",
+      "expect": "abstain"
+    },
+    {
+      "id": "r-x-sale-return",
+      "policies": "retail",
+      "question": "Can someone return a sale item they bought at clearance?",
+      "expect": {
+        "document": "returns",
+        "line": 8
+      }
+    },
+    {
+      "id": "r-x-big-refund",
+      "policies": "retail",
+      "question": "Who has to sign off a large refund?",
+      "expect": {
+        "document": "returns",
+        "line": 9
+      }
+    }
+  ]
+}
