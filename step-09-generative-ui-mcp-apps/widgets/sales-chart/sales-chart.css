@@ -105,9 +105,12 @@
   }
 }
 
-/* Read by screen readers, not shown. */
+/* Read by screen readers, not shown. Put it on a block (a div), never on a
+   <table>, which ignores height and overflow. */
 .sc-visually-hidden {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
   overflow: hidden;

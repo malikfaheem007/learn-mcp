@@ -130,33 +130,37 @@ function RankingRows({ bars, max }: { bars: Bar[]; max: number }) {
 }
 
 // The same figures as a table, hidden from sight but read by screen readers
-// (the chart above is aria-hidden).
+// (the chart above is aria-hidden). The hiding is on a wrapping <div>, not
+// the <table>: a table ignores height and overflow and keeps its full height,
+// which made the page taller than the frame and gave it a scrollbar in ChatGPT.
 function FiguresTable({ data }: { data: SalesChartData }) {
   const label = { month: "Month", product: "Product", customer: "Customer" }[data.groupBy];
   return (
-    <table className="sc-visually-hidden">
-      <caption>{label}, revenue, orders and units</caption>
-      <thead>
-        <tr>
-          <th scope="col">{label}</th>
-          <th scope="col">Revenue</th>
-          <th scope="col">Share</th>
-          <th scope="col">Orders</th>
-          <th scope="col">Units</th>
-        </tr>
-      </thead>
-      <tbody>
-        {data.bars.map((bar) => (
-          <tr key={bar.key}>
-            <th scope="row">{bar.detail ? `${bar.label} (${bar.detail})` : bar.label}</th>
-            <td>{formatAmount(bar.revenueText)}</td>
-            <td>{bar.share === null ? "" : `${bar.share}%`}</td>
-            <td>{bar.orders}</td>
-            <td>{bar.units}</td>
+    <div className="sc-visually-hidden">
+      <table>
+        <caption>{label}, revenue, orders and units</caption>
+        <thead>
+          <tr>
+            <th scope="col">{label}</th>
+            <th scope="col">Revenue</th>
+            <th scope="col">Share</th>
+            <th scope="col">Orders</th>
+            <th scope="col">Units</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {data.bars.map((bar) => (
+            <tr key={bar.key}>
+              <th scope="row">{bar.detail ? `${bar.label} (${bar.detail})` : bar.label}</th>
+              <td>{formatAmount(bar.revenueText)}</td>
+              <td>{bar.share === null ? "" : `${bar.share}%`}</td>
+              <td>{bar.orders}</td>
+              <td>{bar.units}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
