@@ -113,6 +113,26 @@ export function callMcpAs(tenant: TenantContext, request: Request): Promise<Resp
   });
 }
 
+// The MCP method a request carries, for the request log. A 2026-07-28 client
+// names it in the Mcp-Method and Mcp-Name headers; an older one only in the
+// JSON-RPC body, read from a copy so the handler still gets the original.
+// Only names are kept: a tool's name, or a URI under skill:// or ui://, which
+// hold no company data. Anything else is left out.
+async function mcpCallOf(request: Request): Promise<{ method?: string; name?: string }> {
+  const keep = (name: unknown) =>
+    typeof name === "string" && (/^[a-z_]{1,64}$/.test(name) || /^(skill|ui):\/\/[\w./-]{1,200}$/.test(name)) ? name : undefined;
+  const header = request.headers.get("Mcp-Method");
+  if (header) return { method: header.slice(0, 64), name: keep(request.headers.get("Mcp-Name")) };
+  if (request.method !== "POST") return { method: request.method };
+  try {
+    const body = (await request.clone().json()) as { method?: unknown; params?: { name?: unknown; uri?: unknown } };
+    const method = typeof body.method === "string" ? body.method.slice(0, 64) : undefined;
+    return { method, name: keep(body.params?.name ?? body.params?.uri) };
+  } catch {
+    return {};
+  }
+}
+
 // ---------------------------------------------------------------- routes
 
 // OAuth endpoints a browser-based client (such as the MCP Inspector) calls
@@ -204,6 +224,12 @@ export default {
             expiresAt: claims.exp,
             extra: { tenant: result.ctx },
           };
+          // One line per request: which client, which MCP method, and for a
+          // tool call or a read, which tool or skill:// / ui:// URI. Never
+          // arguments, results or other URIs. It is how `wrangler tail` shows
+          // whether a client asked for skills at all (skills/list, skills/get,
+          // resources/read of skill://...).
+          console.log(JSON.stringify({ event: "mcp.request", org: result.ctx.orgId, client: authInfo.clientId, ...(await mcpCallOf(req)) }));
           return handler.fetch(req, { authInfo });
         },
         { resource: `${env.BETTER_AUTH_URL}/mcp` },

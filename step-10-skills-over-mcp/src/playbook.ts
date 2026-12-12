@@ -17,7 +17,10 @@ export const PLAYBOOK_SKILL = "company-playbook";
 
 // One plain line: no control characters (so no newlines), no line or
 // paragraph separators, and no backticks (which could end a code block).
-const PLAIN_LINE = /^[^\p{Cc}\u2028\u2029`]+$/u;
+// Written as plain ranges, not \p{Cc}: the pattern goes into the tool's JSON
+// Schema, and a client may check it with a regex engine (Python's, say) that
+// has no \p{...} classes and would reject the whole tool list.
+const PLAIN_LINE = /^[^\x00-\x1F\x7F-\x9F\u2028\u2029`]+$/;
 const PLAIN_LINE_MESSAGE = "Use one plain line of text: no line breaks, tabs or backticks.";
 
 export const MONTHLY_TARGET = z

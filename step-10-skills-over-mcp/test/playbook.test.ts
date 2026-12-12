@@ -53,6 +53,31 @@ describe("update_company_playbook: who may change it", () => {
   });
 });
 
+describe("every tool's input schema is portable", () => {
+  it("uses no regex feature that other engines lack, such as \\p{...} classes", async () => {
+    // A client may check the JSON Schema patterns with a regex engine other
+    // than JavaScript's (Python's re has no \p{...}), and reject the whole
+    // tool list over one pattern it can't compile.
+    const { tools } = await (await connectAs(newIdentity("admin"))).listTools();
+    const patterns: string[] = [];
+    const collect = (node: unknown): void => {
+      if (Array.isArray(node)) node.forEach(collect);
+      else if (node && typeof node === "object") {
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "pattern" && typeof value === "string") patterns.push(value);
+          else collect(value);
+        }
+      }
+    };
+    for (const tool of tools) collect(tool.inputSchema);
+    expect(patterns.length).toBeGreaterThan(0);
+    for (const pattern of patterns) {
+      expect(pattern, pattern).not.toMatch(/\\[pP]\{|\(\?<[=!]|\(\?<[A-Za-z]/);
+      expect(() => new RegExp(pattern), pattern).not.toThrow();
+    }
+  });
+});
+
 describe("update_company_playbook: tight input", () => {
   const long = (n: number) => "x".repeat(n);
   it.each([
