@@ -31,7 +31,7 @@ If this server also offers the **company-playbook** skill, load it. It holds the
 
 ## 4. Write the review
 
-The chart and the table are already on screen in clients that show them, so don't copy their rows into the text. Write a short review under them, in this order (the shape is in [references/summary-format.md](references/summary-format.md)):
+The chart and the table are on screen (their tools already say not to copy their rows), so write a short review under them, in this order (the shape is in [references/summary-format.md](references/summary-format.md)):
 
 - **The month in one line:** revenue, orders and units, and the change from the month before, as an amount and a percentage.
 - **Against the target**, if the playbook has one: above or below, and by how much.
@@ -41,7 +41,7 @@ The chart and the table are already on screen in clients that show them, so don'
 
 ## Rules
 
-- Amounts as the tools give them, with the company's currency. Percentages to one decimal place.
+- Percentages to one decimal place. Amounts exactly as the tools give them (their descriptions hold the currency rule).
 - Call a change "up" or "down" only from the two months' figures, never from a feeling.
 - If a call fails, say which figure is missing and carry on with the rest; don't fill the gap with an estimate.
 - This skill only reads. Never create an order or change settings while preparing a review.

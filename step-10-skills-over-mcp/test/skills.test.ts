@@ -1,6 +1,7 @@
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { describe, expect, it } from "vitest";
 import { SKILL_FILES } from "../skills/dist/skills";
+import { AMOUNTS_RULE, SCREEN_ROWS_RULE } from "../src/tool-result";
 import { connectAs, newIdentity, type Identity } from "./helpers";
 
 // Skills over MCP (src/skills.ts, skills/): read the way a client does, with
@@ -82,6 +83,25 @@ describe("skills: the shared monthly-sales-review skill", () => {
     const missing = named.filter((n) => looksLikeTool.test(n) && !tools.has(n));
     expect(named.length).toBeGreaterThan(0);
     expect(missing).toEqual([]);
+  });
+
+  it("leaves the rules every call needs in the tool descriptions, and the procedure in the skill", async () => {
+    // A client that never loads the skill (or a user who doesn't approve it)
+    // still sees the descriptions, so a rule that must hold on every call
+    // lives there; the multi-tool procedure lives only in the skill.
+    const { client } = await skillsAs(newIdentity("member"));
+    const tools = new Map((await client.listTools()).tools.map((t) => [t.name, t.description ?? ""]));
+    const withAmounts = ["answer_business_question", "get_sales_summary", "list_orders", "create_order", "open_order_form", "find_products"];
+    for (const name of withAmounts) expect(tools.get(name), name).toContain(AMOUNTS_RULE);
+    for (const name of ["list_orders", "get_sales_summary"]) expect(tools.get(name), name).toContain(SCREEN_ROWS_RULE);
+    // No description walks through the review; only update_company_playbook
+    // names it, to say what its data is for.
+    for (const [name, description] of tools) {
+      if (name !== "update_company_playbook") expect(description, name).not.toMatch(/sales review|month before/i);
+    }
+    const skill = SKILL_FILES["monthly-sales-review"]["SKILL.md"]!;
+    expect(skill).toMatch(/month before/);
+    expect(skill).not.toContain(AMOUNTS_RULE);
   });
 
   it("is the same for every company, on either tier: it holds no company's data", async () => {

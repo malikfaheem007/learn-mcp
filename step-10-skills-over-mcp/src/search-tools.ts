@@ -7,7 +7,7 @@ import { MemberError, requireAdmin } from "./members";
 import { MAX_DOCUMENT_CHARS, MAX_RULES, PolicyInputError, replaceDocument, splitPolicy } from "./policies";
 import { searchPolicies, searchProducts, type Empty } from "./search";
 import type { TenantContext } from "./tenant";
-import { logFailure, toolError } from "./tool-result";
+import { AMOUNTS_RULE, logFailure, toolError } from "./tool-result";
 
 // Stockroom's search-by-meaning tools (step 8): search_sales_policy,
 // find_products and add_policy_document. Like every tool, each one:
@@ -128,7 +128,7 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
     "find_products",
     {
       title: "Find products",
-      description: `Finds products in your company's catalog by what they are or what they are for ("something sweet to drink", "flour for making roti"), searching each description by meaning, and by the words in a name or description too, so a pack size or code from a product's name ("the 950g pack", "6x1.5L") is found. Returns up to ${MAX_PRODUCTS} products, best first, with product_id, name, category, list price, description, similarity and matched_by. Mention what a suggestion is based on: its description, or the words it matched. Use product_id with list_orders or get_sales_summary for sales figures. If abstained is true, nothing in the catalog is close enough: say so, and don't suggest products that weren't returned.`,
+      description: `Finds products in your company's catalog by what they are or what they are for ("something sweet to drink", "flour for making roti"), searching each description by meaning, and by the words in a name or description too, so a pack size or code from a product's name ("the 950g pack", "6x1.5L") is found. Returns up to ${MAX_PRODUCTS} products, best first, with product_id, name, category, list price, description, similarity and matched_by. Mention what a suggestion is based on: its description, or the words it matched. Use product_id with list_orders or get_sales_summary for sales figures. If abstained is true, nothing in the catalog is close enough: say so, and don't suggest products that weren't returned. ${AMOUNTS_RULE}`,
       inputSchema: z.strictObject({
         description: z.string().trim().min(3).max(300).describe("What the user is looking for, in their own words."),
         limit: z.int().min(1).max(MAX_PRODUCTS).default(5).describe(`Most products to return, 1 to ${MAX_PRODUCTS}.`),
