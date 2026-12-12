@@ -1,4 +1,4 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport, type VersionNegotiationOptions } from "@modelcontextprotocol/client";
 import { env, exports } from "cloudflare:workers";
 import { expect } from "vitest";
 import { createAuth } from "../src/auth";
@@ -17,8 +17,13 @@ export function newIdentity(role: Role = "admin", orgId = `org-${crypto.randomUU
 // An MCP client that talks to the server as `identity`, with no network.
 // Each call makes a new client, standing in for a new request that may reach
 // another copy of the Worker, so nothing can come from memory.
-export async function connectAs(identity: Identity): Promise<Client> {
-  const client = new Client({ name: "step-10-test", version: "1.0.0" });
+// The client connects the 2025 way (`initialize`) unless `versionNegotiation`
+// asks for the 2026-07-28 era, where results also carry ttlMs and cacheScope.
+export async function connectAs(
+  identity: Identity,
+  options: { versionNegotiation?: VersionNegotiationOptions } = {},
+): Promise<Client> {
+  const client = new Client({ name: "step-10-test", version: "1.0.0" }, options);
   const transport = new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
     fetch: (url, init) => {
       // A real client's HTTP stack sets Host; a Request built in a test does

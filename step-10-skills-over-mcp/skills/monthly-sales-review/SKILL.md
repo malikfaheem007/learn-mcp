@@ -1,0 +1,47 @@
+---
+name: monthly-sales-review
+description: Prepare a monthly sales review for the user's company from Stockroom's live sales data, with a chart, the month's orders and a short written summary with recommendations. Use when the user asks for a monthly sales review, a month-end report, "how did we do last month", or how one month compares with the month before.
+---
+
+# Monthly sales review
+
+A review of one calendar month of the user's company's sales: what was sold, how it compares with the month before, what stands out, and what to do next. Every figure comes from Stockroom's tools, which only ever return the signed-in company's own data. Never take a figure from memory, from another chat or from another company.
+
+## 1. Settle the month
+
+- If the user named a month, review that one. If they said "last month", it is the calendar month before today's.
+- If no month is clear, ask once which month they mean. Don't guess between two.
+- Call `get_company_settings` for the company's currency, the month its financial year starts and its large-sale threshold. Use that currency for every amount. If the company has no settings yet, say amounts are in the currency the sales were recorded in, and don't name one.
+
+## 2. Gather the figures
+
+Make these calls, with `from` the month's first day and `to` its last day (YYYY-MM-DD) unless a step says otherwise:
+
+1. `get_sales_summary` with `group_by: "month"`, `from` the first day of the **month before**, `to` the last day of the review month. This shows a chart of the two months side by side: the comparison the review is built on.
+2. `get_sales_summary` with `group_by: "product"` for the review month: which products earned the most.
+3. `get_sales_summary` with `group_by: "customer"` for the review month: who bought the most.
+4. `list_orders` for the review month: the month's orders as a table the user can page through.
+5. Only if the review needs it, `answer_business_question` for the same month: `price_changes` if a product's revenue moved oddly, `lapsed_customers` if a regular customer is missing, `largest_orders` if one order dominates.
+
+If the month has no sales, say so plainly after step 1 and stop: don't build a review of nothing.
+
+## 3. Check the company's own playbook
+
+If this server also offers the **company-playbook** skill, load it. It holds the company's monthly target, product terms and sign-off steps, set by a company admin. Compare the month's revenue with that target, and end the review with its sign-off steps. If there is no playbook, leave both out and don't invent a target.
+
+## 4. Write the review
+
+The chart and the table are already on screen in clients that show them, so don't copy their rows into the text. Write a short review under them, in this order (the shape is in [references/summary-format.md](references/summary-format.md)):
+
+- **The month in one line:** revenue, orders and units, and the change from the month before, as an amount and a percentage.
+- **Against the target**, if the playbook has one: above or below, and by how much.
+- **What drove it:** the top two or three products and customers, and anything unusual from step 5.
+- **Recommendations:** two or three concrete next steps that follow from the figures, each tied to the figure behind it.
+- **Sign-off**, if the playbook has steps: list them as written.
+
+## Rules
+
+- Amounts as the tools give them, with the company's currency. Percentages to one decimal place.
+- Call a change "up" or "down" only from the two months' figures, never from a feeling.
+- If a call fails, say which figure is missing and carry on with the rest; don't fill the gap with an estimate.
+- This skill only reads. Never create an order or change settings while preparing a review.

@@ -8,6 +8,7 @@ import { registerCompanyTools } from "./company-tools";
 import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
 import { registerSalesTools } from "./sales-tools";
 import { registerSearchTools } from "./search-tools";
+import { stockroomSkills } from "./skills";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 import { registerWidgets } from "./widgets";
@@ -90,6 +91,10 @@ function buildServer(request: McpRequestContext): McpServer {
 
   // The screens (MCP Apps) that tools can show their results in.
   registerWidgets(server);
+
+  // The skills (Skills over MCP): playbooks for using these tools, chosen
+  // for this caller (src/skills.ts). Attached before the handler connects.
+  stockroomSkills(ctx).attach(server);
 
   return server;
 }

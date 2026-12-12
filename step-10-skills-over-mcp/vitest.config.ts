@@ -53,6 +53,10 @@ export default defineConfig(async () => {
   if (!existsSync("./widgets/dist/widgets.ts")) {
     throw new Error("The widgets aren't built. Run `npm test` (it builds them first) or `npm run build:widgets`.");
   }
+  // The same for the skills (src/skills.ts imports skills/dist/skills.ts).
+  if (!existsSync("./skills/dist/skills.ts")) {
+    throw new Error("The skills aren't built. Run `npm test` (it builds them first) or `npm run build:skills`.");
+  }
   const migrations = await readD1Migrations("./migrations");
 
   const branch = await createTestBranch();
