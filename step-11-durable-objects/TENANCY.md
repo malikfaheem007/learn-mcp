@@ -94,6 +94,12 @@ The book keeps two choices apart (18.9 and 19.7):
   - **Removing.** It takes two calls: the first only shows who would be removed, and the second, with `confirm: true`, removes them. It refuses to remove yourself, or an owner unless you are one.
   - **After removal.** The removed person's sessions stop pointing at the company, and their next call is refused (403).
 - **Accepting.** The invitee opens `/invitations` on this server, signs in or signs up, and accepts. Better Auth's `accept-invitation` endpoint checks the invitation is open, that it is for the signed-in address, and that the address is verified (`requireEmailVerificationOnInvitation`).
+- **Per-user state** (`UserState` Durable Object, `src/user-state.ts`, step 11). It holds one user's draft order and their count of recent write calls.
+  - **Its name is the access check.** `userStateOf(ctx)` names the object `tenantObjectName(ctx)` = `org:<orgId>:user:<userId>`, from the tenant context only, never from tool input. No other module uses the `USER_STATE` binding (checked by `test/user-state.test.ts`).
+  - **Per company, not just per user.** One person in two companies has two objects, two drafts and two rate limits. The cross-tenant suite checks that the both-company user's drafts stay apart and that B's admin never sees A's draft.
+  - **IDs only.** The draft stores customer and product IDs. Names and prices are read from the company's own database under row-level security when the draft is shown or submitted, so an ID from another company is "not found", as in `create_order`.
+  - **Rate limit.** At most 20 write-tool calls per user per company in any 60 seconds, counted exactly in the object. If the object can't be reached, the write is refused.
+  - **Clean-up.** The object's alarm clears a draft untouched for 24 hours, and deletes all of its storage once nothing is left.
 
 ## Where the server touches company data, and how each gets the tenant context
 
@@ -114,7 +120,7 @@ The book keeps two choices apart (18.9 and 19.7):
 | **Resources and prompts** | None registered in step 6. | Any added later gets the same context through `buildServer`. No resource URI carries a company ID. |
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
 | **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-11` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
-| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11. |
+| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). |
 
 ## Cross-tenant test results
 
