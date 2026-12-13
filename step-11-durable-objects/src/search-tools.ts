@@ -7,6 +7,7 @@ import { MemberError, requireAdmin } from "./members";
 import { MAX_DOCUMENT_CHARS, MAX_RULES, PolicyInputError, replaceDocument, splitPolicy } from "./policies";
 import { searchPolicies, searchProducts, type Empty } from "./search";
 import type { TenantContext } from "./tenant";
+import { checkWriteLimit } from "./user-state";
 import { AMOUNTS_RULE, logFailure, toolError } from "./tool-result";
 
 // Stockroom's search-by-meaning tools (step 8): search_sales_policy,
@@ -193,6 +194,9 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
       annotations: REPLACES,
     },
     async ({ document_id, text, title }) => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "add_policy_document");
+      if (limited) return limited;
       try {
         // Checked before anything else, so a member's call costs no embedding.
         requireAdmin(ctx, "add or replace policy documents");

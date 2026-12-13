@@ -6,7 +6,7 @@ import { draftDetails, draftIdsProblem, type DraftDetails } from "./draft-detail
 import { markdownTable } from "./sales-tools";
 import type { TenantContext } from "./tenant";
 import { AMOUNTS_RULE, logFailure, toolError } from "./tool-result";
-import { MAX_DRAFT_LINES, userStateOf, type DraftRefusal } from "./user-state";
+import { checkWriteLimit, MAX_DRAFT_LINES, userStateOf, type DraftRefusal } from "./user-state";
 
 // The draft order tools (step 11): add_to_draft, view_draft, clear_draft and
 // submit_draft. A rep builds an order over several messages; the draft lives
@@ -99,6 +99,9 @@ export function registerDraftTools(server: McpServer, ctx: TenantContext): void 
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (change) => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "add_to_draft");
+      if (limited) return limited;
       const lines = change.lines ?? [];
       const seen = new Set<number>();
       const repeated = lines.map((l) => l.product_id).filter((id) => seen.has(id) || !seen.add(id));
@@ -163,6 +166,9 @@ export function registerDraftTools(server: McpServer, ctx: TenantContext): void 
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "clear_draft");
+      if (limited) return limited;
       try {
         const result = await userStateOf(ctx).clearDraft();
         if (!result.ok) return toolError(REFUSED[result.reason]);
@@ -197,6 +203,9 @@ export function registerDraftTools(server: McpServer, ctx: TenantContext): void 
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async () => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "submit_draft");
+      if (limited) return limited;
       const state = userStateOf(ctx);
       let held;
       try {

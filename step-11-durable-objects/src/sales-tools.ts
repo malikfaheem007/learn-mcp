@@ -5,6 +5,7 @@ import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs"
 import { createOrder, MAX_BACKDATE_DAYS, MAX_ORDER_LINES, MAX_QUANTITY, OrderInputError, orderDateProblem, todayUtc } from "./create-order";
 import { forTenant } from "./db";
 import type { TenantContext } from "./tenant";
+import { checkWriteLimit } from "./user-state";
 import { MAX_FORM_CHOICES, orderFormChoices } from "./order-form";
 import { BadCursorError, listOrders } from "./orders";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
@@ -468,6 +469,9 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ customer_id, order_date, lines }) => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "create_order");
+      if (limited) return limited;
       // Rules a schema can't express, checked before touching the database,
       // each with a message that says how to fix the call.
       const date = order_date ?? todayUtc();

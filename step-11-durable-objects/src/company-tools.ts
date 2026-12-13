@@ -25,6 +25,7 @@ import {
 } from "./playbook";
 import { PLAYBOOK_URI } from "./skills";
 import { tenantKey, type TenantContext } from "./tenant";
+import { checkWriteLimit } from "./user-state";
 import { logFailure, toolError } from "./tool-result";
 
 // The company tools (step 7): which companies you belong to, your company's
@@ -146,6 +147,9 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (change) => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "update_company_settings");
+      if (limited) return limited;
       try {
         requireAdmin(ctx, "change company settings");
         const settings = await forTenant(ctx, (db) => writeSettings(db, ctx.orgId, ctx.userId, change), { write: true });
@@ -185,6 +189,9 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (change) => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "update_company_playbook");
+      if (limited) return limited;
       try {
         requireAdmin(ctx, "change the company playbook");
         const playbook = await forTenant(ctx, (db) => writePlaybook(db, ctx.orgId, ctx.userId, change), { write: true });
@@ -224,6 +231,9 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ email, role }) => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "invite_member");
+      if (limited) return limited;
       try {
         const invitation = await inviteMember(ctx, email, role);
         const acceptLink = `${env.BETTER_AUTH_URL}/invitations`;
@@ -261,6 +271,9 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ email, confirm }) => {
+      // Rate limit first (step 11): a refused call changes nothing.
+      const limited = await checkWriteLimit(ctx, "remove_member");
+      if (limited) return limited;
       try {
         const removal = await removeMember(ctx, email, confirm);
         const text = removal.removed

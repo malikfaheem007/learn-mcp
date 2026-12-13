@@ -1,5 +1,6 @@
 import { DurableObject, env } from "cloudflare:workers";
 import { tenantObjectName, type TenantContext } from "./tenant";
+import { logFailure, toolError } from "./tool-result";
 
 // Per-user state (step 11): one UserState Durable Object for each signed-in
 // user in each company, holding what must survive between tool calls and be
@@ -63,6 +64,16 @@ export const MAX_DRAFT_LINES = 20;
 export const SUBMIT_LOCK_MS = 2 * 60_000;
 
 const EMPTY: Draft = { customer_id: null, order_date: null, lines: [], version: 0, updated_at: null };
+
+// ------------------------------------------------------- the rate limit
+
+// At most WRITE_LIMIT write-tool calls per user in any WRITE_WINDOW_MS: a
+// sliding window, so there is no moment (such as the start of a minute) when
+// a burst of 40 can slip through as 20 + 20.
+export const WRITE_LIMIT = 20;
+export const WRITE_WINDOW_MS = 60_000;
+
+export type WriteSlot = { allowed: true; remaining: number } | { allowed: false; retryAfterSeconds: number };
 
 export class UserState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -178,6 +189,25 @@ export class UserState extends DurableObject<Env> {
     this.ctx.storage.sql.exec("UPDATE draft SET submitting_since = NULL WHERE id = 1 AND version = ?", version);
   }
 
+  // Counts one write-tool call against the user's limit, or refuses it.
+  // Forget, count, decide and record happen with no await in between, so
+  // they are one atomic step: 25 calls arriving at the same moment are let
+  // in one at a time, and exactly 20 get a slot. (Cloudflare's rate-limiting
+  // binding can't promise that: its counts are approximate and per location.)
+  takeWriteSlot(): WriteSlot {
+    const now = Date.now();
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM write_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
+    const { n, oldest } = sql.exec<{ n: number; oldest: number | null }>("SELECT count(*) AS n, min(at) AS oldest FROM write_calls").one();
+    if (n >= WRITE_LIMIT) {
+      // A slot frees up when the oldest call in the window leaves it.
+      const waitMs = (oldest ?? now) + WRITE_WINDOW_MS - now;
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) };
+    }
+    sql.exec("INSERT INTO write_calls (at) VALUES (?)", now);
+    return { allowed: true, remaining: WRITE_LIMIT - n - 1 };
+  }
+
   // ------------------------------------------------------------ helpers
 
   private readDraft(): Draft {
@@ -217,4 +247,29 @@ export class UserState extends DurableObject<Env> {
 // function (test/user-state.test.ts checks that).
 export function userStateOf(ctx: Pick<TenantContext, "orgId" | "userId">): DurableObjectStub<UserState> {
   return env.USER_STATE.getByName(tenantObjectName(ctx));
+}
+
+// The first line of every write tool (step 11): takes a slot from the user's
+// rate limit, or returns the error to send back instead. A test lists every
+// tool not marked readOnlyHint and checks each one calls this
+// (test/rate-limit.test.ts), so a new write tool can't forget it.
+//
+// The limit is per user per company (the object's name), so one script
+// can't flood the write tools, and one busy rep never slows anyone else down.
+// If the object can't be reached, the call is refused too: a write never runs
+// unchecked.
+export async function checkWriteLimit(ctx: Pick<TenantContext, "orgId" | "userId">, tool: string) {
+  let slot: WriteSlot;
+  try {
+    slot = await userStateOf(ctx).takeWriteSlot();
+  } catch (error) {
+    logFailure(`${tool} rate limit`, error);
+    return toolError("Stockroom couldn't check your rate limit just now, so nothing was changed. Try the same call again in a moment.");
+  }
+  if (slot.allowed) return null;
+  const s = slot.retryAfterSeconds;
+  return toolError(
+    `Rate limit reached: you have made ${WRITE_LIMIT} changes in the last minute, the most one user may make. Nothing was changed by this call. ` +
+      `Wait ${s} second${s === 1 ? "" : "s"}, then make the same call again; don't retry before then. Reading tools (list_orders, view_draft and the others) still work.`,
+  );
 }
