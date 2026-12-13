@@ -21,6 +21,49 @@ import { tenantObjectName, type TenantContext } from "./tenant";
 // whether a product belongs to the company always come from the database,
 // read by the tool under row-level security.
 
+// ------------------------------------------------------------ the draft
+
+// One line of a draft: a product and how many. IDs only: the product's name
+// and price are read from Neon when the draft is shown or submitted.
+export interface DraftLine {
+  product_id: number;
+  quantity: number;
+}
+
+export interface Draft {
+  customer_id: number | null;
+  // null: the order is dated the day it is submitted.
+  order_date: string | null;
+  lines: DraftLine[];
+  // Goes up on every change, so a submit can tell whether the draft changed.
+  version: number;
+  // When the draft last changed (ms since 1970), or null if there is none.
+  updated_at: number | null;
+}
+
+// What add_to_draft changes. A field left out stays as it is. A line SETS
+// its product's quantity; quantity 0 takes the product off the draft.
+export interface DraftChange {
+  customer_id?: number;
+  order_date?: string | null;
+  lines?: DraftLine[];
+}
+
+// Why the object refused. Plain values, not exceptions: an exception thrown
+// across RPC reaches the Worker without its stack, and these are expected
+// outcomes the tool turns into a clear message.
+export type DraftRefusal = "submitting" | "too_many_lines" | "empty" | "no_customer";
+export type DraftResult = { ok: true; draft: Draft } | { ok: false; reason: DraftRefusal };
+
+// The most lines a draft may hold: the same as create_order.
+export const MAX_DRAFT_LINES = 20;
+
+// How long a submit holds the draft. Saving an order takes a second or two;
+// if the Worker dies halfway, the lock opens by itself after this.
+export const SUBMIT_LOCK_MS = 2 * 60_000;
+
+const EMPTY: Draft = { customer_id: null, order_date: null, lines: [], version: 0, updated_at: null };
+
 export class UserState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -52,6 +95,112 @@ export class UserState extends DurableObject<Env> {
       // 1970), for the per-user rate limit.
       ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL)`);
     });
+  }
+
+  // Each method below is called by a tool through RPC. None of them awaits
+  // anything: every ctx.storage.sql.exec is synchronous, and statements with
+  // no await between them run as one atomic step, before any other call to
+  // this object is let in. That is what makes two calls at the same moment
+  // safe (two submits, a change during a submit).
+
+  // The user's draft, or an empty one.
+  getDraft(): Draft {
+    return this.readDraft();
+  }
+
+  // Applies a change from add_to_draft. Refused while a submit holds the
+  // draft, so a line added at that moment can't be lost or ordered twice.
+  setDraft(change: DraftChange): DraftResult {
+    const now = Date.now();
+    const sql = this.ctx.storage.sql;
+    if (this.isSubmitting(now)) return { ok: false, reason: "submitting" };
+
+    // Work out the new lines first, and refuse before writing anything.
+    const lines = new Map(this.readDraft().lines.map((l) => [l.product_id, l.quantity]));
+    for (const line of change.lines ?? []) {
+      if (line.quantity > 0) lines.set(line.product_id, line.quantity);
+      else lines.delete(line.product_id);
+    }
+    if (lines.size > MAX_DRAFT_LINES) return { ok: false, reason: "too_many_lines" };
+
+    sql.exec(
+      `INSERT INTO draft (id, version, updated_at) VALUES (1, 0, ?)
+       ON CONFLICT (id) DO NOTHING`,
+      now,
+    );
+    if (change.customer_id !== undefined) sql.exec("UPDATE draft SET customer_id = ? WHERE id = 1", change.customer_id);
+    if (change.order_date !== undefined) sql.exec("UPDATE draft SET order_date = ? WHERE id = 1", change.order_date);
+    sql.exec("DELETE FROM draft_lines");
+    for (const [productId, quantity] of lines) {
+      sql.exec("INSERT INTO draft_lines (product_id, quantity) VALUES (?, ?)", productId, quantity);
+    }
+    sql.exec("UPDATE draft SET version = version + 1, updated_at = ? WHERE id = 1", now);
+    return { ok: true, draft: this.readDraft() };
+  }
+
+  // Deletes the draft (clear_draft). Refused while a submit holds it.
+  clearDraft(): { ok: true } | { ok: false; reason: "submitting" } {
+    if (this.isSubmitting(Date.now())) return { ok: false, reason: "submitting" };
+    this.deleteDraft();
+    return { ok: true };
+  }
+
+  // The first half of submit_draft: checks the draft can become an order,
+  // then holds it (submitting_since) and hands back a copy. A second submit
+  // at the same moment finds it held and is refused, so one draft can't
+  // become two orders.
+  beginSubmit(): DraftResult {
+    const now = Date.now();
+    if (this.isSubmitting(now)) return { ok: false, reason: "submitting" };
+    const draft = this.readDraft();
+    if (draft.lines.length === 0) return { ok: false, reason: "empty" };
+    if (draft.customer_id === null) return { ok: false, reason: "no_customer" };
+    this.ctx.storage.sql.exec("UPDATE draft SET submitting_since = ? WHERE id = 1", now);
+    return { ok: true, draft };
+  }
+
+  // The second half, once the order is saved in Neon: deletes the draft, but
+  // only if it is still the version that was submitted. Returns whether it
+  // was deleted.
+  finishSubmit(version: number): boolean {
+    const draft = this.readDraft();
+    if (draft.version !== version) {
+      this.ctx.storage.sql.exec("UPDATE draft SET submitting_since = NULL WHERE id = 1");
+      return false;
+    }
+    this.deleteDraft();
+    return true;
+  }
+
+  // When the order could not be saved: lets go of the draft, unchanged, so the
+  // user can fix it and submit again.
+  abortSubmit(version: number): void {
+    this.ctx.storage.sql.exec("UPDATE draft SET submitting_since = NULL WHERE id = 1 AND version = ?", version);
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  private readDraft(): Draft {
+    const sql = this.ctx.storage.sql;
+    const row = sql
+      .exec<{ customer_id: number | null; order_date: string | null; version: number; updated_at: number }>(
+        "SELECT customer_id, order_date, version, updated_at FROM draft WHERE id = 1",
+      )
+      .toArray()[0];
+    if (!row) return { ...EMPTY, lines: [] };
+    const lines = sql.exec<{ product_id: number; quantity: number }>("SELECT product_id, quantity FROM draft_lines ORDER BY product_id").toArray();
+    return { ...row, lines: lines.map((l) => ({ product_id: l.product_id, quantity: l.quantity })) };
+  }
+
+  // A submit holds the draft, and hasn't been holding it for too long.
+  private isSubmitting(now: number): boolean {
+    const row = this.ctx.storage.sql.exec<{ since: number | null }>("SELECT submitting_since AS since FROM draft WHERE id = 1").toArray()[0];
+    return row?.since != null && now - row.since < SUBMIT_LOCK_MS;
+  }
+
+  private deleteDraft(): void {
+    this.ctx.storage.sql.exec("DELETE FROM draft_lines");
+    this.ctx.storage.sql.exec("DELETE FROM draft");
   }
 }
 

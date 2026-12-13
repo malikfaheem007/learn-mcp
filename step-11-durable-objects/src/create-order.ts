@@ -24,15 +24,39 @@ export interface CreatedOrder {
   order_total: string;
 }
 
+// An order's limits, for create_order and for a draft order (step 11), so an
+// order is checked the same way however it is made: small enough to catch a
+// slip ("1000" for "10"), large enough for a real order.
+export const MAX_ORDER_LINES = 20;
+export const MAX_QUANTITY = 10_000;
+export const MAX_BACKDATE_DAYS = 365;
+
+// Today's date (UTC), YYYY-MM-DD.
+export const todayUtc = (): string => new Date().toISOString().slice(0, 10);
+
+// The date rule a schema can't express: today or up to MAX_BACKDATE_DAYS
+// back. Returns what's wrong, with how to fix it, or null if the date is fine.
+export function orderDateProblem(date: string): string | null {
+  const today = todayUtc();
+  const earliest = new Date(Date.now() - MAX_BACKDATE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  if (date > today) return `The order date ${date} is in the future (today is ${today}). Use today's date or leave the date out.`;
+  if (date < earliest) {
+    return `The order date ${date} is more than ${MAX_BACKDATE_DAYS} days ago (the earliest allowed is ${earliest}). Check the date with the user.`;
+  }
+  return null;
+}
+
 // A problem the user can fix (a customer or product that isn't theirs). The
 // tool shows its message as a recoverable error.
 export class OrderInputError extends Error {}
 
 // The same words whether the row doesn't exist at all or belongs to another
 // company, so the answer never tells anyone that another company has a
-// customer 12 (book lesson 19.10).
-const notFound = (what: "Customer" | "Product", ids: number[]) =>
-  `${what} ${ids.join(", ")} not found in your company. Use get_sales_summary (group_by ${what.toLowerCase()}) to find the right ${what.toLowerCase()}_id, then call create_order again.`;
+// customer 12 (book lesson 19.10). Used by the draft tools too.
+export const notFound = (what: "Customer" | "Product", ids: number[]) =>
+  `${what} ${ids.join(", ")} not found in your company. Use ${
+    what === "Customer" ? "get_sales_summary (group_by customer) or list_orders" : "find_products or get_sales_summary (group_by product)"
+  } to find the right ${what.toLowerCase()}_id, then try again.`;
 
 export async function createOrder(db: Db, orgId: string, order: NewOrder): Promise<CreatedOrder> {
   // One order number at a time per company. Two create_order calls at the

@@ -97,6 +97,9 @@ const postMcp = (token: string) =>
 const rows = (r: ToolResult) => (r.structuredContent?.rows ?? []) as unknown[];
 const notError = (r: ToolResult) => !r.isError;
 const has = (text: string) => (r: ToolResult) => JSON.stringify(r).includes(text);
+// A ready draft for one company: its own customer 1 and product 1.
+const draftFor = async (who: Identity) =>
+  callWithToken(await tokenOf(who), "add_to_draft", { customer_id: 1, lines: [{ product_id: 1, quantity: 1 }] });
 
 // --------------------------------------------------------------- the setup
 
@@ -121,7 +124,8 @@ describe("the two companies are what the suite says", () => {
 // Every tool, with calls that would surface the other company's rows if the
 // company were lost: IDs both have (1), IDs only B has (77), B's member's
 // email. `own` is the positive control.
-type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean };
+// before: a call to make first (submit_draft needs a draft to submit).
+type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean; before?: () => Promise<unknown> };
 function callsFor(self: "A" | "B"): Record<string, Call[]> {
   const isA = self === "A";
   return {
@@ -175,6 +179,28 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       { args: { description: "sweet mango fruit drink" }, own: isA ? has("Mango juice") : (r) => notError(r) && !has("Mango")(r) },
       { args: { description: "pen for signing invoices" }, own: isA ? (r) => notError(r) && !has("Pen")(r) : has("Zebra Pen") },
     ],
+    // The draft tools. A guessing B's IDs (77) is told they don't exist; each
+    // company's draft shows only its own names (B's are all "Zebra").
+    add_to_draft: [
+      { args: { customer_id: 77 }, own: isA ? has("not found in your company") : has("Zebra Two") },
+      { args: { lines: [{ product_id: 77, quantity: 1 }] }, own: isA ? has("not found in your company") : has("Zebra Ink") },
+      { args: { customer_id: 1, lines: [{ product_id: 1, quantity: 2 }] }, own: isA ? (r) => notError(r) && !has("Zebra")(r) : has("Zebra Pen") },
+    ],
+    view_draft: [
+      {
+        args: {},
+        before: () => draftFor(isA ? A : B),
+        own: isA ? (r) => notError(r) && r.structuredContent?.customer !== null : has("Zebra Traders"),
+      },
+    ],
+    submit_draft: [
+      {
+        args: {},
+        before: () => draftFor(isA ? A : B),
+        own: (r) => notError(r) && has("SO-")(r) && r.structuredContent?.draft_cleared === true,
+      },
+    ],
+    clear_draft: [{ args: {}, own: notError }],
     // Each company adds a document with the same ID: each must get its own,
     // as a new document, never replacing (or seeing) the other's.
     add_policy_document: [
@@ -197,6 +223,7 @@ const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
+  "add_to_draft", "view_draft", "submit_draft", "clear_draft",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {
@@ -210,6 +237,7 @@ describe("1. every tool, as each company, finds nothing of the other", () => {
   // failure names the tool.
   it.each(TOOL_NAMES)("as A (shared), %s finds nothing of B's, which is in B's own database", { timeout: LONG }, async (tool) => {
     for (const call of callsFor("A")[tool]!) {
+      await call.before?.();
       const result = await callWithToken(await tokenOf(A), tool, call.args);
       expect(leaksB(result), `${tool} ${JSON.stringify(call.args)} leaked B's data`).toBe(false);
       expect(call.own(result), `${tool} ${JSON.stringify(call.args)}: A's own data missing: ${JSON.stringify(result).slice(0, 300)}`).toBe(true);
@@ -218,6 +246,7 @@ describe("1. every tool, as each company, finds nothing of the other", () => {
 
   it.each(TOOL_NAMES)("as B (dedicated), %s finds nothing of A's, which is in the shared database", { timeout: LONG }, async (tool) => {
     for (const call of callsFor("B")[tool]!) {
+      await call.before?.();
       const result = await callWithToken(await tokenOf(B), tool, call.args);
       expect(leaksA(result), `${tool} ${JSON.stringify(call.args)} leaked A's data`).toBe(false);
       expect(call.own(result), `${tool} ${JSON.stringify(call.args)}: B's own data missing: ${JSON.stringify(result).slice(0, 300)}`).toBe(true);
@@ -398,6 +427,45 @@ describe("4. KV keys", () => {
   it("lists nothing of B's under A's prefix", async () => {
     const { keys } = await env.CACHE.list({ prefix: `org:${A.orgId}:` });
     expect(keys.map((k) => k.name).filter((name) => name.includes(B.orgId))).toEqual([]);
+  });
+});
+
+// ------------------------------------------------- 4b. Durable Objects
+
+// Each draft lives in a UserState object named org:<orgId>:user:<userId>
+// (src/user-state.ts). The same person in two companies must get two drafts,
+// and nobody's draft may show up in another company.
+describe("4b. Durable Objects: a draft belongs to one user in one company", () => {
+  it("keeps the draft of a person who is in both companies apart, one per company", { timeout: LONG }, async () => {
+    const inA = await tokenFor({ sub: both.userId, org_id: A.orgId });
+    const inB = await tokenFor({ sub: both.userId, org_id: B.orgId });
+    await callWithToken(inA, "clear_draft", {});
+    await callWithToken(inB, "clear_draft", {});
+
+    // Product 1 exists in both companies: the same IDs, two different drafts.
+    const builtInA = await callWithToken(inA, "add_to_draft", { customer_id: 1, lines: [{ product_id: 1, quantity: 3 }] });
+    const builtInB = await callWithToken(inB, "add_to_draft", { customer_id: 77, lines: [{ product_id: 77, quantity: 5 }] });
+    expect(notError(builtInA) && notError(builtInB)).toBe(true);
+
+    const seenInA = await callWithToken(inA, "view_draft", {});
+    const seenInB = await callWithToken(inB, "view_draft", {});
+    expect(leaksB(seenInA)).toBe(false);
+    expect(seenInA.structuredContent).toMatchObject({ customer_id: 1, lines: [{ product_id: 1, quantity: 3 }] });
+    expect(leaksA(seenInB)).toBe(false);
+    expect(seenInB.structuredContent).toMatchObject({ customer: "Zebra Two", lines: [{ product: "Zebra Ink", quantity: 5 }] });
+
+    // Clearing one leaves the other.
+    await callWithToken(inB, "clear_draft", {});
+    expect((await callWithToken(inA, "view_draft", {})).structuredContent).toMatchObject({ lines: [{ product_id: 1, quantity: 3 }] });
+    await callWithToken(inA, "clear_draft", {});
+  });
+
+  it("never shows one company's draft to another company's admin", { timeout: LONG }, async () => {
+    await callWithToken(await tokenOf(A), "add_to_draft", { customer_id: 1, lines: [{ product_id: 1, quantity: 4 }] });
+    const seenByB = await callWithToken(await tokenOf(B), "view_draft", {});
+    expect(leaksA(seenByB)).toBe(false);
+    expect(JSON.stringify(seenByB.structuredContent)).not.toContain('"quantity":4');
+    await callWithToken(await tokenOf(A), "clear_draft", {});
   });
 });
 

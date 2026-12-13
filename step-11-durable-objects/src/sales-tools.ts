@@ -2,7 +2,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs";
-import { createOrder, OrderInputError } from "./create-order";
+import { createOrder, MAX_BACKDATE_DAYS, MAX_ORDER_LINES, MAX_QUANTITY, OrderInputError, orderDateProblem, todayUtc } from "./create-order";
 import { forTenant } from "./db";
 import type { TenantContext } from "./tenant";
 import { MAX_FORM_CHOICES, orderFormChoices } from "./order-form";
@@ -39,11 +39,8 @@ const MAX_ROWS = 25;
 // summary row, so a smaller page keeps the result well inside the context.
 const MAX_PAGE_SIZE = 50;
 
-// create_order's limits: small enough to catch a slip ("1000" for "10"),
-// large enough for a real order.
-const MAX_ORDER_LINES = 20;
-const MAX_QUANTITY = 10_000;
-const MAX_BACKDATE_DAYS = 365;
+// create_order's limits (MAX_ORDER_LINES, MAX_QUANTITY, MAX_BACKDATE_DAYS)
+// live in src/create-order.ts, shared with the draft order tools.
 
 // Shown when the database can't be reached or a query fails. The details go
 // to the Worker's logs, not to the model.
@@ -473,15 +470,9 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
     async ({ customer_id, order_date, lines }) => {
       // Rules a schema can't express, checked before touching the database,
       // each with a message that says how to fix the call.
-      const today = new Date().toISOString().slice(0, 10);
-      const date = order_date ?? today;
-      const earliest = new Date(Date.now() - MAX_BACKDATE_DAYS * 86_400_000).toISOString().slice(0, 10);
-      if (date > today) {
-        return toolError(`The order date ${date} is in the future (today is ${today}). Use today's date or leave order_date out.`);
-      }
-      if (date < earliest) {
-        return toolError(`The order date ${date} is more than ${MAX_BACKDATE_DAYS} days ago (the earliest allowed is ${earliest}). Check the date with the user.`);
-      }
+      const date = order_date ?? todayUtc();
+      const dateProblem = orderDateProblem(date);
+      if (dateProblem) return toolError(dateProblem);
       const seen = new Set<number>();
       const repeated = lines.map((l) => l.product_id).filter((id) => seen.has(id) || !seen.add(id));
       if (repeated.length > 0) {
@@ -510,7 +501,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
 
 // A small Markdown table for the text part of a result, which every client
 // shows even if it ignores structuredContent.
-function markdownTable(columns: string[], rows: Row[]): string {
+export function markdownTable(columns: string[], rows: Row[]): string {
   const cell = (value: unknown) => String(value ?? "").replace(/\|/g, "\\|");
   return [
     `| ${columns.join(" | ")} |`,

@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { createAuth } from "./auth";
 import { registerCompanyTools } from "./company-tools";
+import { registerDraftTools } from "./draft-tools";
 import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
 import { registerSalesTools } from "./sales-tools";
 import { registerSearchTools } from "./search-tools";
@@ -94,6 +95,7 @@ function buildServer(request: McpRequestContext): McpServer {
   registerCompanyTools(server, ctx);
   registerSalesTools(server, ctx);
   registerSearchTools(server, ctx);
+  registerDraftTools(server, ctx);
 
   // The screens (MCP Apps) that tools can show their results in.
   registerWidgets(server);

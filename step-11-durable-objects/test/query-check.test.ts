@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { COMPARISON_NAMES, runComparison } from "../src/compare-designs";
 import { createOrder, OrderInputError } from "../src/create-order";
+import { draftDetails, draftIdsProblem } from "../src/draft-details";
 import { orderFormChoices } from "../src/order-form";
 import type { Db } from "../src/db";
 import { listOrders, type OrderFilters } from "../src/orders";
@@ -97,6 +98,15 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   open_order_form: (db) => orderFormChoices(db, A),
   "create_order (A's customer 1 and product 1)": (db) =>
     createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }),
+  // The draft tools' reads (the draft itself is in a Durable Object). 77 is
+  // an ID only B has, so a check that lost the company would find it.
+  "add_to_draft (checks A's customer 1 and product 1)": (db) => draftIdsProblem(db, A, 1, [{ product_id: 1, quantity: 2 }]),
+  "add_to_draft (B's customer 77 and product 77)": async (db) => [
+    await draftIdsProblem(db, A, 77, []),
+    await draftIdsProblem(db, A, undefined, [{ product_id: 77, quantity: 1 }]),
+  ],
+  "view_draft": (db) =>
+    draftDetails(db, A, { customer_id: 77, order_date: null, lines: [{ product_id: 1, quantity: 2 }, { product_id: 77, quantity: 1 }], version: 1, updated_at: 0 }),
 };
 
 beforeAll(() => seedTwoCompanies(A, B));

@@ -206,7 +206,8 @@ describe("matrix 3c: company_playbook as company A", () => {
 
 // --------------------------------------------------------------- 4. tools
 
-type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean };
+// before: a call to make first (submit_draft needs a draft to submit).
+type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean; before?: () => Promise<unknown> };
 const rows = (r: ToolResult) => (r.structuredContent?.rows ?? []) as unknown[];
 const notError = (r: ToolResult) => !r.isError;
 const QUESTIONS = ["monthly_revenue", "top_products", "best_customers", "revenue_by_category", "revenue_by_city", "order_summary",
@@ -270,6 +271,28 @@ const CALLS: Record<string, Call[]> = {
     // Words only B's products have: A must abstain, not borrow B's pens.
     { args: { description: "pen for signing invoices", limit: 10 }, own: notError },
   ],
+  // The draft tools. IDs only B has (77) are refused as not found; A's own
+  // IDs (1, which B also has) show A's names and prices, never B's.
+  add_to_draft: [
+    { args: { customer_id: 77 }, own: (r) => JSON.stringify(r).includes("not found in your company") },
+    { args: { lines: [{ product_id: 77, quantity: 1 }] }, own: (r) => JSON.stringify(r).includes("not found in your company") },
+    { args: { customer_id: 1, lines: [{ product_id: 1, quantity: 2 }] }, own: (r) => notError(r) && r.structuredContent?.customer !== null },
+  ],
+  view_draft: [
+    {
+      args: {},
+      before: () => callTool(A, "add_to_draft", { customer_id: 1, lines: [{ product_id: 1, quantity: 2 }] }),
+      own: (r) => notError(r) && r.structuredContent?.estimated_total !== null,
+    },
+  ],
+  submit_draft: [
+    {
+      args: {},
+      before: () => callTool(A, "add_to_draft", { customer_id: 1, lines: [{ product_id: 1, quantity: 1 }] }),
+      own: (r) => notError(r) && JSON.stringify(r).includes("SO-") && r.structuredContent?.draft_cleared === true,
+    },
+  ],
+  clear_draft: [{ args: {}, own: notError }],
   // B has a document with the same ID: A's call must add A's own, not replace B's.
   add_policy_document: [
     {
@@ -288,6 +311,7 @@ describe("matrix 4: every tool as company A", () => {
 
   it.each(Object.keys(CALLS))("%s returns A's data and nothing of B's", { timeout: LONG }, async (tool) => {
     for (const call of CALLS[tool]!) {
+      await call.before?.();
       const result = await callTool(A, tool, call.args);
       const shown = JSON.stringify(result);
       expect(shown, `${tool} ${JSON.stringify(call.args)} leaked B's rows`).not.toMatch(LEAK);
