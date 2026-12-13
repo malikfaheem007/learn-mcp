@@ -63,6 +63,10 @@ export const MAX_DRAFT_LINES = 20;
 // if the Worker dies halfway, the lock opens by itself after this.
 export const SUBMIT_LOCK_MS = 2 * 60_000;
 
+// A draft nobody has changed for this long is cleared by the object's alarm,
+// so a forgotten half-built order doesn't sit there for ever.
+export const DRAFT_TTL_MS = 24 * 60 * 60_000;
+
 const EMPTY: Draft = { customer_id: null, order_date: null, lines: [], version: 0, updated_at: null };
 
 // ------------------------------------------------------- the rate limit
@@ -76,43 +80,60 @@ export const WRITE_WINDOW_MS = 60_000;
 export type WriteSlot = { allowed: true; remaining: number } | { allowed: false; retryAfterSeconds: number };
 
 export class UserState extends DurableObject<Env> {
+  // True once the alarm has emptied this object's storage (deleteAll also
+  // drops the tables), so the next call makes them again first.
+  private tablesGone = false;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Each object has its own private SQLite database. The tables are made
     // once per object, before it answers its first call: blockConcurrencyWhile
     // holds every other call until this has finished.
-    ctx.blockConcurrencyWhile(async () => {
-      // The draft order: at most one row (id is always 1). version goes up on
-      // every change, so a submit can tell whether the draft changed while
-      // the order was being saved. submitting_since is set while a submit is
-      // in progress, so a second submit at the same moment is refused.
-      ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS draft (
-          id               INTEGER PRIMARY KEY CHECK (id = 1),
-          customer_id      INTEGER,
-          order_date       TEXT,
-          version          INTEGER NOT NULL DEFAULT 0,
-          updated_at       INTEGER NOT NULL,
-          submitting_since INTEGER
-        )`);
-      // The draft's lines: one row per product, so a product can't be on the
-      // draft twice.
-      ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS draft_lines (
-          product_id INTEGER PRIMARY KEY,
-          quantity   INTEGER NOT NULL CHECK (quantity > 0)
-        )`);
-      // When this user's recent write-tool calls happened (milliseconds since
-      // 1970), for the per-user rate limit.
-      ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL)`);
-    });
+    ctx.blockConcurrencyWhile(async () => this.createTables());
   }
 
-  // Each method below is called by a tool through RPC. None of them awaits
-  // anything: every ctx.storage.sql.exec is synchronous, and statements with
-  // no await between them run as one atomic step, before any other call to
-  // this object is let in. That is what makes two calls at the same moment
-  // safe (two submits, a change during a submit).
+  private createTables(): void {
+    const sql = this.ctx.storage.sql;
+    // The draft order: at most one row (id is always 1). version goes up on
+    // every change, so a submit can tell whether the draft changed while the
+    // order was being saved. submitting_since is set while a submit is in
+    // progress, so a second submit at the same moment is refused.
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS draft (
+        id               INTEGER PRIMARY KEY CHECK (id = 1),
+        customer_id      INTEGER,
+        order_date       TEXT,
+        version          INTEGER NOT NULL DEFAULT 0,
+        updated_at       INTEGER NOT NULL,
+        submitting_since INTEGER
+      )`);
+    // The draft's lines: one row per product, so a product can't be on the
+    // draft twice.
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS draft_lines (
+        product_id INTEGER PRIMARY KEY,
+        quantity   INTEGER NOT NULL CHECK (quantity > 0)
+      )`);
+    // When this user's recent write-tool calls happened (milliseconds since
+    // 1970), for the per-user rate limit.
+    sql.exec(`CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL)`);
+  }
+
+  // This object's SQLite database, with its tables in place.
+  private get sql(): SqlStorage {
+    if (this.tablesGone) {
+      this.createTables();
+      this.tablesGone = false;
+    }
+    return this.ctx.storage.sql;
+  }
+
+  // Each method below is called by a tool through RPC. The SQL in each one
+  // runs with no await in between: every sql.exec is synchronous, and
+  // statements with no await between them run as one atomic step, before any
+  // other call to this object is let in. That is what makes two calls at the
+  // same moment safe (two submits, a change during a submit). The only await
+  // comes after that step: setting the object's alarm (scheduleCleanup).
 
   // The user's draft, or an empty one.
   getDraft(): Draft {
@@ -121,9 +142,10 @@ export class UserState extends DurableObject<Env> {
 
   // Applies a change from add_to_draft. Refused while a submit holds the
   // draft, so a line added at that moment can't be lost or ordered twice.
-  setDraft(change: DraftChange): DraftResult {
+  // Every change moves the draft's clean-up alarm to 24 hours from now.
+  async setDraft(change: DraftChange): Promise<DraftResult> {
     const now = Date.now();
-    const sql = this.ctx.storage.sql;
+    const sql = this.sql;
     if (this.isSubmitting(now)) return { ok: false, reason: "submitting" };
 
     // Work out the new lines first, and refuse before writing anything.
@@ -146,13 +168,16 @@ export class UserState extends DurableObject<Env> {
       sql.exec("INSERT INTO draft_lines (product_id, quantity) VALUES (?, ?)", productId, quantity);
     }
     sql.exec("UPDATE draft SET version = version + 1, updated_at = ? WHERE id = 1", now);
-    return { ok: true, draft: this.readDraft() };
+    const draft = this.readDraft();
+    await this.scheduleCleanup();
+    return { ok: true, draft };
   }
 
   // Deletes the draft (clear_draft). Refused while a submit holds it.
-  clearDraft(): { ok: true } | { ok: false; reason: "submitting" } {
+  async clearDraft(): Promise<{ ok: true } | { ok: false; reason: "submitting" }> {
     if (this.isSubmitting(Date.now())) return { ok: false, reason: "submitting" };
     this.deleteDraft();
+    await this.scheduleCleanup();
     return { ok: true };
   }
 
@@ -166,27 +191,28 @@ export class UserState extends DurableObject<Env> {
     const draft = this.readDraft();
     if (draft.lines.length === 0) return { ok: false, reason: "empty" };
     if (draft.customer_id === null) return { ok: false, reason: "no_customer" };
-    this.ctx.storage.sql.exec("UPDATE draft SET submitting_since = ? WHERE id = 1", now);
+    this.sql.exec("UPDATE draft SET submitting_since = ? WHERE id = 1", now);
     return { ok: true, draft };
   }
 
   // The second half, once the order is saved in Neon: deletes the draft, but
   // only if it is still the version that was submitted. Returns whether it
   // was deleted.
-  finishSubmit(version: number): boolean {
+  async finishSubmit(version: number): Promise<boolean> {
     const draft = this.readDraft();
     if (draft.version !== version) {
-      this.ctx.storage.sql.exec("UPDATE draft SET submitting_since = NULL WHERE id = 1");
+      this.sql.exec("UPDATE draft SET submitting_since = NULL WHERE id = 1");
       return false;
     }
     this.deleteDraft();
+    await this.scheduleCleanup();
     return true;
   }
 
   // When the order could not be saved: lets go of the draft, unchanged, so the
   // user can fix it and submit again.
   abortSubmit(version: number): void {
-    this.ctx.storage.sql.exec("UPDATE draft SET submitting_since = NULL WHERE id = 1 AND version = ?", version);
+    this.sql.exec("UPDATE draft SET submitting_since = NULL WHERE id = 1 AND version = ?", version);
   }
 
   // Counts one write-tool call against the user's limit, or refuses it.
@@ -194,9 +220,9 @@ export class UserState extends DurableObject<Env> {
   // they are one atomic step: 25 calls arriving at the same moment are let
   // in one at a time, and exactly 20 get a slot. (Cloudflare's rate-limiting
   // binding can't promise that: its counts are approximate and per location.)
-  takeWriteSlot(): WriteSlot {
+  async takeWriteSlot(): Promise<WriteSlot> {
     const now = Date.now();
-    const sql = this.ctx.storage.sql;
+    const sql = this.sql;
     sql.exec("DELETE FROM write_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
     const { n, oldest } = sql.exec<{ n: number; oldest: number | null }>("SELECT count(*) AS n, min(at) AS oldest FROM write_calls").one();
     if (n >= WRITE_LIMIT) {
@@ -205,13 +231,72 @@ export class UserState extends DurableObject<Env> {
       return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) };
     }
     sql.exec("INSERT INTO write_calls (at) VALUES (?)", now);
+    await this.scheduleCleanup();
     return { allowed: true, remaining: WRITE_LIMIT - n - 1 };
+  }
+
+  // ------------------------------------------------------------ the alarm
+
+  // Runs when the object's alarm goes off, whether or not any request has
+  // arrived: Cloudflare wakes the object just for this. It clears a draft
+  // nobody has changed for DRAFT_TTL_MS and forgets write calls older than
+  // the rate-limit window. If that leaves nothing, it deletes all of the
+  // object's storage, so a user who has gone away costs nothing to keep.
+  //
+  // It is safe to run more than once (Cloudflare retries an alarm that
+  // throws, and a test may run it twice): every step looks at what is stored
+  // now and only removes what is already out of date.
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    const sql = this.sql;
+    const draft = sql.exec<{ updated_at: number }>("SELECT updated_at FROM draft WHERE id = 1").toArray()[0];
+    // A draft being submitted right now is left alone, however old: the
+    // submit decides what happens to it. The next alarm looks again.
+    if (draft && now - draft.updated_at >= DRAFT_TTL_MS && !this.isSubmitting(now)) this.deleteDraft();
+    sql.exec("DELETE FROM write_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
+
+    if (this.nextCleanupAt() !== null) {
+      // Something is still here (a newer draft, recent calls): wake up again
+      // when that is out of date.
+      await this.scheduleCleanup();
+      return;
+    }
+    // Nothing left: delete the alarm and all storage, tables included.
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.tablesGone = true;
+  }
+
+  // When this object next has something to clean up, or null if never:
+  // a draft 24 hours after its last change (or, while a submit holds it,
+  // once that lock has opened), otherwise the newest write call once it
+  // has left the rate-limit window.
+  private nextCleanupAt(): number | null {
+    const sql = this.sql;
+    const draft = sql
+      .exec<{ updated_at: number; since: number | null }>("SELECT updated_at, submitting_since AS since FROM draft WHERE id = 1")
+      .toArray()[0];
+    if (draft) {
+      const expires = draft.updated_at + DRAFT_TTL_MS;
+      return draft.since === null ? expires : Math.max(expires, draft.since + SUBMIT_LOCK_MS);
+    }
+    const { newest } = sql.exec<{ newest: number | null }>("SELECT max(at) AS newest FROM write_calls").one();
+    return newest === null ? null : newest + WRITE_WINDOW_MS;
+  }
+
+  // Sets the object's one alarm to the next clean-up, replacing any earlier
+  // one, or deletes it if there is nothing to clean up. The time is worked
+  // out and the alarm set in the same step as the change, so two calls can't
+  // leave an alarm that belongs to an older state.
+  private scheduleCleanup(): Promise<void> {
+    const at = this.nextCleanupAt();
+    return at === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at);
   }
 
   // ------------------------------------------------------------ helpers
 
   private readDraft(): Draft {
-    const sql = this.ctx.storage.sql;
+    const sql = this.sql;
     const row = sql
       .exec<{ customer_id: number | null; order_date: string | null; version: number; updated_at: number }>(
         "SELECT customer_id, order_date, version, updated_at FROM draft WHERE id = 1",
@@ -224,13 +309,13 @@ export class UserState extends DurableObject<Env> {
 
   // A submit holds the draft, and hasn't been holding it for too long.
   private isSubmitting(now: number): boolean {
-    const row = this.ctx.storage.sql.exec<{ since: number | null }>("SELECT submitting_since AS since FROM draft WHERE id = 1").toArray()[0];
+    const row = this.sql.exec<{ since: number | null }>("SELECT submitting_since AS since FROM draft WHERE id = 1").toArray()[0];
     return row?.since != null && now - row.since < SUBMIT_LOCK_MS;
   }
 
   private deleteDraft(): void {
-    this.ctx.storage.sql.exec("DELETE FROM draft_lines");
-    this.ctx.storage.sql.exec("DELETE FROM draft");
+    this.sql.exec("DELETE FROM draft_lines");
+    this.sql.exec("DELETE FROM draft");
   }
 }
 
