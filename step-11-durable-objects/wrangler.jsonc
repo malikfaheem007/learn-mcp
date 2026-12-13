@@ -57,6 +57,19 @@
     }
   ],
   //
+  // Per-user state (step 11, src/user-state.ts): one UserState Durable Object
+  // per signed-in user in each company, named org:<orgId>:user:<userId>. It
+  // holds the user's draft order and rate-limit count, nothing else. The class
+  // lives in this same Worker, which serves /mcp.
+  "durable_objects": {
+    "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }]
+  },
+  // Tells Cloudflare the class is new and stores its data in SQLite, the
+  // storage the Workers Free plan allows. A tag is applied once; a later
+  // change to the class's storage (a rename, a delete) is a new tag below
+  // this one, never an edit of this one.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+  //
   // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no local
   // copy of the models, so `npm run dev` calls Cloudflare too ("remote": true,
   // which needs `wrangler login` and counts toward the daily free allowance).

@@ -13,6 +13,12 @@ import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 import { registerWidgets } from "./widgets";
 
+// The per-user Durable Object class (step 11). Cloudflare looks for a Durable
+// Object class among the main module's exports, so it is exported from here
+// (wrangler.jsonc binds it). Tools reach a user's object only through
+// userStateOf in src/user-state.ts.
+export { UserState } from "./user-state";
+
 // Stockroom's sales server (since step 5). Business data lives in
 // Neon Postgres, reached only through Hyperdrive and src/db.ts as the
 // least-privilege connector role, and sign-in data stays in D1. The sales

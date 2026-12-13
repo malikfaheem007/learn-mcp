@@ -5,3 +5,9 @@ declare module "*?raw" {
   const text: string;
   export default text;
 }
+
+// Vite's import.meta.glob, as test/user-state.test.ts uses it: every matching
+// file's text, keyed by its path, read when the test is built.
+interface ImportMeta {
+  glob(pattern: string, options: { query: "?raw"; import: "default"; eager: true }): Record<string, string>;
+}
