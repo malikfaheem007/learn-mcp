@@ -75,6 +75,53 @@
   // this one, never an edit of this one.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
   //
+  // Background work (step 12): bulk order imports. This one Worker is both
+  // sides of the queue: the bulk_import_orders tool sends messages (producer)
+  // and the queue() handler in src/index.ts works through them (consumer).
+  // A queue can have only one consumer, so the step number is in the names: a
+  // later step that copied this config would otherwise take this step's
+  // messages.
+  "queues": {
+    "producers": [{ "binding": "ORDER_IMPORTS", "queue": "learn-mcp-step-12-order-imports" }],
+    "consumers": [
+      {
+        "queue": "learn-mcp-step-12-order-imports",
+        // One message holds up to 50 rows, so one run of the consumer handles
+        // up to 250. Each message is saved and acknowledged on its own.
+        "max_batch_size": 5,
+        // Don't wait longer than this (seconds) for a batch to fill up: the
+        // user is in the chat, waiting for the import.
+        "max_batch_timeout": 2,
+        // Tries after the first one. With the delay below, a message keeps
+        // trying for at least two and a half minutes, long enough for a
+        // database that is waking up or briefly away.
+        "max_retries": 5,
+        // Seconds before a failed message is tried again, so a database in
+        // trouble gets time to recover instead of more calls.
+        "retry_delay": 30,
+        // At most this many consumers at once. One company's batches wait for
+        // each other anyway (order numbers are given out one at a time), and
+        // the database has few connections to share with the tools.
+        "max_concurrency": 2,
+        // Where a message goes when its tries run out. Without this it would
+        // be deleted, and its rows would never be accounted for.
+        "dead_letter_queue": "learn-mcp-step-12-order-imports-dlq"
+      },
+      {
+        // The dead-letter queue, with a consumer of its own: it marks the
+        // message's rows as failed, so the import still finishes. Nothing is
+        // behind it: a message that fails here too is deleted after its last
+        // try, so it gets more tries, further apart (about 10 minutes).
+        "queue": "learn-mcp-step-12-order-imports-dlq",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        "max_retries": 10,
+        "retry_delay": 60,
+        "max_concurrency": 1
+      }
+    ]
+  },
+  //
   // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no local
   // copy of the models, so `npm run dev` calls Cloudflare too ("remote": true,
   // which needs `wrangler login` and counts toward the daily free allowance).
