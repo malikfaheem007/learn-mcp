@@ -24,14 +24,14 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "67adc5732e8042b4a42f5250f48f8c52"
+      "id": "e39589cac73147918909626488b4a2d4"
     },
     {
       // The retail company's own project, stockroom-tenant-retail.
       // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_RETAIL
       // in .env (its dev branch), written by `npm run db:connector:retail`.
       "binding": "HYPERDRIVE_RETAIL",
-      "id": "102e1af845984903b04a37c98d29f4e7"
+      "id": "c29de84f0abe459f9e5841420dcd4705"
     }
   ],
   //
