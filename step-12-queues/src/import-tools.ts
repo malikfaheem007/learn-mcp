@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { forTenant } from "./db";
+import { describeImport, importStatus } from "./import-status";
 import { MemberError, requireAdmin } from "./members";
 import {
   beginImport,
@@ -21,7 +22,7 @@ import { checkWriteLimit } from "./user-state";
 // The bulk import tools (step 12). bulk_import_orders is the queue's
 // PRODUCER: it checks the file, records the import, puts the rows on the queue
 // and answers straight away. The orders are saved later, in the background, by
-// the same Worker's queue consumer.
+// the same Worker's queue consumer. get_import_status says how far it is.
 
 const DATABASE_ERROR =
   "The import couldn't be started just now, and nothing was imported. Make the same call again in a moment; if it keeps failing, tell the user imports are unavailable right now.";
@@ -107,6 +108,56 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
         if (error instanceof MemberError || error instanceof ImportFileError) return toolError(error.message);
         logFailure("bulk_import_orders", error);
         return toolError(DATABASE_ERROR);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_import_status",
+    {
+      title: "Check on an order import",
+      description:
+        "Shows how far an import started with bulk_import_orders is: how many orders were saved, how many rows failed and why, how many are still to do, and whether it is finished. Use it after starting an import, and whenever the user asks if their import is done. It shows only imports the signed-in user started. " +
+        "If status is in_progress, tell the user the numbers so far and wait about 15 seconds before checking again; after a few checks, stop and offer to look later. When it is finished, report the saved and failed counts and the reasons. Failed rows are grouped by reason with a few row numbers each, so say how many there are rather than guessing the rest. It changes nothing.",
+      inputSchema: z.strictObject({
+        import_id: z.uuid().optional().describe("The import_id from bulk_import_orders. Leave it out for the user's latest import."),
+      }),
+      outputSchema: z.object({
+        import_id: z.string(),
+        status: z
+          .enum(["in_progress", "finished", "refused", "failed"])
+          .describe("in_progress: rows are still being saved. finished: every row was saved or has failed. refused or failed: the import was stopped before all rows were done; stopped_because says why."),
+        finished: z.boolean().describe("True once every row was saved or has failed."),
+        started_at: z.string(),
+        total_rows: z.number().describe("Orders in the file, not counting the header."),
+        saved: z.number(),
+        failed: z.number(),
+        remaining: z.number().describe("Rows neither saved nor failed yet."),
+        stopped_because: z.string().nullable(),
+        stalled: z.boolean().describe("True if it should still be running but nothing has happened for over an hour. Sending the same file again continues it."),
+        failures: z
+          .array(z.object({ reason: z.string(), rows: z.number().describe("How many rows failed for this reason."), row_numbers: z.array(z.number()).describe("The first few of them, as numbered in the spreadsheet (the header is row 1).") }))
+          .describe("The most common reasons first."),
+        other_failed_rows: z.number().describe("Failed rows whose reasons aren't in the list."),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    // Not only for admins: someone demoted while their import ran may still
+    // see why it stopped.
+    async ({ import_id }) => {
+      try {
+        const status = await forTenant(ctx, (db) => importStatus(db, ctx.orgId, ctx.userId, import_id ?? null));
+        if (!status) {
+          return toolError(
+            import_id
+              ? "You have no import with this ID in this company. Check the import_id, or leave it out to see your latest import. Imports started by colleagues aren't shown."
+              : "You haven't started any imports in this company. An admin can start one with bulk_import_orders.",
+          );
+        }
+        return { content: [{ type: "text", text: describeImport(status) }], structuredContent: status };
+      } catch (error) {
+        logFailure("get_import_status", error);
+        return toolError("The import's progress couldn't be read just now. The import itself isn't affected. Make the same call again in a moment.");
       }
     },
   );

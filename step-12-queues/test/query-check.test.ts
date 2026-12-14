@@ -10,6 +10,7 @@ import { GROUP_BYS, salesSummary } from "../src/sales-summary";
 import { describeSchema } from "../src/schema-info";
 import { embedForTests } from "../src/embeddings";
 import { replaceDocument, splitPolicy } from "../src/policies";
+import { importStatus } from "../src/import-status";
 import { beginImport, giveUpRows, saveRows, stopImport } from "../src/order-imports";
 import { searchPolicies, searchProducts } from "../src/search";
 import { readPlaybook, writePlaybook } from "../src/playbook";
@@ -133,6 +134,11 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
     expect(gaveUp).toEqual({ ignored: false, saved: 0, failed: 1, skipped: 1 });
     return [result, gaveUp];
   },
+  "get_import_status (A's latest)": async (db) => {
+    const status = await importStatus(db, A, "fixture", null);
+    expect(status).toMatchObject({ total_rows: 2, saved: 1, failed: 1, finished: true });
+    return status;
+  },
   "view_draft": (db) =>
     draftDetails(db, A, { customer_id: 77, order_date: null, lines: [{ product_id: 1, quantity: 2 }, { product_id: 77, quantity: 1 }], version: 1, updated_at: 0 }),
 };
@@ -175,9 +181,9 @@ describe("the query check (RLS out of the way)", () => {
     const rows = [{ row: 9, cells: ["2025-03-01", "buy@zebra.example", "Zebra Pen", "1", "10"] }];
     const { result } = await withoutRls(async (db) => {
       const id = await importOfB(db);
-      return [await saveRows(db, A, "Zebra-importer", id, rows), await giveUpRows(db, A, "Zebra-importer", id, rows), await stopImport(db, A, id, "Zebra-importer", "refused", "x")];
+      return [await saveRows(db, A, "Zebra-importer", id, rows), await giveUpRows(db, A, "Zebra-importer", id, rows), await stopImport(db, A, id, "Zebra-importer", "refused", "x"), await importStatus(db, A, "Zebra-importer", id), await importStatus(db, A, "Zebra-importer", null)];
     });
     const ignored = { ignored: true, saved: 0, failed: 0, skipped: 0 };
-    expect(result).toEqual([ignored, ignored, false]);
+    expect(result).toEqual([ignored, ignored, false, null, null]);
   });
 });

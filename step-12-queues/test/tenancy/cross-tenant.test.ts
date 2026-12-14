@@ -211,6 +211,14 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
         own: (r) => notError(r) && r.structuredContent?.status === "started",
       },
     ],
+    get_import_status: [
+      {
+        args: {},
+        before: async () =>
+          callWithToken(await tokenOf(isA ? A : B), "bulk_import_orders", { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-02,buy@zebra.example,Zebra Pen,1,10" }),
+        own: (r) => notError(r) && r.structuredContent?.total_rows === 1,
+      },
+    ],
     // Each company adds a document with the same ID: each must get its own,
     // as a new document, never replacing (or seeing) the other's.
     add_policy_document: [
@@ -233,7 +241,7 @@ const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
-  "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders",
+  "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders", "get_import_status",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {
@@ -288,6 +296,16 @@ describe("2. guessed IDs and cursors", () => {
     const bs = textOf(await callWithToken(await tokenOf(A), "remove_member", { email: zebraEmail }));
     const nobodys = textOf(await callWithToken(await tokenOf(A), "remove_member", { email: "nobody@example.com" }));
     expect(bs.replace(zebraEmail, "<email>")).toBe(nobodys.replace("nobody@example.com", "<email>"));
+  });
+
+  it("answers B's real import ID exactly as an ID nobody has, though B can read it", async () => {
+    const { import_id } = (await callWithToken(await tokenOf(B), "bulk_import_orders", {
+      csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-03,buy@zebra.example,Zebra Pen,1,10",
+    })).structuredContent as { import_id: string };
+    expect((await callWithToken(await tokenOf(B), "get_import_status", { import_id })).structuredContent).toMatchObject({ import_id });
+    const bs = await callWithToken(await tokenOf(A), "get_import_status", { import_id });
+    expect(bs.isError).toBe(true);
+    expect(bs).toEqual(await callWithToken(await tokenOf(A), "get_import_status", { import_id: crypto.randomUUID() }));
   });
 
   it("refuses B's list_orders cursor, and shows nothing of B's with it", async () => {

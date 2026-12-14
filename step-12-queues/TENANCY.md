@@ -107,6 +107,7 @@ The book keeps two choices apart (18.9 and 19.7):
   - **Before every message is saved** (`src/import-consumer.ts`). The consumer rebuilds the tenant context with `resumeTenant`, which reads the membership, role and database again. It saves only if the user is still an admin, and the import is that company's, started by that user and not stopped.
   - **When the right is gone.** The import is marked `refused` with a reason, and the rest of its messages save nothing. Orders saved before that stay. Sending the file again, by someone who may, continues it.
   - **The server's own bookkeeping.** Marking an import as refused, or a dead letter's rows as failed, runs for no person: `resumeCompany` gives the company and its database but no user or role, and these paths never save an order.
+  - **Who may read it.** `get_import_status` shows only imports the signed-in user started, in their company. A colleague's or another company's import ID gets the same answer as an ID that doesn't exist.
   - **What is stored and logged.** Failure reasons are fixed sentences of the server's own, never the file's text. The log has one line per message with IDs and counts, never a row.
   - **Tests.** `test/import-consumer.test.ts` (removal and demotion partway through, the same message twice, another company's import) and section 6 of `test/tenancy/cross-tenant.test.ts` (messages that mix the two companies).
 

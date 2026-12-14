@@ -333,6 +333,15 @@ const CALLS: Record<string, Call[]> = {
       own: (r) => notError(r) && r.structuredContent?.status === "started",
     },
   ],
+  get_import_status: [
+    {
+      args: {},
+      before: () => callTool(A, "bulk_import_orders", { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-02,someone@example.com,Mango juice 1L,1,10" }),
+      own: (r) => notError(r) && r.structuredContent?.total_rows === 1,
+    },
+    // An ID that isn't one of theirs; B's real ID is tried in test/tenancy/.
+    { args: { import_id: "00000000-0000-4000-8000-000000000000" }, own: (r) => JSON.stringify(r).includes("no import with this ID") },
+  ],
   // B has a document with the same ID: A's call must add A's own, not replace B's.
   add_policy_document: [
     {

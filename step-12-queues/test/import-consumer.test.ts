@@ -475,5 +475,11 @@ describe("from the tool to the orders, through the real local queue", () => {
     );
     expect(orders).toHaveLength(55);
     expect(rows.filter((r) => r.outcome === "failed").map((r) => [r.row, r.reason])).toEqual([[57, ROW_PROBLEMS.noProduct]]);
+    // And the user is told so, with the ID the tool gave.
+    const { import_id } = result.structuredContent as { import_id: string };
+    expect((await callTool(me, "get_import_status", { import_id })).structuredContent).toMatchObject({
+      status: "finished", finished: true, total_rows: 56, saved: 55, failed: 1, remaining: 0,
+      failures: [{ reason: ROW_PROBLEMS.noProduct, rows: 1, row_numbers: [57] }],
+    });
   });
 });
