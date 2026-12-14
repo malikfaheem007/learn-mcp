@@ -104,6 +104,11 @@ The book keeps two choices apart (18.9 and 19.7):
   - **Who may import.** `bulk_import_orders` is for admins only. The company and user come from the tenant context; a company column in the file is refused.
   - **On the queue.** Each message carries the `TenantEnvelope` from the verified token, the import ID and up to 50 rows. It carries no role, because the role must be looked up again when the work is done.
   - **The same file again.** It continues the same import, found by company and file fingerprint, so a repeated call never starts a second one. Another company sending the same file gets an import of its own.
+  - **Before every message is saved** (`src/import-consumer.ts`). The consumer rebuilds the tenant context with `resumeTenant`, which reads the membership, role and database again. It saves only if the user is still an admin, and the import is that company's, started by that user and not stopped.
+  - **When the right is gone.** The import is marked `refused` with a reason, and the rest of its messages save nothing. Orders saved before that stay. Sending the file again, by someone who may, continues it.
+  - **The server's own bookkeeping.** Marking an import as refused, or a dead letter's rows as failed, runs for no person: `resumeCompany` gives the company and its database but no user or role, and these paths never save an order.
+  - **What is stored and logged.** Failure reasons are fixed sentences of the server's own, never the file's text. The log has one line per message with IDs and counts, never a row.
+  - **Tests.** `test/import-consumer.test.ts` (removal and demotion partway through, the same message twice, another company's import) and section 6 of `test/tenancy/cross-tenant.test.ts` (messages that mix the two companies).
 
 ## Where the server touches company data, and how each gets the tenant context
 
@@ -124,7 +129,7 @@ The book keeps two choices apart (18.9 and 19.7):
 | **Resources and prompts** | None registered in step 6. | Any added later gets the same context through `buildServer`. No resource URI carries a company ID. |
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
 | **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-12` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
-| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). |
+| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). Queue messages use the envelope since step 12 (see Bulk imports above). |
 
 ## Cross-tenant test results
 

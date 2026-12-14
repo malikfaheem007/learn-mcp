@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { envelopeOf, isAdmin, resolveTenant, resumeTenant, TenantEnvelope, tenantKey, tenantObjectName } from "../src/tenant";
+import { envelopeOf, isAdmin, resolveTenant, resumeCompany, resumeTenant, TenantEnvelope, tenantKey, tenantObjectName } from "../src/tenant";
 import { callTool, callWithToken, connectAs, newIdentity, signedUp, textOf, tokenFor, tokenOf } from "./helpers";
 
 // The tenant module (src/tenant.ts): one tenant context per request, built
@@ -223,5 +223,12 @@ describe("TenantEnvelope", () => {
     expect(await resumeTenant(env.DB, envelope)).toBeNull();
 
     expect(await resumeTenant(env.DB, { orgId: "x" })).toBeNull();
+  });
+
+  it("still names the company for the server's own bookkeeping, but with no user and no role", async () => {
+    const left = newIdentity("admin");
+    expect(await resumeTenant(env.DB, envelopeOf(left))).toBeNull();
+    expect(await resumeCompany(envelopeOf(left))).toEqual({ orgId: left.orgId, database: "HYPERDRIVE" });
+    expect(await resumeCompany({ ...envelopeOf(left), role: "admin" })).toBeNull();
   });
 });

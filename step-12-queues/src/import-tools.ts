@@ -90,7 +90,7 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
           logFailure("bulk_import_orders send", error);
           // Stopped, so get_import_status doesn't show it as running. If even
           // this fails, sending the file again still picks the import up.
-          await forTenant(ctx, (db) => stopImport(db, ctx.orgId, begun.importId, "failed", "The rows couldn't be put on the background queue. Send the same file again to continue."), {
+          await forTenant(ctx, (db) => stopImport(db, ctx.orgId, begun.importId, ctx.userId, "failed", "The rows couldn't be put on the background queue. Send the same file again to continue."), {
             write: true,
           }).catch((e) => logFailure("bulk_import_orders stop", e));
           return toolError(

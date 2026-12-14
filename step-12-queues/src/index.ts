@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createAuth } from "./auth";
 import { registerCompanyTools } from "./company-tools";
 import { registerDraftTools } from "./draft-tools";
+import { consumeImportQueues } from "./import-consumer";
 import { registerImportTools } from "./import-tools";
 import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
 import { registerSalesTools } from "./sales-tools";
@@ -251,5 +252,13 @@ export default {
     return new Response("learn-mcp-step-12: the MCP endpoint is at /mcp", {
       status: 404,
     });
+  },
+
+  // Background work (step 12): Cloudflare calls this with a batch of messages
+  // from a queue this Worker consumes (wrangler.jsonc). No user is waiting
+  // and there is no token here: each message says whose work it is, and the
+  // consumer checks that person's rights again before it saves anything.
+  async queue(batch) {
+    await consumeImportQueues(batch);
   },
 } satisfies ExportedHandler<Env>;

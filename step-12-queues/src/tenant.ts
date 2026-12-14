@@ -156,3 +156,15 @@ export async function resumeTenant(db: D1Database, envelope: unknown): Promise<T
   const { tier, database } = await placementOf(orgId);
   return Object.freeze({ orgId, userId, role, tier, database, requestId });
 }
+
+// The company an envelope belongs to, with no user behind it: for the
+// server's own bookkeeping about background work, such as marking an import
+// as refused after the person who started it has left. It gives no role, so
+// it can't be used to act for anyone; saving business data needs resumeTenant.
+export async function resumeCompany(envelope: unknown): Promise<Pick<TenantContext, "orgId" | "database"> | null> {
+  const parsed = TenantEnvelope.safeParse(envelope);
+  if (!parsed.success) return null;
+  const { orgId } = parsed.data;
+  const { database } = await placementOf(orgId);
+  return Object.freeze({ orgId, database });
+}

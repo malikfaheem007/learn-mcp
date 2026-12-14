@@ -1,11 +1,13 @@
 import { z } from "zod";
+import { highestOrderNumber, lockOrderNumbers, MAX_QUANTITY, todayUtc } from "./create-order";
 import { CsvError, parseCsv, type CsvRow } from "./csv";
 import type { Db } from "./db";
+import { EMAIL } from "./members";
 import { TenantEnvelope } from "./tenant";
 
 // Bulk order imports (step 12): the file's rules, the queue message and the
-// imports table. The tool in src/import-tools.ts sends the work; the queue
-// consumer does it.
+// tables behind it. The tool in src/import-tools.ts sends the work; the queue
+// consumer in src/import-consumer.ts does it.
 
 // One CSV row is one order with one product, so every row stands on its own
 // and the queue may work through them in any order. In the order the server
@@ -190,12 +192,187 @@ export async function beginImport(db: Db, orgId: string, userId: string, fileSha
 }
 
 // Stops a running import, with the reason its owner will read. Batches of it
-// that are still on the queue then write nothing.
-export async function stopImport(db: Db, orgId: string, importId: string, status: "refused" | "failed", reason: string): Promise<void> {
-  await db.query("UPDATE imports SET status = $3, reason = $4, updated_at = now() WHERE org_id = $1 AND import_id = $2 AND status = 'running'", [
-    orgId,
-    importId,
-    status,
-    reason,
-  ]);
+// that are still on the queue then write nothing. Only an import this user
+// started, and only while it has rows left: a late copy of a message must not
+// stop one that another admin has taken over, or one that has finished.
+export async function stopImport(
+  db: Db,
+  orgId: string,
+  importId: string,
+  startedBy: string,
+  status: "refused" | "failed",
+  reason: string,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE imports i SET status = $4, reason = $5, updated_at = now()
+      WHERE i.org_id = $1 AND i.import_id = $2 AND i.started_by = $3 AND i.status = 'running'
+        AND i.total_rows > (SELECT count(*) FROM import_rows r WHERE r.org_id = i.org_id AND r.import_id = i.import_id)`,
+    [orgId, importId, startedBy, status, reason],
+  );
+  return rowCount === 1;
+}
+
+// -------------------------------------------------------- saving the rows
+
+// The oldest date an import accepts: old enough for years of history, recent
+// enough to catch a slip such as 0202-03-01.
+const EARLIEST_ORDER_DATE = "2000-01-01";
+
+type CheckedRow = { date: string; email: string; product: string; quantity: number; unitPrice: string };
+
+// Why a row can't be saved, in fixed words of our own. The file's text is
+// never repeated: the reasons are stored, and later read by a model, so text
+// in a file that looks like an instruction must not travel with them.
+export const ROW_PROBLEMS = {
+  columns: "The row doesn't have the same number of columns as the header.",
+  date: `order_date must be a real date, as YYYY-MM-DD, from ${EARLIEST_ORDER_DATE} to today.`,
+  email: "customer_email isn't an email address.",
+  noCustomer: "No customer with this customer_email in your company.",
+  noProduct: "No product with exactly this name in your catalog.",
+  quantity: `quantity must be a whole number from 1 to ${MAX_QUANTITY}.`,
+  price: "unit_price must be a plain number such as 1850.00.",
+  gaveUp: "This row couldn't be saved after several tries. Import it again in a new file.",
+} as const;
+
+// Checks one row by itself. It finds every problem, not just the first, so
+// the user can fix a row once.
+export function checkRow(cells: string[]): { row: CheckedRow; problems: string[] } | { row: null; problems: string[] } {
+  if (cells.length !== IMPORT_COLUMNS.length) return { row: null, problems: [ROW_PROBLEMS.columns] };
+  const [date, email, product, quantity, unitPrice] = cells as [string, string, string, string, string];
+  const problems: string[] = [];
+  if (!z.iso.date().safeParse(date).success || date < EARLIEST_ORDER_DATE || date > todayUtc()) problems.push(ROW_PROBLEMS.date);
+  if (!EMAIL.test(email)) problems.push(ROW_PROBLEMS.email);
+  if (product === "") problems.push(ROW_PROBLEMS.noProduct);
+  if (!/^\d{1,9}$/.test(quantity) || Number(quantity) < 1 || Number(quantity) > MAX_QUANTITY) problems.push(ROW_PROBLEMS.quantity);
+  // Kept as text: a price is never turned into a floating-point number.
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(unitPrice)) problems.push(ROW_PROBLEMS.price);
+  return { row: { date, email, product, quantity: Number(quantity), unitPrice }, problems };
+}
+
+// The customers (by email) and products (by name) that the rows name, as a map
+// from the text typed in the file to the ID. Capitals don't matter. Text that
+// matches nothing is left out; so is text that matches two different ones and
+// neither exactly, because guessing would save the order to the wrong one.
+async function idsFor(db: Db, orgId: string, what: "customers" | "products", typed: string[]): Promise<Map<string, string>> {
+  const [id, name] = what === "customers" ? ["customer_id", "email"] : ["product_id", "name"];
+  const { rows } = await db.query<{ typed: string; id: string; exact: boolean }>(
+    // `what` is one of two words written above, never input.
+    `SELECT t.typed, x.${id} AS id, x.${name} = t.typed AS exact
+       FROM unnest($2::text[]) AS t(typed)
+       JOIN ${what} x ON x.org_id = $1 AND lower(x.${name}) = lower(t.typed)`,
+    [orgId, [...new Set(typed)]],
+  );
+  const found = new Map<string, string>();
+  for (const text of new Set(rows.map((r) => r.typed))) {
+    const matches = rows.filter((r) => r.typed === text);
+    const match = matches.find((r) => r.exact) ?? (matches.length === 1 ? matches[0] : undefined);
+    if (match) found.set(text, match.id);
+  }
+  return found;
+}
+
+// Whether this message may still change this import: the import must be this
+// company's, started by this user, and not stopped.
+async function isOpen(db: Db, orgId: string, userId: string, importId: string): Promise<boolean> {
+  const { rows } = await db.query<{ started_by: string; status: string }>(
+    "SELECT started_by, status FROM imports WHERE org_id = $1 AND import_id = $2",
+    [orgId, importId],
+  );
+  return rows[0]?.started_by === userId && rows[0].status === "running";
+}
+
+// Of these rows, the ones nothing has been recorded for yet.
+async function unsettled<T extends { row: number }>(db: Db, orgId: string, importId: string, rows: T[]): Promise<T[]> {
+  const { rows: settled } = await db.query<{ row_number: number }>(
+    "SELECT row_number FROM import_rows WHERE org_id = $1 AND import_id = $2 AND row_number = ANY ($3::int[])",
+    [orgId, importId, rows.map((r) => r.row)],
+  );
+  const done = new Set(settled.map((r) => r.row_number));
+  return rows.filter((r) => !done.has(r.row));
+}
+
+type Outcome = { row: number; orderId: string | null; reason: string | null };
+
+async function recordRows(db: Db, orgId: string, importId: string, outcomes: Outcome[]): Promise<void> {
+  await db.query(
+    `INSERT INTO import_rows (org_id, import_id, row_number, outcome, order_id, reason)
+     SELECT $1, $2, r.row_number, CASE WHEN r.reason IS NULL THEN 'saved' ELSE 'failed' END, r.order_id, r.reason
+       FROM unnest($3::int[], $4::bigint[], $5::text[]) AS r(row_number, order_id, reason)`,
+    [orgId, importId, outcomes.map((o) => o.row), outcomes.map((o) => o.orderId), outcomes.map((o) => o.reason)],
+  );
+}
+
+export type BatchResult = { ignored: boolean; saved: number; failed: number; skipped: number };
+const IGNORED: BatchResult = { ignored: true, saved: 0, failed: 0, skipped: 0 };
+
+// Saves one message's rows, inside ONE transaction (forTenant). The orders and
+// the record that their rows are done are committed together or not at all,
+// and rows already recorded are skipped, so running this twice with the same
+// message, one after the other or at the same moment, saves each order once.
+export async function saveRows(db: Db, orgId: string, userId: string, importId: string, rows: CsvRow[]): Promise<BatchResult> {
+  // First the lock, then everything that is read: whoever waits here sees
+  // what the one before it saved.
+  await lockOrderNumbers(db, orgId);
+  if (!(await isOpen(db, orgId, userId, importId))) return IGNORED;
+  const todo = await unsettled(db, orgId, importId, rows);
+  const skipped = rows.length - todo.length;
+  if (todo.length === 0) return { ignored: false, saved: 0, failed: 0, skipped };
+
+  const checked = todo.map(({ row, cells }) => ({ number: row, ...checkRow(cells) }));
+  const readable = checked.flatMap((c) => (c.row ? [c.row] : []));
+  const customers = await idsFor(db, orgId, "customers", readable.map((r) => r.email));
+  const products = await idsFor(db, orgId, "products", readable.map((r) => r.product));
+
+  const good: { number: number; row: CheckedRow; customerId: string; productId: string }[] = [];
+  const outcomes: Outcome[] = [];
+  for (const { number, row, problems } of checked) {
+    const customerId = row && customers.get(row.email);
+    const productId = row && products.get(row.product);
+    const all = [...problems];
+    // Only looked-up values that had the right shape: one reason is enough.
+    if (row && !customerId && !all.includes(ROW_PROBLEMS.email)) all.push(ROW_PROBLEMS.noCustomer);
+    if (row && !productId && !all.includes(ROW_PROBLEMS.noProduct)) all.push(ROW_PROBLEMS.noProduct);
+    if (all.length === 0 && row && customerId && productId) good.push({ number, row, customerId, productId });
+    else outcomes.push({ row: number, orderId: null, reason: all.join(" ") });
+  }
+
+  if (good.length > 0) {
+    const highest = await highestOrderNumber(db, orgId);
+    const orderNos = good.map((_, i) => `SO-${highest + i + 1}`);
+    const inserted = await db.query<{ order_id: string; order_no: string }>(
+      `INSERT INTO orders (org_id, order_no, customer_id, order_date)
+       SELECT $1, o.order_no, o.customer_id, o.order_date
+         FROM unnest($2::text[], $3::bigint[], $4::date[]) AS o(order_no, customer_id, order_date)
+       RETURNING order_id, order_no`,
+      [orgId, orderNos, good.map((g) => g.customerId), good.map((g) => g.row.date)],
+    );
+    const orderIds = new Map(inserted.rows.map((r) => [r.order_no, r.order_id]));
+    const ids = orderNos.map((no) => orderIds.get(no)!);
+    // The price is the file's: what was charged then, not today's list price.
+    const lines = await db.query(
+      `INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price)
+       SELECT $1, l.order_id, l.product_id, l.quantity, l.unit_price
+         FROM unnest($2::bigint[], $3::bigint[], $4::int[], $5::numeric[]) AS l(order_id, product_id, quantity, unit_price)`,
+      [orgId, ids, good.map((g) => g.productId), good.map((g) => g.row.quantity), good.map((g) => g.row.unitPrice)],
+    );
+    // Throwing here rolls back the orders too.
+    if (inserted.rowCount !== good.length || lines.rowCount !== good.length) {
+      throw new Error(`import wrote ${inserted.rowCount} orders and ${lines.rowCount} lines for ${good.length} rows`);
+    }
+    good.forEach((g, i) => outcomes.push({ row: g.number, orderId: ids[i]!, reason: null }));
+  }
+  await recordRows(db, orgId, importId, outcomes);
+  return { ignored: false, saved: good.length, failed: outcomes.length - good.length, skipped };
+}
+
+// Marks a message's remaining rows as failed, after its tries ran out. Rows
+// that were saved stay saved.
+export async function giveUpRows(db: Db, orgId: string, userId: string, importId: string, rows: CsvRow[]): Promise<BatchResult> {
+  // The same lock as saveRows, in case a late copy of the message is still
+  // being worked on.
+  await lockOrderNumbers(db, orgId);
+  if (!(await isOpen(db, orgId, userId, importId))) return IGNORED;
+  const todo = await unsettled(db, orgId, importId, rows);
+  if (todo.length > 0) await recordRows(db, orgId, importId, todo.map((r) => ({ row: r.row, orderId: null, reason: ROW_PROBLEMS.gaveUp })));
+  return { ignored: false, saved: 0, failed: todo.length, skipped: rows.length - todo.length };
 }

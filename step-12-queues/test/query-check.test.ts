@@ -10,7 +10,7 @@ import { GROUP_BYS, salesSummary } from "../src/sales-summary";
 import { describeSchema } from "../src/schema-info";
 import { embedForTests } from "../src/embeddings";
 import { replaceDocument, splitPolicy } from "../src/policies";
-import { beginImport, stopImport } from "../src/order-imports";
+import { beginImport, giveUpRows, saveRows, stopImport } from "../src/order-imports";
 import { searchPolicies, searchProducts } from "../src/search";
 import { readPlaybook, writePlaybook } from "../src/playbook";
 import { readSettings, writeSettings } from "../src/settings";
@@ -109,15 +109,38 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   // The fixtures give A and B an import with the same fingerprint.
   "bulk_import_orders (the file B also sent)": async (db) => {
     const begun = await beginImport(db, A, "fixture", "a".repeat(64), 2);
-    if ("importId" in begun) await stopImport(db, A, begun.importId, "failed", "query check");
+    if ("importId" in begun) await stopImport(db, A, begun.importId, "fixture", "failed", "query check");
     return begun;
   },
   "bulk_import_orders (a new file)": (db) => beginImport(db, A, "user-query-check", "c".repeat(64), 2),
+  // The queue consumer. Row 2 is A's own; rows 3 and 4 name a customer and a
+  // product only B has, so a lookup that lost the company would save them.
+  "import consumer (saves A's row, finds B's customer and product nowhere)": async (db) => {
+    const begun = await beginImport(db, A, "user-query-check", "d".repeat(64), 4);
+    if (!("importId" in begun)) throw new Error("not started");
+    const { rows: own } = await db.query<{ email: string; name: string }>(
+      "SELECT c.email, p.name FROM customers c JOIN products p ON p.org_id = c.org_id WHERE c.org_id = $1 AND c.customer_id = 1 AND p.product_id = 1",
+      [A],
+    );
+    const { email, name } = own[0]!;
+    const result = await saveRows(db, A, "user-query-check", begun.importId, [
+      { row: 2, cells: ["2025-03-01", email, name, "1", "10"] },
+      { row: 3, cells: ["2025-03-01", "buy@zebra.example", name, "1", "10"] },
+      { row: 4, cells: ["2025-03-01", email, "Zebra Pen", "1", "10"] },
+    ]);
+    expect(result).toEqual({ ignored: false, saved: 1, failed: 2, skipped: 0 });
+    const gaveUp = await giveUpRows(db, A, "user-query-check", begun.importId, [{ row: 4, cells: ["x"] }, { row: 5, cells: ["x"] }]);
+    expect(gaveUp).toEqual({ ignored: false, saved: 0, failed: 1, skipped: 1 });
+    return [result, gaveUp];
+  },
   "view_draft": (db) =>
     draftDetails(db, A, { customer_id: 77, order_date: null, lines: [{ product_id: 1, quantity: 2 }, { product_id: 77, quantity: 1 }], version: 1, updated_at: 0 }),
 };
 
 beforeAll(() => seedTwoCompanies(A, B));
+
+// The ID of B's import, which the fixtures made.
+const importOfB = async (db: Db) => (await db.query<{ import_id: string }>("SELECT import_id FROM imports WHERE org_id = $1", [B])).rows[0]!.import_id;
 
 describe("the query check (RLS out of the way)", () => {
   it("really runs without row-level security: the owner has BYPASSRLS", async () => {
@@ -146,5 +169,15 @@ describe("the query check (RLS out of the way)", () => {
     ]) {
       await expect(withoutRls((db) => createOrder(db, A, order))).rejects.toThrow(OrderInputError);
     }
+  });
+
+  it("the import consumer: B's import ID opens nothing for A, even without RLS", async () => {
+    const rows = [{ row: 9, cells: ["2025-03-01", "buy@zebra.example", "Zebra Pen", "1", "10"] }];
+    const { result } = await withoutRls(async (db) => {
+      const id = await importOfB(db);
+      return [await saveRows(db, A, "Zebra-importer", id, rows), await giveUpRows(db, A, "Zebra-importer", id, rows), await stopImport(db, A, id, "Zebra-importer", "refused", "x")];
+    });
+    const ignored = { ignored: true, saved: 0, failed: 0, skipped: 0 };
+    expect(result).toEqual([ignored, ignored, false]);
   });
 });

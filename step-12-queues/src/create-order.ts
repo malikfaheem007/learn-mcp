@@ -58,13 +58,27 @@ export const notFound = (what: "Customer" | "Product", ids: number[]) =>
     what === "Customer" ? "get_sales_summary (group_by customer) or list_orders" : "find_products or get_sales_summary (group_by product)"
   } to find the right ${what.toLowerCase()}_id, then try again.`;
 
-export async function createOrder(db: Db, orgId: string, order: NewOrder): Promise<CreatedOrder> {
-  // One order number at a time per company. Two create_order calls at the
-  // same moment would otherwise both read the same highest number and the
-  // second would fail on UNIQUE (org_id, order_no). The lock is released by
-  // COMMIT or ROLLBACK (it is a transaction lock, which Hyperdrive supports),
-  // and other companies are never made to wait.
+// One order number at a time per company. Two create_order calls at the same
+// moment would otherwise both read the same highest number and the second
+// would fail on UNIQUE (org_id, order_no). The lock is released by COMMIT or
+// ROLLBACK (it is a transaction lock, which Hyperdrive supports), and other
+// companies are never made to wait. Bulk imports (step 12) take it too.
+export async function lockOrderNumbers(db: Db, orgId: string): Promise<void> {
   await db.query("SELECT pg_advisory_xact_lock(hashtext('stockroom.create_order'), hashtext($1))", [orgId]);
+}
+
+// The company's highest order number so far (1060 for SO-1060), or 1000 if it
+// has none. Only meaningful while holding the lock above.
+export async function highestOrderNumber(db: Db, orgId: string): Promise<number> {
+  const { rows } = await db.query<{ highest: string }>(
+    "SELECT coalesce(max(substring(order_no FROM 4)::bigint), 1000) AS highest FROM orders WHERE org_id = $1",
+    [orgId],
+  );
+  return Number(rows[0]!.highest);
+}
+
+export async function createOrder(db: Db, orgId: string, order: NewOrder): Promise<CreatedOrder> {
+  await lockOrderNumbers(db, orgId);
 
   const customer = await db.query<{ name: string; city: string }>(
     "SELECT name, city FROM customers WHERE org_id = $1 AND customer_id = $2",
@@ -83,12 +97,7 @@ export async function createOrder(db: Db, orgId: string, order: NewOrder): Promi
   if (missing.length > 0) throw new OrderInputError(notFound("Product", missing));
 
   // The next number after the company's highest (SO-1060 -> SO-1061).
-  const next = await db.query<{ order_no: string }>(
-    `SELECT 'SO-' || (coalesce(max(substring(order_no FROM 4)::bigint), 1000) + 1) AS order_no
-       FROM orders WHERE org_id = $1`,
-    [orgId],
-  );
-  const orderNo = next.rows[0]!.order_no;
+  const orderNo = `SO-${(await highestOrderNumber(db, orgId)) + 1}`;
 
   const inserted = await db.query<{ order_id: string }>(
     `INSERT INTO orders (org_id, order_no, customer_id, order_date)

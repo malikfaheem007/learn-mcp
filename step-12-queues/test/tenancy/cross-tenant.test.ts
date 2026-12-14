@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport, type VersionNegotiationOptions } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
+import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { companyForToken } from "../../src/auth";
@@ -7,7 +8,9 @@ import { COMPARISON_NAMES } from "../../src/compare-designs";
 import { forTenant, SHARED_DATABASE } from "../../src/db";
 import { QUESTION_NAMES } from "../../src/questions";
 import { PLAYBOOK_URI } from "../../src/skills";
-import { resolveTenant, resumeTenant, tenantKey } from "../../src/tenant";
+import worker from "../../src/index";
+import { IMPORT_DEAD_LETTER_QUEUE, IMPORT_QUEUE } from "../../src/import-consumer";
+import { envelopeOf, resolveTenant, resumeTenant, tenantKey } from "../../src/tenant";
 import { WIDGETS } from "../../src/widgets";
 import { B_SETTINGS, LEAK, seedCompanyA, seedCompanyB } from "../fixtures";
 import { addMember, callWithToken, newIdentity, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity, type ToolResult } from "../helpers";
@@ -529,6 +532,34 @@ describe("6. switching to a company the user doesn't belong to", () => {
 
   it("won't resume background work for B as A's user", async () => {
     expect(await resumeTenant(env.DB, { orgId: B.orgId, userId: A.userId, requestId: "cross-tenant" })).toBeNull();
+  });
+
+  it("saves nothing from a queue message that mixes the two companies", { timeout: LONG }, async () => {
+    // The import the fixtures gave B: row 2 saved, row 3 failed, in B's own
+    // database. One more row of it, sent in four wrong names.
+    const inB = <T extends object>(sql: string) => withOwner(async (db) => (await db.query<T>(sql, [B.orgId])).rows, DEDICATED);
+    const [bs] = await inB<{ import_id: string }>("SELECT import_id FROM imports WHERE org_id = $1 AND started_by = 'Zebra-importer'");
+    const rows = [{ row: 9, cells: ["2025-03-01", "buy@zebra.example", "Zebra Pen", "1", "10"] }];
+    const bodies = [
+      { tenant: envelopeOf(A), importId: bs!.import_id, rows },
+      { tenant: { ...envelopeOf(A), orgId: B.orgId }, importId: bs!.import_id, rows },
+      { tenant: { ...envelopeOf(B), orgId: A.orgId }, importId: bs!.import_id, rows },
+      { tenant: envelopeOf(B), importId: bs!.import_id, rows },
+    ];
+    const everything = async () => ({
+      importOfB: await withOwner(async (db) => (await db.query("SELECT * FROM imports WHERE org_id = $1 AND import_id = $2", [B.orgId, bs!.import_id])).rows, DEDICATED),
+      rowsOfB: await withOwner(async (db) => (await db.query("SELECT * FROM import_rows WHERE org_id = $1 AND import_id = $2 ORDER BY row_number", [B.orgId, bs!.import_id])).rows, DEDICATED),
+      inShared: await withOwner(async (db) => (await db.query("SELECT org_id, import_id FROM import_rows WHERE import_id = $1", [bs!.import_id])).rows),
+    });
+    const before = await everything();
+    expect(before.rowsOfB).toHaveLength(2);
+    for (const queue of [IMPORT_QUEUE, IMPORT_DEAD_LETTER_QUEUE]) {
+      const batch = createMessageBatch(queue, bodies.map((body, i) => ({ id: `m${i}`, timestamp: new Date(), attempts: 1, body })));
+      await worker.queue(batch);
+      const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
+      expect(explicitAcks).toEqual(["m0", "m1", "m2", "m3"]);
+    }
+    expect(await everything()).toEqual(before);
   });
 });
 
