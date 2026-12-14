@@ -55,6 +55,9 @@ describe("the connector role", () => {
       { t: "public.company_playbook", rights: "INSERT,SELECT,UPDATE" },
       { t: "public.company_settings", rights: "INSERT,SELECT,UPDATE" },
       { t: "public.customers", rights: readWrite },
+      // Never deleted; and once a row's outcome is recorded, never changed.
+      { t: "public.import_rows", rights: "INSERT,SELECT" },
+      { t: "public.imports", rights: "INSERT,SELECT,UPDATE" },
       { t: "public.order_items", rights: readWrite },
       { t: "public.orders", rights: readWrite },
       // DELETE: add_policy_document replaces a document's old passages.

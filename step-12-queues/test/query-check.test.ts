@@ -10,6 +10,7 @@ import { GROUP_BYS, salesSummary } from "../src/sales-summary";
 import { describeSchema } from "../src/schema-info";
 import { embedForTests } from "../src/embeddings";
 import { replaceDocument, splitPolicy } from "../src/policies";
+import { beginImport, stopImport } from "../src/order-imports";
 import { searchPolicies, searchProducts } from "../src/search";
 import { readPlaybook, writePlaybook } from "../src/playbook";
 import { readSettings, writeSettings } from "../src/settings";
@@ -37,7 +38,7 @@ const ALL_TIME = { from: null, to: null };
 
 // The tables that hold company rows. A statement that reads or writes one of
 // them must be given the company.
-const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages)\b/;
+const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages|imports|import_rows)\b/;
 
 type Sent = { sql: string; params: unknown[] };
 
@@ -105,6 +106,13 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
     await draftIdsProblem(db, A, 77, []),
     await draftIdsProblem(db, A, undefined, [{ product_id: 77, quantity: 1 }]),
   ],
+  // The fixtures give A and B an import with the same fingerprint.
+  "bulk_import_orders (the file B also sent)": async (db) => {
+    const begun = await beginImport(db, A, "fixture", "a".repeat(64), 2);
+    if ("importId" in begun) await stopImport(db, A, begun.importId, "failed", "query check");
+    return begun;
+  },
+  "bulk_import_orders (a new file)": (db) => beginImport(db, A, "user-query-check", "c".repeat(64), 2),
   "view_draft": (db) =>
     draftDetails(db, A, { customer_id: 77, order_date: null, lines: [{ product_id: 1, quantity: 2 }, { product_id: 77, quantity: 1 }], version: 1, updated_at: 0 }),
 };

@@ -201,6 +201,13 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       },
     ],
     clear_draft: [{ args: {}, own: notError }],
+    // The same file from both companies: each gets an import of its own.
+    bulk_import_orders: [
+      {
+        args: { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-01,buy@zebra.example,Zebra Pen,1,10" },
+        own: (r) => notError(r) && r.structuredContent?.status === "started",
+      },
+    ],
     // Each company adds a document with the same ID: each must get its own,
     // as a new document, never replacing (or seeing) the other's.
     add_policy_document: [
@@ -223,7 +230,7 @@ const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
-  "add_to_draft", "view_draft", "submit_draft", "clear_draft",
+  "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {
@@ -472,7 +479,7 @@ describe("4b. Durable Objects: a draft belongs to one user in one company", () =
 // ------------------------------------- a query with its WHERE removed
 
 describe("5. a query with its WHERE clause removed: row-level security still blocks it", () => {
-  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "company_playbook", "policy_documents", "policy_passages", "staging.flat_sales"];
+  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "company_playbook", "policy_documents", "policy_passages", "imports", "import_rows", "staging.flat_sales"];
   const companiesIn = (ctx: { orgId: string; database: string }, table: string) =>
     forTenant(ctx, async (db) => (await db.query<{ org_id: string }>(`SELECT DISTINCT org_id FROM ${table}`)).rows.map((r) => r.org_id));
 

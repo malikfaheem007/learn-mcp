@@ -48,6 +48,20 @@ async function embedProducts(db: Client, org: string): Promise<void> {
   }
 }
 
+// One bulk import (step 12) with one saved and one failed row.
+async function seedImport(db: Client, org: string, startedBy: string, reason: string): Promise<void> {
+  const { rows } = await db.query<{ import_id: string }>(
+    `INSERT INTO imports (org_id, import_id, started_by, file_sha256, total_rows)
+     VALUES ($1, gen_random_uuid(), $2, repeat('a', 64), 2) RETURNING import_id`,
+    [org, startedBy],
+  );
+  await db.query(
+    `INSERT INTO import_rows (org_id, import_id, row_number, outcome, reason)
+     VALUES ($1, $2, 2, 'saved', NULL), ($1, $2, 3, 'failed', $3)`,
+    [org, rows[0]!.import_id, reason],
+  );
+}
+
 // Company a's rows, in the database `db` is connected to (inside the
 // caller's transaction).
 export async function seedCompanyA(db: Client, a: string): Promise<void> {
@@ -64,6 +78,7 @@ export async function seedCompanyA(db: Client, a: string): Promise<void> {
   await db.query("SELECT set_config('app.tenant_id', $1, true)", [a]);
   await seedPolicy(db, a, "Discount rules", "A new customer may get at most 15% off a first order.");
   await embedProducts(db, a);
+  await seedImport(db, a, "fixture", "The product isn't in your catalog.");
 }
 
 // Company b's "Zebra" rows, in the database `db` is connected to (inside the
@@ -92,6 +107,7 @@ export async function seedCompanyB(db: Client, b: string): Promise<void> {
   // lost the company would return this "Zebra" rule.
   await seedPolicy(db, b, "Zebra discount rules", "Zebra customers may get at most 10% off a first order.");
   await embedProducts(db, b);
+  await seedImport(db, b, "Zebra-importer", "Zebra reason");
   await db.query(
     `INSERT INTO customers (org_id, customer_id, name, email, city)
      VALUES ($1, 1, 'Zebra Traders', 'buy@zebra.example', 'Zebracity'), ($1, 77, 'Zebra Two', 'two@zebra.example', 'Zebracity')`,

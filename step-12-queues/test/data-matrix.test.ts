@@ -28,13 +28,13 @@ const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 
 // The tables the connector can reach, and the five it may write.
 const READABLE = [
-  "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.order_items", "public.orders",
-  "public.policy_documents", "public.policy_passages", "public.products", "staging.flat_sales",
+  "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.import_rows", "public.imports",
+  "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "staging.flat_sales",
 ];
-// company_settings and company_playbook can be inserted and updated but
-// never deleted, so they have their own write checks below.
-const ONE_ROW_TABLES = ["public.company_settings", "public.company_playbook"];
-const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && !ONE_ROW_TABLES.includes(t));
+// The connector may never delete from these (nor update import_rows), so
+// they have their own write checks below.
+const NO_DELETE_TABLES = ["public.company_settings", "public.company_playbook", "public.imports", "public.import_rows"];
+const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && !NO_DELETE_TABLES.includes(t));
 // The policy every company table must have, as Postgres prints it.
 const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
 
@@ -66,8 +66,8 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.order_items", "public.orders",
-      "public.policy_documents", "public.policy_passages", "public.products", "public.tenants",
+      "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.import_rows", "public.imports",
+      "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
     for (const t of tables) {
@@ -204,6 +204,39 @@ describe("matrix 3c: company_playbook as company A", () => {
   });
 });
 
+describe("matrix 3d: imports and import_rows as company A", () => {
+  const importOf = "(SELECT import_id FROM imports WHERE org_id = $1)";
+
+  it("refuses an import for B, moving A's import to B, and changing B's import", async () => {
+    const insert = await asAThenUndo(
+      "INSERT INTO imports (org_id, import_id, started_by, file_sha256, total_rows) VALUES ($1, gen_random_uuid(), 'x', repeat('b', 64), 1)",
+      [B.orgId],
+    );
+    expect(insert.error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE imports SET org_id = $2 WHERE org_id = $1", [A.orgId, B.orgId])).error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE imports SET updated_at = now() WHERE org_id = $1", [B.orgId])).rowCount).toBe(0);
+    // Positive control: A can change its own.
+    expect((await asAThenUndo("UPDATE imports SET updated_at = now() WHERE org_id = $1", [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("refuses a row recorded for B, and a row of A's under an import that isn't A's", async () => {
+    const forB = await asAThenUndo("INSERT INTO import_rows (org_id, import_id, row_number, outcome) VALUES ($1, gen_random_uuid(), 9, 'saved')", [B.orgId]);
+    expect(forB.error).toContain("row-level security policy");
+    const orphan = await asAThenUndo("INSERT INTO import_rows (org_id, import_id, row_number, outcome) VALUES ($1, gen_random_uuid(), 9, 'saved')", [A.orgId]);
+    expect(orphan.error).toContain("foreign key constraint");
+    // Positive control: A can record a row of its own import.
+    expect((await asAThenUndo(`INSERT INTO import_rows (org_id, import_id, row_number, outcome) VALUES ($1, ${importOf}, 9, 'saved')`, [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("can't record the same row of an import twice, or change or delete one", async () => {
+    const twice = await asAThenUndo(`INSERT INTO import_rows (org_id, import_id, row_number, outcome) VALUES ($1, ${importOf}, 2, 'saved')`, [A.orgId]);
+    expect(twice.error).toContain("duplicate key");
+    expect((await asAThenUndo("UPDATE import_rows SET reason = 'x' WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+    expect((await asAThenUndo("DELETE FROM import_rows WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+    expect((await asAThenUndo("DELETE FROM imports WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+  });
+});
+
 // --------------------------------------------------------------- 4. tools
 
 // before: a call to make first (submit_draft needs a draft to submit).
@@ -293,6 +326,13 @@ const CALLS: Record<string, Call[]> = {
     },
   ],
   clear_draft: [{ args: {}, own: notError }],
+  // The consumer's own checks are in test/import-consumer.test.ts.
+  bulk_import_orders: [
+    {
+      args: { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-01,buy@zebra.example,Mango juice 1L,1,10" },
+      own: (r) => notError(r) && r.structuredContent?.status === "started",
+    },
+  ],
   // B has a document with the same ID: A's call must add A's own, not replace B's.
   add_policy_document: [
     {

@@ -12,7 +12,9 @@ import dbModule from "../src/db.ts?raw";
 import draftDetails from "../src/draft-details.ts?raw";
 import draftTools from "../src/draft-tools.ts?raw";
 import userState from "../src/user-state.ts?raw";
+import importTools from "../src/import-tools.ts?raw";
 import indexModule from "../src/index.ts?raw";
+import orderImports from "../src/order-imports.ts?raw";
 import orders from "../src/orders.ts?raw";
 import playbook from "../src/playbook.ts?raw";
 import questions from "../src/questions.ts?raw";
@@ -252,6 +254,8 @@ describe("no tool knows which tier it is on", () => {
     ["src/draft-tools.ts", draftTools],
     ["src/draft-details.ts", draftDetails],
     ["src/user-state.ts", userState],
+    ["src/import-tools.ts", importTools],
+    ["src/order-imports.ts", orderImports],
   ])("%s never mentions the tier, a database binding or the driver", (file, source) => {
     expect(source.length, `${file} was not read`).toBeGreaterThan(100);
     const hit = source.split("\n").findIndex((line) => TIER_WORDS.test(line));

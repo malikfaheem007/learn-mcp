@@ -100,6 +100,10 @@ The book keeps two choices apart (18.9 and 19.7):
   - **IDs only.** The draft stores customer and product IDs. Names and prices are read from the company's own database under row-level security when the draft is shown or submitted, so an ID from another company is "not found", as in `create_order`.
   - **Rate limit.** At most 20 write-tool calls per user per company in any 60 seconds, counted exactly in the object. If the object can't be reached, the write is refused.
   - **Clean-up.** The object's alarm clears a draft untouched for 24 hours, and deletes all of its storage once nothing is left.
+- **Bulk imports** (`imports` and `import_rows`, migration `0012`, step 12). Two company tables under the same policy as the rest. The connector can't delete from either, or change an `import_rows` row.
+  - **Who may import.** `bulk_import_orders` is for admins only. The company and user come from the tenant context; a company column in the file is refused.
+  - **On the queue.** Each message carries the `TenantEnvelope` from the verified token, the import ID and up to 50 rows. It carries no role, because the role must be looked up again when the work is done.
+  - **The same file again.** It continues the same import, found by company and file fingerprint, so a repeated call never starts a second one. Another company sending the same file gets an import of its own.
 
 ## Where the server touches company data, and how each gets the tenant context
 
