@@ -4,6 +4,8 @@ The last exam-preparation step, and the last step of the bootcamp. You plan exam
 
 > 🏬 **Stockroom's ask:** Stockroom will book your exam when your scores say you are ready, not before. It wants a short note it can act on: your last two sittings, whether you met the gate, your two mock scores, and the exam and date you want.
 
+> 🎓 **In a class?** This step is part of **class 15 of 15**, with steps 22 and 23. Open the [class 15 workspace](../docs/classes/class-15.md) for the day's plan and prompts. In class: nothing: the whole step is home work after class 15. At home: all of it: the sittings, Mock A and Mock B (in the practice-questions skill's timed mode or on paper), and the booking decision. Class learners submit **milestone 7 (exam ready)** after class 15. Studying on your own, or in the hackathon? Follow the step as written and submit once at the end ([semester edition](../docs/semester-edition.md)).
+
 > ⏱️ **About 10 to 12 hours** if you meet the gate in this step's first sitting, including two hours for that sitting and two for each mock. Each extra sitting adds about three hours with its revision. Good places to pause: after instruction 3, between sittings (at least three days apart), and between the two mocks.
 
 > 🧭 **No live server, no new Worker.** Nothing in this step is deployed. It is graded pass or fail on its evidence, and not meeting the gate yet does not fail it: an honest plan does not fail.
@@ -72,7 +74,7 @@ All in `step-24-timed-practice/`:
 
 > 🧭 **Work with the [Panaversity AI Method](../docs/panaversity-ai-method.md).** Read Stockroom's ask and the submission checklist first, paste the prompts below as your brief, then check and commit as each instruction says.
 
-Claude helps you plan, extend your scorer and read your results, but it never sees a sample exam or a mock question. During every sitting, close every AI app and your code.
+Claude helps you plan, extend your scorer and read your results, but it never sees a sample exam question, and sees a mock question only inside a timed sitting in the practice-questions skill (instruction 6). During every sample exam sitting, close every AI app and your code.
 
 **1. Sync your fork in GitHub Desktop, pull, and start a new thread for this step in your bootcamp's Claude project.**
 
@@ -100,7 +102,7 @@ Run its tests yourself.
 
 **6. Mock A, then Mock B.** The sample exam shuffles the same questions each time, so familiarity can lift your score. Before you book, sit the bootcamp's two fixed mocks: Mock A in this step's [`mock/`](mock/) folder, then Mock B in [`mock-b/`](mock-b/). Each has 70 questions in the CCDV-F guide's eight domains, in the same numbers as the Connector sample exam (2 on domain 1, 16 on domain 2, 9 on domain 3, 10 on domain 4, 2 on domain 5, 5 on domain 6, 13 on domain 7 and 13 on domain 8), and none of them is taken from the book's sample exam, from the other mock or from the practice questions. Every learner sits the same mocks, so scores can be compared.
 
-Don't open a mock's files until you sit it. For Mock A, close every AI app, open only [`mock/questions.md`](mock/questions.md), and answer all 70 in 120 minutes, writing your answers in `work/mock/my-answers.md`. Then run your scorer's `mock` command to write `work/mock/review.md`. Now open [`mock/answers.md`](mock/answers.md): under the scorer's table, for every question you missed, write in one line, in your own words, why the right answer is right. If you think a key is wrong, check it against the lesson it names and say what you found: a well-argued disagreement counts in your favour. Record your score overall and by domain in `trend.md`. If a domain falls short, revise it as in step 23. At least three days later, sit Mock B the same way, from [`mock-b/questions.md`](mock-b/questions.md), with your work in `work/mock-b/`. Mock B is your last unseen test before you book. Aim for **80 percent or better on Mock B, with no domain under 70 percent** (judge domains 1 and 5 together, as its answers page says). Never paste either mock's questions into an AI chat: once seen, a mock can't measure you again.
+Don't open a mock's files until you sit it. Sit Mock A one of two ways, in one go, in 120 minutes: **in the practice-questions skill's timed mode** (say `Mock A` in a new chat: it starts the clock, shows one question at a time, records each answer with no verdict and no help of any kind, and writes `work/mock/my-answers.md`; download it into your folder in the chat tab), or **on paper**: close every AI app, open only [`mock/questions.md`](mock/questions.md), and write your answers in `work/mock/my-answers.md`, one line per question (`12. B`). Then run your scorer's `mock` command to write `work/mock/review.md`. Now open [`mock/answers.md`](mock/answers.md): under the scorer's table, for every question you missed, write in one line, in your own words, why the right answer is right. If you think a key is wrong, check it against the lesson it names and say what you found: a well-argued disagreement counts in your favour. Record your score overall and by domain in `trend.md`. If a domain falls short, revise it as in step 23. At least three days later, sit Mock B the same way, from [`mock-b/questions.md`](mock-b/questions.md), with your work in `work/mock-b/`. Mock B is your last unseen test before you book. Aim for **80 percent or better on Mock B, with no domain under 70 percent** (judge domains 1 and 5 together, as its answers page says). After a sitting in the skill, it goes through the questions you missed and answers your questions, but the one-line explanations under your `review.md` are still yours to write. Never paste or copy either mock's questions into an AI chat or a file yourself, and never look at a mock before you sit it: once seen, a mock can't measure you again.
 
 **7. Read the trend.**
 
@@ -119,41 +121,41 @@ Check every figure it quotes against your screenshots and `review.md` files. In 
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. Add your score to `step-22-know-the-exam/work/practice-scores.md` with the others.
+> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. Add your score to `step-22-know-the-exam/work/practice-scores.md` with the others. Once you have answered on your own, you can also practise with the [practice-questions skill](../docs/practice-questions.md): ask it for `practice questions for step 24` and it asks one question at a time, marks your answer from the key and explains it, offers this step's book quiz questions, and can write new questions on the step's topics. In a class, practice questions are home work. The skill never opens the book's sample exam, and runs Mock A and Mock B only as timed sittings (instruction 6).
 
 **1.** A year-end report runs the same five stages in the same order every time, and an auditor must see each stage. A teammate suggests an agent that decides its own steps. Which architecture fits? *Choose one.*
 
-- **A.** An agent loop, because it can recover from errors by choosing a different path
+- **A.** An agent loop, because it can recover from errors and choose a different path
 - **B.** A fixed workflow of named steps, because the path is known and must be auditable
 - **C.** A set of subagents, one per stage, each deciding what its stage should do
 - **D.** A single tool call, because one call is easier to audit than many steps
 
 **2.** A coding session spends half its context reading search results while hunting for one function. Which pattern keeps the main context clean? *Choose one.*
 
-- **A.** A subagent that searches in its own context and hands back a short summary
+- **A.** A subagent that searches in its own context, then hands back a short summary
 - **B.** A larger context window, so the search results fit with room to spare
 - **C.** A rule in the rules file telling the agent not to read search results
 - **D.** A second session that edits the same files while the first one searches
 
 **3.** A developer uses the highest effort level for every task, including renaming a variable, and work feels slow and costly. What does the book suggest? *Choose one.*
 
-- **A.** Use the lowest effort for everything, because effort doesn't change the result
-- **B.** Use high effort only on weekends, when the agent has more capacity to spare
+- **A.** Use medium effort for everything, as a fixed balance of speed and quality
+- **B.** Keep high effort, and batch small edits into larger tasks to spread the cost
 - **C.** Choose effort by task: low for small, clear edits, higher for plans and hard bugs
 - **D.** Leave effort as it is, but run fewer tasks each day to keep the cost down
 
 **4.** An eval prompt picks the right tool in four of five runs with the same model and the same prompt. A teammate calls the eval broken. What is the better reading? *Choose one.*
 
-- **A.** The eval is broken, because a correct server gives the same result every time
-- **B.** The model is broken, because the same input must always give the same output
-- **C.** The server is broken, because only a server bug can make results change
-- **D.** Outputs vary between runs, so run each case several times and report a pass rate
+- **A.** Set temperature to 0, so that the eval gives the same result every run
+- **B.** Drop this prompt from the set, since an unstable case can't be scored
+- **C.** Count the eval as passed, since the model chose right most of the time
+- **D.** Outputs vary between runs, so run each case several times, reporting a pass rate
 
 **5.** A server re-embeds every policy passage for every company on each deploy, and the embedding bill grows each month. What is the fix? *Choose one.*
 
-- **A.** Switch to a model with more dimensions, so each embedding carries more meaning
+- **A.** Switch to a cheaper embedding model, and keep re-embedding on each deploy
 - **B.** Embed only new or changed passages, keyed by their text, and keep the rest
-- **C.** Embed passages only once a year, and accept that new policies are missing
+- **C.** Re-embed once a month on a schedule, instead of on each deploy
 - **D.** Store embeddings in KV instead of Neon, so the deploys no longer touch them
 
 **6.** A new model version is released, and the team wants to switch the eval pipeline and their recommended client model to it. What should they do first? *Choose one.*
@@ -180,8 +182,8 @@ Check every figure it quotes against your screenshots and `review.md` files. In 
 **9.** A test fails with a long stack trace. A learner pastes all of it into Claude and asks it to "fix everything". What should they read first? *Choose one.*
 
 - **A.** The last line of the trace, because it shows the oldest call that started the problem
-- **B.** The error message and the first frame in their own code, to see what failed and where
-- **C.** Nothing, because a coding agent reads traces better than people do
+- **B.** The error message plus the first frame in their own code, to see what failed where
+- **C.** The full trace from top to bottom, so nothing in it is missed
 - **D.** The test's name only, because it says which feature is broken
 
 **10.** A learner wants Claude Code to add a discount rule. What does the tests-first loop ask them to do before Claude writes the code? *Choose one.*
@@ -200,11 +202,11 @@ Check every figure it quotes against your screenshots and `review.md` files. In 
 
 **2. A.** A subagent works in its own context and returns a summary. (B) delays the problem, (C) stops the search, and (D) risks two sessions editing the same files. *Domain 1, Agents and Workflows (1.3 Agent Pattern Diagnosis). Read:* [12.6 Many sessions at once: a coordinator, threads and side chats](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/)
 
-**3. C.** Effort is chosen per task. (A) and (B) misstate how effort works, and (D) gives up work to avoid choosing. *Domain 5, Model Selection and Optimization (5.1 Generation Mechanics and Model Options). Read:* [12.5 Context, sessions and choosing the effort](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/context-sessions-effort/)
+**3. C.** Effort is chosen per task. (A) still uses one level for every task, (B) keeps paying for the highest effort and makes changes harder to review, and (D) gives up work to avoid choosing. *Domain 5, Model Selection and Optimization (5.1 Generation Mechanics and Model Options). Read:* [12.5 Context, sessions and choosing the effort](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/context-sessions-effort/)
 
-**4. D.** Generation is not deterministic, so evals report rates over repeated runs. (A), (B) and (C) assume determinism that model output doesn't have. *Domain 5, Model Selection and Optimization (5.1 Generation Mechanics and Model Options). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
+**4. D.** Generation is not deterministic, so evals report rates over repeated runs. (A) assumes a setting makes output fully repeatable, which it doesn't, (B) throws away a case that shows real variation, and (C) hides the failure rate instead of reporting it. *Domain 5, Model Selection and Optimization (5.1 Generation Mechanics and Model Options). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
 
-**5. B.** Find the cost driver and remove the repeated work. (A) costs more, (C) loses freshness, and (D) moves the vectors without stopping the re-embedding. *Domain 5, Model Selection and Optimization (5.3 Cost Diagnosis and Optimization). Read:* [19.14 Where does a search by meaning go wrong?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/embeddings-and-pgvector-in-depth/)
+**5. B.** Find the cost driver and remove the repeated work. (A) lowers the price but keeps the repeated work, (C) cuts the repeats but leaves new policies unsearchable for weeks, and (D) moves the vectors without stopping the re-embedding. *Domain 5, Model Selection and Optimization (5.3 Cost Diagnosis and Optimization). Read:* [19.14 Where does a search by meaning go wrong?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/embeddings-and-pgvector-in-depth/)
 
 **6. D.** Plan for behaviour change across releases with regression evals. (A) watches errors, which miss changes in tool choice, (B) trusts notes over measurement, and (C) delays without evidence. *Domain 5, Model Selection and Optimization (5.2 Model Tier Selection and Release Planning). Read:* [15.9 After the merge](https://agentfactory.panaversity.org/building-ai-workers/code-review/after-the-merge/)
 
@@ -212,7 +214,7 @@ Check every figure it quotes against your screenshots and `review.md` files. In 
 
 **8. A.** A golden set must test the not-found case too. (B), (C) and (D) may help, but none tests abstaining. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [19.16 How do you know the search still works?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/measuring-retrieval/)
 
-**9. B.** Read what failed and where, in your own code, before asking for a fix. (A) misreads the order, (C) gives up the check, and (D) says nothing about the cause. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [13.10 When it breaks: reading an error](https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/reading-an-error/)
+**9. B.** Read what failed and where, in your own code, before asking for a fix. (A) misreads the order, (C) spends time on framework frames before finding the cause, and (D) says nothing about the cause. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [13.10 When it breaks: reading an error](https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/reading-an-error/)
 
 **10. A.** A failing test written first states what "done" means, and the agent works to it. (B) lets the author grade itself, (C) and (D) test after the fact. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [13.11 Tests first: the TDG loop](https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/tests-first/)
 
@@ -228,7 +230,7 @@ Submit through your **fork**, following [SUBMITTING.md](../SUBMITTING.md). ⛔ D
 - [ ] The scorer's `mock` command, with passing tests, in `step-22-know-the-exam/scorer/`
 - [ ] `work/mock/` and `work/mock-b/`: `my-answers.md` and `review.md` for each, every missed question explained in your own words
 - [ ] **Checked:** every score in `trend.md` against its screenshot or `review.md`, and the gate against your two latest sittings
-- [ ] No sample exam or mock question appears in any prompt or file you wrote
+- [ ] No sample exam or mock question appears in any prompt or file you wrote (a mock sat in the practice-questions skill's timed mode is fine)
 - [ ] `NOTES.md`: the note for Stockroom (your gate result, both mock scores, and the exam you will book and when, or what you will revise first), and how many hours the step took you, with how many sittings
 - [ ] **[Reflection](../docs/take-charge-of-your-own-learning.md#after-each-step-reflect):** `NOTES.md` ends with three lines in your own words: what you learned, what was hard and how you got past it, and what you will learn next on your own
 - [ ] Tagged `step-24-done` and pushed (in GitHub Desktop: **History**, right-click the commit, **Create Tag…**, then **Push origin**)
