@@ -1,0 +1,144 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-13",
+  // The second Cloudflare account, used from step 12 on: the first one is at the
+  // Workers Free limit of 10 Hyperdrive configs, and its servers stay live for
+  // grading. Wrangler needs this because one login reaches both accounts. An
+  // account ID is not a secret.
+  "account_id": "cd0c5884e7dbf6edcc3cb2a66078ee90",
+  "main": "src/index.ts",
+  // The day this step was created. Node.js compatibility is on by default
+  // from 2026-08-04, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  // Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
+  // which keeps warm, pooled connections to the step-13 branch. The Worker
+  // holds no connection string. The config (made by `npm run hyperdrive --
+  // create`) connects as the least-privilege stockroom_connector role, to
+  // Neon's direct host, with query caching off. The ID is not a secret.
+  //
+  // Local runs (`npm run dev`, the tests) never use this ID: `wrangler dev`
+  // takes the step-13-dev branch's connector string from the git-ignored .env
+  // (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE, written by
+  // `npm run db:connector`). Never put a connection string in this file.
+  //
+  // One binding per tenant database (TENANCY.md). HYPERDRIVE is the shared
+  // database; HYPERDRIVE_<NAME> is a dedicated company's own Neon project,
+  // made with `npm run hyperdrive -- create <NAME>`. The tenant router
+  // (src/db.ts) picks one per request from the tenants table.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_HYPERDRIVE_ID"
+    },
+    {
+      // The retail company's own project, stockroom-tenant-retail.
+      // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_RETAIL
+      // in .env (its dev branch), written by `npm run db:connector:retail`.
+      "binding": "HYPERDRIVE_RETAIL",
+      "id": "REPLACE_HYPERDRIVE_RETAIL_ID"
+    }
+  ],
+  //
+  // A cache, never a source of truth: each company's settings (from Neon)
+  // under org:<orgId>:settings, built with tenantKey(). Entries expire after
+  // five minutes and are deleted when an admin changes the settings.
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "REPLACE_KV_ID"
+    }
+  ],
+  //
+  // Sign-in data only (users, sessions, companies, members, OAuth clients and
+  // tokens), kept by Better Auth. Business data never goes here. This step's
+  // own database, so step 5's sign-ins are untouched. The ID is not a secret.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-13-auth",
+      "database_id": "REPLACE_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  //
+  // Per-user state (step 11, src/user-state.ts): one UserState Durable Object
+  // per signed-in user in each company, named org:<orgId>:user:<userId>. It
+  // holds the user's draft order and rate-limit count, nothing else. The class
+  // lives in this same Worker, which serves /mcp.
+  "durable_objects": {
+    "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }]
+  },
+  // Tells Cloudflare the class is new and stores its data in SQLite, the
+  // storage the Workers Free plan allows. A tag is applied once; a later
+  // change to the class's storage (a rename, a delete) is a new tag below
+  // this one, never an edit of this one.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+  //
+  // Background work (step 12): bulk order imports. This one Worker is both
+  // sides of the queue: the bulk_import_orders tool sends messages (producer)
+  // and the queue() handler in src/index.ts works through them (consumer).
+  // A queue can have only one consumer, so the step number is in the names: a
+  // later step that copied this config would otherwise take this step's
+  // messages.
+  "queues": {
+    "producers": [{ "binding": "ORDER_IMPORTS", "queue": "learn-mcp-step-13-order-imports" }],
+    "consumers": [
+      {
+        "queue": "learn-mcp-step-13-order-imports",
+        // One message holds up to 50 rows, so one run of the consumer handles
+        // up to 250. Each message is saved and acknowledged on its own.
+        "max_batch_size": 5,
+        // Don't wait longer than this (seconds) for a batch to fill up: the
+        // user is in the chat, waiting for the import.
+        "max_batch_timeout": 2,
+        // Tries after the first one. With the delay below, a message keeps
+        // trying for at least two and a half minutes, long enough for a
+        // database that is waking up or briefly away.
+        "max_retries": 5,
+        // Seconds before a failed message is tried again, so a database in
+        // trouble gets time to recover instead of more calls.
+        "retry_delay": 30,
+        // At most this many consumers at once. One company's batches wait for
+        // each other anyway (order numbers are given out one at a time), and
+        // the database has few connections to share with the tools.
+        "max_concurrency": 2,
+        // Where a message goes when its tries run out. Without this it would
+        // be deleted, and its rows would never be accounted for.
+        "dead_letter_queue": "learn-mcp-step-13-order-imports-dlq"
+      },
+      {
+        // The dead-letter queue, with a consumer of its own: it marks the
+        // message's rows as failed, so the import still finishes. Nothing is
+        // behind it: a message that fails here too is deleted after its last
+        // try, so it gets more tries, further apart (about 10 minutes).
+        "queue": "learn-mcp-step-13-order-imports-dlq",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        "max_retries": 10,
+        "retry_delay": 60,
+        "max_concurrency": 1
+      }
+    ]
+  },
+  //
+  // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no local
+  // copy of the models, so `npm run dev` calls Cloudflare too ("remote": true,
+  // which needs `wrangler login` and counts toward the daily free allowance).
+  // The tests never call it: they set EMBEDDINGS to "test" and turn remote
+  // bindings off (vitest.config.ts).
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+  // The public address of this Worker. Better Auth uses it as the issuer and
+  // to build its links. Not a secret; BETTER_AUTH_SECRET is set with
+  // `wrangler secret put` and, for local runs, in the git-ignored .dev.vars.
+  //
+  // EMBEDDINGS picks the embedder: "workers-ai" (bge-m3, the real model) or
+  // "test" (the test embedder: no network, for the tests).
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-13.learn-mcp-cd0.workers.dev",
+    "EMBEDDINGS": "workers-ai"
+  }
+}
