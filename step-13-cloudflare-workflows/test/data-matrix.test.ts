@@ -29,11 +29,12 @@ const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 // The tables the connector can reach, and the five it may write.
 const READABLE = [
   "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.import_rows", "public.imports",
-  "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "staging.flat_sales",
+  "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports",
+  "staging.flat_sales",
 ];
 // The connector may never delete from these (nor update import_rows), so
 // they have their own write checks below.
-const NO_DELETE_TABLES = ["public.company_settings", "public.company_playbook", "public.imports", "public.import_rows"];
+const NO_DELETE_TABLES = ["public.company_settings", "public.company_playbook", "public.imports", "public.import_rows", "public.reports"];
 const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && !NO_DELETE_TABLES.includes(t));
 // The policy every company table must have, as Postgres prints it.
 const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
@@ -67,7 +68,7 @@ describe("matrix 1: every company table has the policy", () => {
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
       "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.import_rows", "public.imports",
-      "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.tenants",
+      "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
     for (const t of tables) {
@@ -234,6 +235,22 @@ describe("matrix 3d: imports and import_rows as company A", () => {
     expect((await asAThenUndo("UPDATE import_rows SET reason = 'x' WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
     expect((await asAThenUndo("DELETE FROM import_rows WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
     expect((await asAThenUndo("DELETE FROM imports WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+  });
+});
+
+describe("matrix 3e: reports as company A", () => {
+  it("refuses a report for B, moving A's report to B, and changing B's report", async () => {
+    const insert = await asAThenUndo("INSERT INTO reports (org_id, report_id, started_by, year) VALUES ($1, gen_random_uuid(), 'x', 2002)", [B.orgId]);
+    expect(insert.error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE reports SET org_id = $2 WHERE org_id = $1", [A.orgId, B.orgId])).error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE reports SET updated_at = now() WHERE org_id = $1", [B.orgId])).rowCount).toBe(0);
+    // Positive control: A can change its own.
+    expect((await asAThenUndo("UPDATE reports SET updated_at = now() WHERE org_id = $1", [A.orgId])).rowCount).toBeGreaterThan(0);
+  });
+
+  it("can't be deleted by the connector, or published without an approver", async () => {
+    expect((await asAThenUndo("DELETE FROM reports WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+    expect((await asAThenUndo("UPDATE reports SET status = 'published' WHERE org_id = $1", [A.orgId])).error).toContain("check constraint");
   });
 });
 

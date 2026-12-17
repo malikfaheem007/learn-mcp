@@ -110,6 +110,13 @@ The book keeps two choices apart (18.9 and 19.7):
   - **Who may read it.** `get_import_status` shows only imports the signed-in user started, in their company. A colleague's or another company's import ID gets the same answer as an ID that doesn't exist.
   - **What is stored and logged.** Failure reasons are fixed sentences of the server's own, never the file's text. The log has one line per message with IDs and counts, never a row.
   - **Tests.** `test/import-consumer.test.ts` (removal and demotion partway through, the same message twice, another company's import) and section 6 of `test/tenancy/cross-tenant.test.ts` (messages that mix the two companies).
+- **Sales reports** (`reports`, migration `0013`, step 13). One company table under the same policy as the rest, with one row per report. The connector can't delete from it.
+  - **In the Workflow.** A run is started with the `TenantEnvelope`, the report ID and the year. It carries no role.
+  - **In every step** (`src/report-workflow.ts`). The step rebuilds the tenant context with `resumeTenant`, so the membership and the database are read again, and works inside `forTenant`. If the person who started the report has left, the run stops, the report is marked `refused` with a reason, and nothing is saved.
+  - **Whose report it is.** Every update also names the report's company and the person who started it. A run given another company's or a colleague's report ID finds no such report, and changes nothing.
+  - **What Cloudflare stores.** Each step's result is kept by Workflows and shown in the dashboard, so it holds only IDs and totals. Customer and product names go straight from Neon into the saved report. Errors passed on are fixed sentences, never the database's text.
+  - **The server's own bookkeeping.** Marking a report as refused or failed runs for no person, through `resumeCompany`, as for imports.
+  - **Tests.** `test/report-workflow.test.ts` (removal at each point, another company's report, a dedicated company) and matrix 3e of `test/data-matrix.test.ts`.
 
 ## Where the server touches company data, and how each gets the tenant context
 
@@ -130,7 +137,7 @@ The book keeps two choices apart (18.9 and 19.7):
 | **Resources and prompts** | None registered in step 6. | Any added later gets the same context through `buildServer`. No resource URI carries a company ID. |
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
 | **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-13` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
-| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). Queue messages use the envelope since step 12 (see Bulk imports above). |
+| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). Queue messages use the envelope since step 12 (see Bulk imports above), and Workflow runs since step 13 (see Sales reports). |
 
 ## Cross-tenant test results
 

@@ -11,6 +11,10 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 const WORKER = "learn-mcp-step-13";
 
+// The Workflow's name at Cloudflare. Names are shared by the whole account, so
+// the step number is in it: a later step's copy must not take over these runs.
+const REPORT_WORKFLOW = `${WORKER}-sales-report`;
+
 // The connection strings `npm run dev` uses, from the git-ignored .env (written
 // by `npm run db:connector`). Read only in development, so they can never end
 // up in a build or a deploy.
@@ -71,6 +75,11 @@ export default defineConfig(({ mode }) => {
         // messages here. The consumers are under `triggers` below.
         ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-13-order-imports" }),
 
+        // Long jobs (step 13): starts and looks up runs of the sales report
+        // Workflow, the class under `exports` below. The tools and the tests
+        // reach it through this binding.
+        SALES_REPORTS: bindings.workflow({ name: REPORT_WORKFLOW, worker: WORKER, exportName: "SalesReportWorkflow" }),
+
         // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no
         // local copy of the models, so `npm run dev` calls Cloudflare too
         // (which needs `cf auth login` and counts toward the daily free
@@ -99,6 +108,12 @@ export default defineConfig(({ mode }) => {
         // so the code reaches it through `exports`, without a binding in `env`.
         // Its data is in SQLite, the storage the Workers Free plan allows.
         UserState: exports.durableObject({ storage: "sqlite" }),
+
+        // The yearly sales report (step 13, src/report-workflow.ts): a job of
+        // saved steps that survives crashes and deploys. Each run's report is
+        // kept in Neon, because Cloudflare forgets a finished run after a few
+        // days.
+        SalesReportWorkflow: exports.workflow({ name: REPORT_WORKFLOW }),
       },
       triggers: [
         // Bulk order imports (step 12). This one Worker is both sides of the

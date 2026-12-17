@@ -22,6 +22,10 @@ import { registerWidgets } from "./widgets";
 // userStateOf in src/user-state.ts.
 export { UserState } from "./user-state";
 
+// The sales report Workflow (step 13), exported for the same reason. It is
+// started through the SALES_REPORTS binding.
+export { SalesReportWorkflow } from "./report-workflow";
+
 // Stockroom's sales server (since step 5). Business data lives in
 // Neon Postgres, reached only through Hyperdrive and src/db.ts as the
 // least-privilege connector role, and sign-in data stays in D1. The sales

@@ -64,6 +64,8 @@ describe("the connector role", () => {
       { t: "public.policy_documents", rights: readWrite },
       { t: "public.policy_passages", rights: readWrite },
       { t: "public.products", rights: readWrite },
+      // A report is stopped or published, never deleted.
+      { t: "public.reports", rights: "INSERT,SELECT,UPDATE" },
       // Read only: the tenant router reads a company's placement, and only
       // the owner (scripts/set-tier.ts) may move a company.
       { t: "public.tenants", rights: "SELECT" },

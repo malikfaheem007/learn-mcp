@@ -7,6 +7,7 @@
 //   NEON_API_KEY     a Neon API key from your bootcamp-only Neon account
 //   NEON_PROJECT_ID  the project ID, as in the console URL (projects/<id>/...)
 
+import { lookup } from "node:dns/promises";
 import { existsSync } from "node:fs";
 
 const NEON_API = "https://console.neon.tech/api/v2";
@@ -63,8 +64,23 @@ async function waitFor(projectId: string, operations: Operation[]): Promise<void
   }
 }
 
+// A new branch has a new host name, and a slow home network may fail to find it at
+// first. Wait until it is found, so the run doesn't stop with ENOTFOUND.
+async function waitForDns(host: string): Promise<void> {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      await lookup(host, { all: true }); // the same lookup a database connection makes
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+  throw new Error("The test branch's host name can't be found in DNS. Check the internet connection, then run the tests again.");
+}
+
 // A branch of the project's default branch, which stays empty: the run
-// applies every migration to it from zero. It expires after an hour, so Neon
+// applies every migration to it from zero. It expires after two hours (a full
+// run can take almost one), so Neon
 // deletes it even if a run crashes before its own clean-up.
 export async function createTestBranch(): Promise<TestBranch> {
   const { projectId } = neonSettings();
@@ -74,7 +90,7 @@ export async function createTestBranch(): Promise<TestBranch> {
     operations: Operation[];
     connection_uris?: { connection_uri: string }[];
   }>("POST", `/projects/${projectId}/branches`, {
-    branch: { name, expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString() },
+    branch: { name, expires_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString() },
     endpoints: [{ type: "read_write" }],
   });
   // verify-full checks Neon's certificate and host name; pg warns that
@@ -84,7 +100,13 @@ export async function createTestBranch(): Promise<TestBranch> {
     await deleteTestBranch(created.branch.id);
     throw new Error("Neon created the test branch but returned no connection string.");
   }
-  await waitFor(projectId, created.operations);
+  try {
+    await waitFor(projectId, created.operations);
+    await waitForDns(new URL(connectionString).hostname);
+  } catch (error) {
+    await deleteTestBranch(created.branch.id);
+    throw error;
+  }
   return { id: created.branch.id, name: created.branch.name, connectionString };
 }
 

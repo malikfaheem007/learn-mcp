@@ -62,6 +62,16 @@ async function seedImport(db: Client, org: string, startedBy: string, reason: st
   );
 }
 
+// One sales report (step 13), waiting for approval. The year is one no other
+// test asks for, so it never counts as somebody's unfinished report.
+async function seedReport(db: Client, org: string, startedBy: string, product: string): Promise<void> {
+  await db.query(
+    `INSERT INTO reports (org_id, report_id, started_by, year, status, pages_done, pages_total, summary)
+     VALUES ($1, gen_random_uuid(), $2, 2001, 'awaiting_approval', 1, 1, $3::jsonb)`,
+    [org, startedBy, JSON.stringify({ totals: { orders: 1, units: 5, revenue: "495.00" }, top_products: [{ product_id: 1, product }] })],
+  );
+}
+
 // Company a's rows, in the database `db` is connected to (inside the
 // caller's transaction).
 export async function seedCompanyA(db: Client, a: string): Promise<void> {
@@ -79,6 +89,7 @@ export async function seedCompanyA(db: Client, a: string): Promise<void> {
   await seedPolicy(db, a, "Discount rules", "A new customer may get at most 15% off a first order.");
   await embedProducts(db, a);
   await seedImport(db, a, "fixture", "The product isn't in your catalog.");
+  await seedReport(db, a, "fixture", "Mango juice 1L");
 }
 
 // Company b's "Zebra" rows, in the database `db` is connected to (inside the
@@ -108,6 +119,7 @@ export async function seedCompanyB(db: Client, b: string): Promise<void> {
   await seedPolicy(db, b, "Zebra discount rules", "Zebra customers may get at most 10% off a first order.");
   await embedProducts(db, b);
   await seedImport(db, b, "Zebra-importer", "Zebra reason");
+  await seedReport(db, b, "Zebra-reporter", "Zebra Pen");
   await db.query(
     `INSERT INTO customers (org_id, customer_id, name, email, city)
      VALUES ($1, 1, 'Zebra Traders', 'buy@zebra.example', 'Zebracity'), ($1, 77, 'Zebra Two', 'two@zebra.example', 'Zebracity')`,

@@ -14,6 +14,7 @@ import { importStatus } from "../src/import-status";
 import { beginImport, giveUpRows, saveRows, stopImport } from "../src/order-imports";
 import { searchPolicies, searchProducts } from "../src/search";
 import { readPlaybook, writePlaybook } from "../src/playbook";
+import { addUp, beginReport, readPage, recordProgress, saveReport, stopReport, yearScope } from "../src/sales-report";
 import { readSettings, writeSettings } from "../src/settings";
 import { LEAK, seedTwoCompanies } from "./fixtures";
 import { newIdentity } from "./helpers";
@@ -39,7 +40,7 @@ const ALL_TIME = { from: null, to: null };
 
 // The tables that hold company rows. A statement that reads or writes one of
 // them must be given the company.
-const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages|imports|import_rows)\b/;
+const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages|imports|import_rows|reports)\b/;
 
 type Sent = { sql: string; params: unknown[] };
 
@@ -139,6 +140,19 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
     expect(status).toMatchObject({ total_rows: 2, saved: 1, failed: 1, finished: true });
     return status;
   },
+  // The whole sales report, as the Workflow's steps run it. Both companies have
+  // orders in 2026, with the same IDs.
+  "sales report (A's 2026)": async (db) => {
+    const { reportId } = await beginReport(db, A, "user-query-check", 2026);
+    const scope = await yearScope(db, A, 2026);
+    const page = await readPage(db, A, 2026, "0", scope.lastOrderId);
+    expect(page.orders).toBe(scope.orders);
+    expect(await recordProgress(db, A, "user-query-check", reportId, 1, scope.pages)).toBe(true);
+    expect(await saveReport(db, A, "user-query-check", reportId, addUp(2026, [page]))).toBe(true);
+    const { rows } = await db.query("SELECT summary FROM reports WHERE org_id = $1 AND report_id = $2", [A, reportId]);
+    expect(await stopReport(db, A, reportId, "expired", "query check")).toBe(true);
+    return rows;
+  },
   "view_draft": (db) =>
     draftDetails(db, A, { customer_id: 77, order_date: null, lines: [{ product_id: 1, quantity: 2 }, { product_id: 77, quantity: 1 }], version: 1, updated_at: 0 }),
 };
@@ -185,5 +199,20 @@ describe("the query check (RLS out of the way)", () => {
     });
     const ignored = { ignored: true, saved: 0, failed: 0, skipped: 0 };
     expect(result).toEqual([ignored, ignored, false, null, null]);
+  });
+
+  it("the sales report: B's report ID opens nothing for A, even without RLS", async () => {
+    const { result } = await withoutRls(async (db) => {
+      const reportOfB = async () => (await db.query<{ report_id: string }>("SELECT * FROM reports WHERE org_id = $1", [B])).rows[0]!;
+      const before = await reportOfB();
+      const id = before.report_id;
+      const tried = [
+        await recordProgress(db, A, "Zebra-reporter", id, 1, 1),
+        await saveReport(db, A, "Zebra-reporter", id, addUp(2026, [])),
+        await stopReport(db, A, id, "refused", "x"),
+      ];
+      return { tried, unchanged: JSON.stringify(await reportOfB()) === JSON.stringify(before) };
+    });
+    expect(result).toEqual({ tried: [false, false, false], unchanged: true });
   });
 });

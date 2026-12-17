@@ -17,6 +17,8 @@ import importStatus from "../src/import-status.ts?raw";
 import importTools from "../src/import-tools.ts?raw";
 import indexModule from "../src/index.ts?raw";
 import orderImports from "../src/order-imports.ts?raw";
+import reportWorkflow from "../src/report-workflow.ts?raw";
+import salesReport from "../src/sales-report.ts?raw";
 import orders from "../src/orders.ts?raw";
 import playbook from "../src/playbook.ts?raw";
 import questions from "../src/questions.ts?raw";
@@ -260,6 +262,8 @@ describe("no tool knows which tier it is on", () => {
     ["src/order-imports.ts", orderImports],
     ["src/import-consumer.ts", importConsumer],
     ["src/import-status.ts", importStatus],
+    ["src/sales-report.ts", salesReport],
+    ["src/report-workflow.ts", reportWorkflow],
   ])("%s never mentions the tier, a database binding or the driver", (file, source) => {
     expect(source.length, `${file} was not read`).toBeGreaterThan(100);
     const hit = source.split("\n").findIndex((line) => TIER_WORDS.test(line));
