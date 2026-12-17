@@ -1,5 +1,5 @@
-import { listDurableObjectIds, runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { tenantObjectName } from "../src/tenant";
 import { userStateOf } from "../src/user-state";
@@ -32,7 +32,7 @@ describe("UserState: one object per user per company", () => {
   it("names the object from the company and the user, in that order", () => {
     const me = newIdentity("member");
     expect(tenantObjectName(me)).toBe(`org:${me.orgId}:user:${me.userId}`);
-    expect(userStateOf(me).id.equals(env.USER_STATE.idFromName(`org:${me.orgId}:user:${me.userId}`))).toBe(true);
+    expect(userStateOf(me).id.equals(exports.UserState.idFromName(`org:${me.orgId}:user:${me.userId}`))).toBe(true);
   });
 
   it("never lets the same user ID in two companies share an object", async () => {
@@ -53,9 +53,13 @@ describe("UserState: one object per user per company", () => {
     expect(await markOf(a)).toBe(101);
     expect(await markOf(b)).toBe(202);
 
-    // Two objects really exist now, one for each company.
-    const ids = await listDurableObjectIds(env.USER_STATE);
-    expect(ids.filter((id) => id.equals(a.id) || id.equals(b.id))).toHaveLength(2);
+    // Two objects really are running, one for each company: each one, asked
+    // from the inside, gives its own ID. (listDurableObjectIds would list them,
+    // but it only knows classes with a binding in env, and UserState is reached
+    // through exports.)
+    const idInside = (stub: DurableObjectStub) => runInDurableObject(stub, (_instance, state) => state.id.toString());
+    expect(await idInside(a)).toBe(a.id.toString());
+    expect(await idInside(b)).toBe(b.id.toString());
   });
 
   it("gives two users in one company two objects, and one user the same object every time", async () => {
@@ -92,11 +96,11 @@ describe("only src/user-state.ts opens a UserState object", () => {
   // (say, a user_id argument) and open someone else's draft. So the binding
   // and the ways to turn a name into an object appear in one file only, and
   // that file builds the name with tenantObjectName.
-  const OPENS_AN_OBJECT = /USER_STATE|getByName|idFromName|newUniqueId|idFromString/;
+  const OPENS_AN_OBJECT = /exports\.UserState|getByName|idFromName|newUniqueId|idFromString/;
 
   it("reads every source file", () => {
     expect(Object.keys(SOURCES).length).toBeGreaterThan(20);
-    expect(SOURCES["../src/user-state.ts"]).toMatch(/env\.USER_STATE\.getByName\(tenantObjectName\(ctx\)\)/);
+    expect(SOURCES["../src/user-state.ts"]).toMatch(/exports\.UserState\.getByName\(tenantObjectName\(ctx\)\)/);
   });
 
   it.each(Object.entries(SOURCES).filter(([file]) => file !== "../src/user-state.ts"))(

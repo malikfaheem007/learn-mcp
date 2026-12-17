@@ -113,7 +113,7 @@ if (import.meta.main) {
       await db.query("COMMIT");
     });
     console.log(`${orgId}: ${current.database_binding ?? "shared"} -> ${binding ?? "shared"}. Its next request uses the new database.`);
-    if (binding) console.log(`Check that wrangler.jsonc has the "${binding}" Hyperdrive binding and that the Worker is deployed with it.`);
+    if (binding) console.log(`Check that cloudflare.config.ts has the "${binding}" Hyperdrive binding and that the Worker is deployed with it.`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

@@ -18,7 +18,7 @@ import { registerWidgets } from "./widgets";
 
 // The per-user Durable Object class (step 11). Cloudflare looks for a Durable
 // Object class among the main module's exports, so it is exported from here
-// (wrangler.jsonc binds it). Tools reach a user's object only through
+// (cloudflare.config.ts binds it). Tools reach a user's object only through
 // userStateOf in src/user-state.ts.
 export { UserState } from "./user-state";
 
@@ -237,7 +237,7 @@ export default {
           };
           // One line per request: which client, which MCP method, and for a
           // tool call or a read, which tool or skill:// / ui:// URI. Never
-          // arguments, results or other URIs. It is how `wrangler tail` shows
+          // arguments, results or other URIs. It is how `cf observability tail` shows
           // whether a client asked for skills at all (skills/list, skills/get,
           // resources/read of skill://...).
           console.log(JSON.stringify({ event: "mcp.request", org: result.ctx.orgId, client: authInfo.clientId, ...(await mcpCallOf(req)) }));
@@ -255,7 +255,7 @@ export default {
   },
 
   // Background work (step 12): Cloudflare calls this with a batch of messages
-  // from a queue this Worker consumes (wrangler.jsonc). No user is waiting
+  // from a queue this Worker consumes (cloudflare.config.ts). No user is waiting
   // and there is no token here: each message says whose work it is, and the
   // consumer checks that person's rights again before it saves anything.
   async queue(batch) {

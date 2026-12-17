@@ -1,4 +1,4 @@
-import { DurableObject, env } from "cloudflare:workers";
+import { DurableObject, exports } from "cloudflare:workers";
 import { tenantObjectName, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 
@@ -328,10 +328,11 @@ export class UserState extends DurableObject<Env> {
 // the company is part of the name, so the same user ID in two companies (or
 // one person in two companies) gets two separate objects.
 //
-// This is the only place that uses the USER_STATE binding; tools call this
+// This is the only place that opens one (exports.UserState, this Worker's
+// own class, declared in cloudflare.config.ts); tools call this
 // function (test/user-state.test.ts checks that).
 export function userStateOf(ctx: Pick<TenantContext, "orgId" | "userId">): DurableObjectStub<UserState> {
-  return env.USER_STATE.getByName(tenantObjectName(ctx));
+  return exports.UserState.getByName(tenantObjectName(ctx));
 }
 
 // The first line of every write tool (step 11): takes a slot from the user's

@@ -7,9 +7,11 @@ import { migrate } from "./scripts/migrate.ts";
 import { setConnectorPassword } from "./scripts/set-connector-password.ts";
 import { createTestBranch, deleteTestBranch } from "./test/neon-branch.ts";
 
-// Runs the tests inside the Workers runtime, using this step's wrangler config.
+// Runs the tests inside the Workers runtime, as cloudflare.config.ts
+// describes the Worker.
 // - Sign-in data: the auth tables come from the same migrations/ folder
-//   Wrangler applies to D1, so the tests use exactly the deployed schema.
+//   `npm run auth:migrate` applies to D1, so the tests use exactly the
+//   deployed schema.
 // - Business data: this run gets its own Neon branch with every migration in
 //   db/migrations/ applied from zero. The test Worker's HYPERDRIVE binding
 //   connects to it as the connector role, exactly as the deployed Worker
@@ -22,7 +24,7 @@ import { createTestBranch, deleteTestBranch } from "./test/neon-branch.ts";
 //   binding's connection string, never which project is behind it.
 
 // The dedicated test database (see test/router.test.ts). Its binding,
-// HYPERDRIVE_RETAIL, is the one wrangler.jsonc declares; here it points at
+// HYPERDRIVE_RETAIL, is the one cloudflare.config.ts declares; here it points at
 // tenant_retail on this run's branch instead of the real retail project.
 const DEDICATED_DATABASE = "tenant_retail";
 
@@ -100,7 +102,7 @@ export default defineConfig(async () => {
   return {
     plugins: [
       cloudflareTest({
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: true, // cloudflare.config.ts
         // No remote bindings: the AI binding would call Cloudflare (and need a
         // login). The tests use the test embedder instead (EMBEDDINGS below),
         // so they need no network beyond their own Neon branch.
@@ -143,7 +145,7 @@ export default defineConfig(async () => {
       // (Cloudflare's Vitest known issues: module resolution). So Vite bundles
       // pg into one module first. Node's built-ins stay outside the bundle,
       // because the Workers runtime provides them (Node.js compatibility).
-      // Only the tests need this; `wrangler dev` and deploy bundle pg anyway.
+      // Only the tests need this; `cf dev` and deploy bundle pg anyway.
       deps: {
         optimizer: {
           ssr: {

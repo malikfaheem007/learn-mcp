@@ -4,12 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run build:widgets && npm run build:skills && wrangler dev",
-    "deploy": "npm run build:widgets && npm run build:skills && wrangler deploy",
-    "typecheck": "npm run build:widgets && npm run build:skills && wrangler types && tsc && tsc -p widgets",
+    "dev": "npm run build:widgets && npm run build:skills && cf dev --port 8787",
+    "deploy": "npm run build:widgets && npm run build:skills && cf deploy",
+    "build": "npm run build:widgets && npm run build:skills && cf build",
+    "typecheck": "npm run build:widgets && npm run build:skills && cf workers types && tsc && tsc -p widgets",
     "test": "npm run build:widgets && npm run build:skills && vitest run",
     "build:widgets": "node scripts/build-widgets.ts",
     "build:skills": "node scripts/build-skills.ts",
+    "auth:migrate": "node scripts/migrate-auth.ts --local",
+    "auth:migrate:step-13": "node scripts/migrate-auth.ts --remote",
     "db:migrate": "node --env-file=.env.step-13-dev scripts/migrate-all.ts",
     "db:migrate:step-13": "node --env-file=.env.step-13 scripts/migrate-all.ts",
     "db:seed": "node --env-file=.env.step-13-dev scripts/seed-my-company.ts",
@@ -41,20 +44,21 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.10.3",
+    "@cloudflare/vite-plugin": "2.1.1",
+    "@cloudflare/vitest-plugin": "1.12.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "auth": "1.7.29",
+    "cf": "1.1.0",
     "kysely": "0.29.9",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "7.0.2",
     "vite": "8.4.1",
     "vite-plugin-singlefile": "2.3.4",
-    "vitest": "4.1.12",
-    "wrangler": "4.175.0"
+    "vitest": "4.1.12"
   }
 }

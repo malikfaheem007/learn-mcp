@@ -1,6 +1,6 @@
 // Marks one user's email address as verified in the sign-in database (D1).
 //
-//   npm run user:verify-email -- sara@example.com           -> local (wrangler dev)
+//   npm run user:verify-email -- sara@example.com           -> local (npm run dev)
 //   npm run user:verify-email:step-13 -- sara@example.com   -> the deployed D1
 //
 // Why this exists: this server sends no email, so it can't send the usual
@@ -11,13 +11,10 @@
 // that check: a verified address is what lets someone join a company.
 // TENANCY.md ("Known gaps") records this limit.
 
-import { spawnSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { authDatabaseId, runCf } from "./cloudflare.ts";
 
-const DATABASE = "learn-mcp-step-13-auth";
-// Strict on purpose: the address is written into the SQL below (wrangler
-// d1 execute takes no parameters), so it may hold no quote or space.
+// Strict on purpose: the address is written into the SQL below, so it may hold
+// no quote or space.
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}$/;
 
 // The npm script puts --local or --remote first, then the address follows.
@@ -30,10 +27,10 @@ if (!email || !EMAIL.test(email) || (where !== "--local" && where !== "--remote"
 }
 
 const sql = `UPDATE user SET emailVerified = 1, updatedAt = '${new Date().toISOString()}' WHERE lower(email) = '${email.toLowerCase()}'`;
-const wrangler = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "wrangler", "bin", "wrangler.js");
-const run = spawnSync(process.execPath, [wrangler, "d1", "execute", DATABASE, where, "--json", "--command", sql], { encoding: "utf8" });
-if (run.status !== 0) {
-  console.error(`wrangler d1 execute failed:\n${run.stderr || run.stdout}`);
+// cf reaches the database at Cloudflare unless told --local.
+const run = runCf(["d1", "raw", authDatabaseId(), "--sql", sql, ...(where === "--local" ? ["--local"] : [])]);
+if (!run.ok) {
+  console.error(`cf d1 raw failed:\n${run.output}`);
   process.exit(1);
 }
 const changes = /"changes"\s*:\s*(\d+)/.exec(run.stdout)?.[1];

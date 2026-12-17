@@ -8,7 +8,7 @@ import { IMPORT_DEAD_LETTER_QUEUE, IMPORT_QUEUE } from "../src/import-consumer";
 import worker from "../src/index";
 import { beginImport, checkRow, ImportMessage, messagesFor, ROW_PROBLEMS, saveRows } from "../src/order-imports";
 import { envelopeOf } from "../src/tenant";
-import wranglerConfig from "../wrangler.jsonc?raw";
+import configText from "../cloudflare.config.ts?raw";
 import { callTool, signedUp, textOf, type Identity } from "./helpers";
 import { placeCompany, withOwner } from "./owner-db";
 
@@ -115,10 +115,11 @@ const removeFromCompany = (who: Identity) => env.DB.prepare("DELETE FROM member 
 // ------------------------------------------------------------- the config
 
 describe("the two queues", () => {
-  it("are the ones wrangler.jsonc gives this Worker to consume", () => {
-    expect(wranglerConfig).toContain(`"queue": "${IMPORT_QUEUE}"`);
-    expect(wranglerConfig).toContain(`"dead_letter_queue": "${IMPORT_DEAD_LETTER_QUEUE}"`);
-    expect(wranglerConfig).toContain(`"queue": "${IMPORT_DEAD_LETTER_QUEUE}"`);
+  it("are the ones cloudflare.config.ts gives this Worker to consume", () => {
+    const consumers = configText.slice(configText.indexOf("triggers: ["));
+    expect(consumers).toContain(`name: "${IMPORT_QUEUE}"`);
+    expect(consumers).toContain(`deadLetterQueue: "${IMPORT_DEAD_LETTER_QUEUE}"`);
+    expect(consumers).toContain(`name: "${IMPORT_DEAD_LETTER_QUEUE}"`);
   });
 
   it("are the only ones: a batch from another queue is an error, never silently acknowledged", async () => {
@@ -465,14 +466,11 @@ describe("from the tool to the orders, through the real local queue", () => {
     const csv = ["order_date,customer_email,product,quantity,unit_price", ...lines, "2025-03-01,buy@corner.example,Unknown Thing,1,1.00"].join("\n");
     const result = await callTool(me, "bulk_import_orders", { csv });
     expect(result.structuredContent).toMatchObject({ status: "started", total_rows: 56, batches: 2 });
-    const { orders, rows } = await vi.waitFor(
-      async () => {
-        const now = await stateOf(me);
-        expect(now.rows).toHaveLength(56);
-        return now;
-      },
-      { timeout: 25_000, interval: 1_000 },
-    );
+    await vi.waitFor(async () => expect((await stateOf(me)).rows).toHaveLength(56), { timeout: 25_000, interval: 1_000 });
+    // Read again now that the import is over. stateOf reads the orders first and
+    // the rows second, so a batch saved between the two reads above would show
+    // up in the rows and not yet in the orders.
+    const { orders, rows } = await stateOf(me);
     expect(orders).toHaveLength(55);
     expect(rows.filter((r) => r.outcome === "failed").map((r) => [r.row, r.reason])).toEqual([[57, ROW_PROBLEMS.noProduct]]);
     // And the user is told so, with the ID the tool gave.

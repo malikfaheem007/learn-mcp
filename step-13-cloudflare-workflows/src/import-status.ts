@@ -10,7 +10,7 @@ export const MAX_REASONS = 8;
 export const MAX_ROW_NUMBERS = 10;
 
 // An import that is still running but had no news for this long is stuck. All
-// the tries of both queues together take under half an hour (wrangler.jsonc).
+// the tries of both queues together take under half an hour (cloudflare.config.ts).
 export const STALLED_AFTER_SECONDS = 3_600;
 
 export type ImportStatus = {

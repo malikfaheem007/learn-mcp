@@ -24,7 +24,7 @@
 // REST call with an API token, read from the git-ignored .env.workers-ai:
 //   CLOUDFLARE_ACCOUNT_ID=<your account ID>
 //   WORKERS_AI_API_TOKEN=<a token with the Workers AI permission>
-// Deliberately NOT named CLOUDFLARE_API_TOKEN: Wrangler picks that name up
+// Deliberately NOT named CLOUDFLARE_API_TOKEN: cf picks that name up
 // and would use this narrow token for deploys too. Nothing here prints it.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";

@@ -2,8 +2,8 @@
 // by the Worker. The CLI can only read a schema through its Kysely adapter,
 // which doesn't accept a D1 binding, so this builds the same auth setup on an
 // empty in-memory SQLite database. The CLI compares that empty database with
-// the plugins we use and writes the SQL for every table they need; Wrangler
-// then applies that SQL to D1 as a migration.
+// the plugins we use and writes the SQL for every table they need;
+// `npm run auth:migrate` then applies that SQL to D1 as a migration.
 import { DatabaseSync } from "node:sqlite";
 import { createAuth } from "./auth";
 

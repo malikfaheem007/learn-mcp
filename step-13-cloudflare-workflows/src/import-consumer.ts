@@ -5,7 +5,7 @@ import { isAdmin, resumeCompany, resumeTenant } from "./tenant";
 import { logFailure } from "./tool-result";
 
 // The queue CONSUMER for bulk order imports (step 12). src/index.ts passes it
-// every batch from the two queues in wrangler.jsonc.
+// every batch from the two queues in cloudflare.config.ts.
 //
 // A queue delivers each message AT LEAST once: now and then twice, and in any
 // order. saveRows (src/order-imports.ts) is written so that a repeat changes
@@ -39,7 +39,7 @@ export async function consumeImportQueues(batch: MessageBatch<unknown>): Promise
       message.ack();
     } catch (error) {
       logFailure(`${batch.queue} (try ${message.attempts})`, error);
-      // Waits retry_delay (wrangler.jsonc). After max_retries the message goes
+      // Waits retryDelay (cloudflare.config.ts). After maxRetries the message goes
       // to the dead-letter queue.
       message.retry();
     }

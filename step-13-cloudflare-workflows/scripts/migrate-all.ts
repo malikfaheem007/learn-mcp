@@ -17,8 +17,8 @@
 // database that this file has no string for would never get its migrations,
 // so the run fails and names it. It prints hosts, never a password.
 
-import { readFileSync } from "node:fs";
 import { Client } from "pg";
+import { hyperdriveId } from "./cloudflare.ts";
 import { migrate } from "./migrate.ts";
 
 const TENANT_KEY = /^TENANT_DATABASE_URL_([A-Z0-9_]{1,40})$/;
@@ -92,10 +92,9 @@ if (import.meta.main) {
     }
 
     // And the deployed Worker needs a binding for each one.
-    const wrangler = readFileSync("wrangler.jsonc", "utf8");
     for (const target of targets.slice(1)) {
-      if (!wrangler.includes(`"${target.label}"`)) {
-        console.warn(`Note: wrangler.jsonc has no "${target.label}" Hyperdrive binding yet, so the Worker can't reach it.`);
+      if (!hyperdriveId(target.label)) {
+        console.warn(`Note: cloudflare.config.ts has no ID for the "${target.label}" Hyperdrive binding yet, so the Worker can't reach it.`);
       }
     }
   } catch (error) {

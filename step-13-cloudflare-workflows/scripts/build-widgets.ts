@@ -14,7 +14,7 @@
 //
 // The Worker can't read files at run time, so the HTML is written into a
 // generated TypeScript module, widgets/dist/widgets.ts, that src/widgets.ts
-// imports. Wrangler, Vitest and tsc all understand a .ts import, with no
+// imports. Vite, Vitest and tsc all understand a .ts import, with no
 // loader rules. widgets/dist/ is git-ignored: it is build output.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";

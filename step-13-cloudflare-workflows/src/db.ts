@@ -40,7 +40,7 @@ function connectionStringFor(database: string): string {
     throw new Error(`"${database}" is not a database binding name`);
   }
   // The binding is looked up by name, because each dedicated company adds its
-  // own binding to wrangler.jsonc. Only names checked above reach this line.
+  // own binding to cloudflare.config.ts. Only names checked above reach this line.
   const binding = (env as unknown as Record<string, unknown>)[database];
   if (!binding || typeof binding !== "object" || typeof (binding as Hyperdrive).connectionString !== "string") {
     throw new Error(`This company's database (${database}) isn't connected to the server. Ask your Stockroom contact to check its setup.`);
@@ -148,7 +148,7 @@ export async function forTenant<T>(
   } finally {
     // One line per transaction: which company, which database, read or
     // write, how it ended and how long it took. Never a query, a value or a
-    // row (lesson 19.10). It is how an operator sees, in `wrangler tail` or
+    // row (lesson 19.10). It is how an operator sees, in `cf observability tail` or
     // Workers Logs, which database a company's request reached.
     console.log(
       JSON.stringify({ event: "db.transaction", org: ctx.orgId, database: ctx.database, write, outcome, ms: Date.now() - started }),
