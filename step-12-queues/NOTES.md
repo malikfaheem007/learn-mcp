@@ -61,6 +61,37 @@ Today the CSV is text inside the tool call, so it passes through the model's con
 - **Full suite on 2026-12-14, before the deploy:** 662 of 664 passed. The 2 failures look like connections to Neon that hit the 5-second limit. Both passed when their files were run again. In that second run one other test failed, before its request reached the tool, probably for the same reason; it had passed in the full run. So every test has passed at least once, but not yet all in one run.
 - **The sample file** (added after the deploy): passed.
 
-## Client tests
+## Companies used for testing
 
-To do.
+Step 12 has its own new sign-in database, so both users signed up again on 2026-12-17.
+
+| | User A | User B |
+|---|---|---|
+| Signed up through | Claude | ChatGPT |
+| Company | "Malik Faheem's company" | "faheem's company" |
+| Role there | admin | admin |
+| Tier | shared (`HYPERDRIVE`, Neon branch `step-12`) | dedicated (`HYPERDRIVE_RETAIL`, project `stockroom-tenant-retail`) |
+| Data before the import | 8 customers, 11 products, 60 orders | the same sample, in B's own database |
+
+## Client tests (2026-12-17)
+
+Both users attached `samples/past-orders.csv` and asked for it to be imported. The order counts are from the databases themselves, not from what the client said. Screenshots: `claude.png` and `claude-start.png`, and `chatgpt.png`.
+
+| Test | Claude (user A) | ChatGPT (user B) |
+|---|---|---|
+| Before importing | Counted 60 orders and pointed out five of the six bad rows by itself. It couldn't know about row 18: only the server has the customer list. | Counted 60 orders and showed its own "Confirm and import 60 orders" button. |
+| The import | 54 saved, 6 failed, about 10 seconds from start to finish. | 54 saved, 6 failed, about 8 seconds. Its first check caught the import between the two batches: 45 saved, 5 failed, 10 remaining. |
+| Failed rows | 9, 18, 27, 36, 45 and 55, each with the right reason. | The same six, with the same reasons. |
+| Orders in the database | 60 before, 114 after. B's database hadn't changed. | 60 before, 114 after. A's data hadn't changed. |
+| The same file again | The server answered that the file was already imported. Still 114 orders and one import. | ChatGPT asked for a confirmation, then stopped its own answer with "This content can't be shown for safety reasons". Still 114 orders and one import. |
+
+### Differences found
+
+- **Both clients asked before importing,** as the tool's description tells them to. ChatGPT drew a button; Claude asked in words.
+- **Claude offered to import the two rows it could repair** (45 and 55), and warned against sending the whole corrected file, which would save the other 54 orders a second time. That warning is in the text `get_import_status` returns.
+
+## Reflection
+
+- **What I learned:** Claude ne foran bata diya ke import shuru ho gaya, lekin orders kuch second baad save hue.
+- **What was hard, and how I got past it:** Naye server ke liye dobara accounts banana.
+- **What I will learn next on my own:** step 13
