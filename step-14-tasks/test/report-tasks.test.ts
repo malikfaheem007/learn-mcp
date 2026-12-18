@@ -386,6 +386,25 @@ describe("tasks/cancel", () => {
     expect(await cancelTask(me, created.taskId)).toMatchObject({ result: {} });
   });
 
+  it("cancels a task while its report is still being built, and terminates its Workflow run", async () => {
+    // Here the retry delays are real, and counting the orders keeps failing:
+    // the run sits between tries, still building, like a run on a slow day.
+    await using runs = await introspectWorkflow(env.SALES_REPORTS);
+    await runs.modifyAll((m) => m.mockStepError({ name: "count the orders" }, new Error("slow database")));
+    const me = await withOrders();
+    const created = task(await generate(me, "2025-01", "2025-02"));
+    const run = await firstRun(runs);
+    await run.waitForStatus("running");
+    expect(task(await getTask(me, created.taskId)).status).toBe("working");
+
+    expect(await cancelTask(me, created.taskId)).toMatchObject({ result: {} });
+    await run.waitForStatus("terminated");
+    expect((await (await env.SALES_REPORTS.get(created.taskId)).status()).status).toBe("terminated");
+    expect(task(await getTask(me, created.taskId))).toMatchObject({ status: "cancelled", statusMessage: REPORT_REASONS.cancelledByUser });
+    const row = await forTenant(me, async (db) => (await db.query("SELECT status, pages_done FROM reports WHERE org_id = $1", [me.orgId])).rows[0]);
+    expect(row).toEqual({ status: "cancelled", pages_done: 0 });
+  });
+
   it("leaves a finished task, and its run waiting for approval, as they are", async () => {
     await using runs = await watchRuns();
     const me = await withOrders();

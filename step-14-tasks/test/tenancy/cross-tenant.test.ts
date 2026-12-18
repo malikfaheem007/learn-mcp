@@ -13,7 +13,7 @@ import { IMPORT_DEAD_LETTER_QUEUE, IMPORT_QUEUE } from "../../src/import-consume
 import { envelopeOf, resolveTenant, resumeTenant, tenantKey } from "../../src/tenant";
 import { WIDGETS } from "../../src/widgets";
 import { B_SETTINGS, LEAK, seedCompanyA, seedCompanyB } from "../fixtures";
-import { addMember, callWithToken, newIdentity, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity, type ToolResult } from "../helpers";
+import { addMember, callWithToken, newIdentity, rpcWithToken, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity, type ToolResult } from "../helpers";
 import { placeCompany, withOwner } from "../owner-db";
 
 // The cross-tenant suite (TENANCY.md, "Cross-tenant test results").
@@ -341,6 +341,32 @@ describe("2. guessed IDs and cursors", () => {
     const approved = await callWithToken(await tokenOf(A), "approve_report", { run_id });
     expect(approved.isError).toBe(true);
     expect(approved).toEqual(await callWithToken(await tokenOf(A), "approve_report", { run_id: crypto.randomUUID() }));
+  });
+
+  it("answers B's real task ID on tasks/get, tasks/update and tasks/cancel exactly as an ID nobody has, and leaves B's task alone", { timeout: LONG }, async () => {
+    // 14 months around B's order of 2026-06-15: B's task stops to ask B to
+    // confirm the size, and waits.
+    const created = await rpcWithToken(await tokenOf(B), "tools/call", { name: "generate_sales_report", arguments: { from: "2025-07", to: "2026-08" } });
+    const taskId = created.result?.taskId as string;
+    expect(created.result).toMatchObject({ resultType: "task", status: "working" });
+    const nobodys = crypto.randomUUID();
+    const answer = { confirm_size: { action: "accept", content: { confirm: true } } };
+    for (const [method, params] of [
+      ["tasks/get", (id: string) => ({ taskId: id })],
+      ["tasks/update", (id: string) => ({ taskId: id, inputResponses: answer })],
+      ["tasks/cancel", (id: string) => ({ taskId: id })],
+    ] as const) {
+      const asA = await rpcWithToken(await tokenOf(A), method, params(taskId));
+      expect(asA.error, method).toEqual({ code: -32602, message: "Task not found" });
+      expect(asA, method).toEqual(await rpcWithToken(await tokenOf(A), method, params(nobodys)));
+      expect(JSON.stringify(asA)).not.toContain(B.orgId);
+    }
+    // A's update and cancel did nothing: B's task is still B's, unfinished.
+    const bs = await rpcWithToken(await tokenOf(B), "tasks/get", { taskId });
+    expect(["working", "input_required"]).toContain(bs.result?.status);
+    // B cancels its own task: that one is found, and its run is stopped.
+    expect((await rpcWithToken(await tokenOf(B), "tasks/cancel", { taskId })).error).toBeUndefined();
+    expect((await rpcWithToken(await tokenOf(B), "tasks/get", { taskId })).result?.status).toBe("cancelled");
   });
 
   it("refuses B's list_orders cursor, and shows nothing of B's with it", async () => {

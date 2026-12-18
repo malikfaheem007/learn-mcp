@@ -73,6 +73,24 @@ export async function rpcAs(
   params: Record<string, unknown>,
   { tasks = true }: { tasks?: boolean } = {},
 ): Promise<RpcAnswer> {
+  return rpcVia((request) => callMcpAs(identity, request), method, params, tasks);
+}
+
+// The same, with a real bearer token through the Worker's own sign-in check,
+// as the cross-tenant suite calls.
+export async function rpcWithToken(token: string, method: string, params: Record<string, unknown>): Promise<RpcAnswer> {
+  return rpcVia(
+    (request) => {
+      request.headers.set("Authorization", `Bearer ${token}`);
+      return exports.default.fetch(request);
+    },
+    method,
+    params,
+    true,
+  );
+}
+
+async function rpcVia(send: (request: Request) => Promise<Response>, method: string, params: Record<string, unknown>, tasks: boolean): Promise<RpcAnswer> {
   const capabilities = tasks ? { extensions: { "io.modelcontextprotocol/tasks": {} } } : {};
   const body = {
     jsonrpc: "2.0",
@@ -97,7 +115,7 @@ export async function rpcAs(
   // Mcp-Name mirrors the tool's name, or the task's ID for tasks/*.
   const name = params.name ?? params.taskId;
   if (typeof name === "string") headers.set("Mcp-Name", name);
-  const response = await callMcpAs(identity, new Request("http://localhost/mcp", { method: "POST", headers, body: JSON.stringify(body) }));
+  const response = await send(new Request("http://localhost/mcp", { method: "POST", headers, body: JSON.stringify(body) }));
   const text = await response.text();
   // The answer comes as plain JSON or as one server-sent event.
   const json = response.headers.get("Content-Type")?.includes("text/event-stream")
