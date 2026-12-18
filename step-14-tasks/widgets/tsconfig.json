@@ -1,0 +1,21 @@
+{
+  // The widgets are browser code: they run in the host's sandboxed iframe,
+  // not in the Worker. So they get the DOM types and JSX here, and the Worker's
+  // tsconfig (../tsconfig.json) never sees either.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": [],
+    "strict": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["dist"]
+}
