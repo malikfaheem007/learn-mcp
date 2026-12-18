@@ -312,6 +312,7 @@ describe("the status in words", () => {
     mine: true,
     pages_done: 0,
     pages_total: null,
+    orders_total: null,
     summary: null,
     reason: null,
     created_at: new Date(0),

@@ -29,6 +29,8 @@ export type ReportRow = {
   mine: boolean;
   pages_done: number;
   pages_total: number | null;
+  // How many orders it covers, once a long report has asked for confirmation.
+  orders_total: number | null;
   summary: ReportSummary | null;
   reason: string | null;
   created_at: Date;
@@ -45,7 +47,7 @@ export type ReportRow = {
 const COLUMNS = `report_id, year, status, started_by = $2 AS mine,
   to_char(coalesce(period_start, make_date(year, 1, 1)), 'YYYY-MM') AS from_month,
   to_char(coalesce(period_end, make_date(year, 12, 1)), 'YYYY-MM') AS to_month,
-  pages_done, pages_total, summary, reason, created_at, updated_at`;
+  pages_done, pages_total, orders_total, summary, reason, created_at, updated_at`;
 
 export async function findReport(db: Db, orgId: string, userId: string, admin: boolean, reportId: string | null): Promise<ReportRow | null> {
   const { rows } = await db.query<ReportRow>(
@@ -180,7 +182,10 @@ export function describeReport(r: ReportStatus): string {
       );
       break;
     case "awaiting_confirmation":
-      lines.push(`${head} is waiting for the person who started it to confirm its size before it is built.`);
+      lines.push(
+        `${head} is waiting for the person who started it to confirm its size before any orders are read. ` +
+          "If they confirm, call generate_sales_report again with the same months and confirm_large: true; if their client shows a confirmation form, they can answer there instead.",
+      );
       break;
     case "awaiting_approval":
       lines.push(`${head} is ready, and waiting for an admin of your company to approve it with approve_report before it is published to the whole company.`);

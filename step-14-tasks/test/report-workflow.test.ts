@@ -2,7 +2,7 @@ import { introspectWorkflowInstance } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "../src/db";
-import { APPROVAL_EVENT, REPORT_REASONS, ReportParams } from "../src/report-workflow";
+import { APPROVAL_EVENT, CONFIRM_EVENT, CONFIRM_ROUNDS, REPORT_REASONS, ReportParams } from "../src/report-workflow";
 import {
   addUp,
   beginReport,
@@ -433,5 +433,78 @@ describe("approval and publishing", () => {
       expect((await run(params, "complete", approvedBy(approval))).output).toMatchObject({ status: "refused" });
       expect(await published(who, params.reportId)).toMatchObject({ status: "refused", reason: REPORT_REASONS.badApproval });
     }
+  });
+});
+
+// ------------------------------------------------- a report over a year
+
+describe("a report longer than a year", () => {
+  // 14 months: the seeded orders in 2025, and the one on 2024-12-31.
+  const LONG = { from: "2024-01", to: "2025-02" } as const;
+  async function beginLong(who: Identity, confirmed?: boolean): Promise<ReportParams> {
+    const { reportId } = await forTenant(who, (db) => beginReport(db, who.orgId, who.userId, LONG), { write: true });
+    return { tenant: envelopeOf(who), reportId, ...LONG, ...(confirmed === undefined ? {} : { confirmed }) };
+  }
+  const answered = (responder: Identity, confirmed = true) => (m: Modifier) =>
+    m.mockEvent({ type: CONFIRM_EVENT, payload: { responder: envelopeOf(responder), confirmed } });
+
+  it("waits for a yes from its starter, then builds it from all 14 months", async () => {
+    const who = await member();
+    const params = await beginLong(who);
+    await run(params, "waiting", answered(who));
+    const report = await reportOf(who, params.reportId);
+    expect(report?.status).toBe("awaiting_approval");
+    expect(report?.summary?.totals.orders).toBe(8);
+    expect(report?.summary?.by_month).toHaveLength(14);
+  });
+
+  it("doesn't ask again when the starter confirmed before it started", async () => {
+    const who = await member();
+    const params = await beginLong(who, true);
+    // Asking would fail the run, and the report would never be saved.
+    await run(params, "waiting", (m) => m.mockStepError({ name: "ask for confirmation" }, new Error("asked again")));
+    expect((await reportOf(who, params.reportId))?.status).toBe("awaiting_approval");
+  });
+
+  it("is cancelled, reading nothing, for an answer from someone else or not in our format", async () => {
+    const who = await member();
+    for (const responder of [await signedUp("admin", who.orgId), await signedUp("admin")]) {
+      const params = await beginLong(who);
+      expect((await run(params, "complete", answered(responder))).output).toMatchObject({ status: "cancelled" });
+      expect(await reportOf(who, params.reportId)).toMatchObject({ status: "cancelled", reason: REPORT_REASONS.badAnswer, pages_done: 0 });
+    }
+    const params = await beginLong(who);
+    await run(params, "complete", (m) => m.mockEvent({ type: CONFIRM_EVENT, payload: { confirmed: true } }));
+    expect(await reportOf(who, params.reportId)).toMatchObject({ status: "cancelled", reason: REPORT_REASONS.badAnswer });
+  });
+
+  it("is cancelled when its starter is removed while it waits, even with no answer", async () => {
+    const who = await member();
+    const params = await beginLong(who);
+    const scope = await forTenant(who, (db) => periodScope(db, who.orgId, LONG));
+    // Counted and asked while they were a member; removed during the first round.
+    await removeFromCompany(who);
+    const output = await run(params, "complete", async (m) => {
+      await m.mockStepResult({ name: "count the orders" }, { ok: true, value: scope });
+      await m.mockStepResult({ name: "ask for confirmation" }, { ok: true, value: null });
+      await m.forceEventTimeout({ name: "wait for confirmation 1" });
+    });
+    expect(output.output).toMatchObject({ status: "cancelled" });
+    expect(await reportOf(who, params.reportId)).toMatchObject({ status: "cancelled", reason: REPORT_REASONS.starterLeftWhileWaiting, pages_done: 0 });
+  });
+
+  it("is cancelled after 24 hours with no answer", async () => {
+    const who = await member();
+    const params = await beginLong(who);
+    const output = await run(params, "complete", async (m) => {
+      for (let round = 1; round <= CONFIRM_ROUNDS; round++) {
+        await m.forceEventTimeout({ name: `wait for confirmation ${round}` });
+        // Each round's check really runs in the database; here the last one
+        // does, and the earlier ones say "still waiting".
+        if (round < CONFIRM_ROUNDS) await m.mockStepResult({ name: `check while waiting ${round}` }, { ok: true, value: "waiting" });
+      }
+    });
+    expect(output.output).toMatchObject({ status: "cancelled" });
+    expect(await reportOf(who, params.reportId)).toMatchObject({ status: "cancelled", reason: REPORT_REASONS.noAnswer, pages_done: 0 });
   });
 });

@@ -62,7 +62,9 @@ export type Started = { reportId: string; outcome: "started" | "already_running"
 // first and is committed, so a run always finds its report. If the run then
 // can't be created, the row stays "building" with no run, and the next call
 // starts it (create with the same ID is safe: Cloudflare refuses a second run).
-export async function startRun(ctx: TenantContext, period: Period, retried = false): Promise<Started> {
+// confirmed: the starter has already said yes to a long report (the two-call
+// fallback in src/report-tasks.ts), so the run won't ask them again.
+export async function startRun(ctx: TenantContext, period: Period, confirmed = false, retried = false): Promise<Started> {
   const begun = await forTenant(ctx, (db) => beginReport(db, ctx.orgId, ctx.userId, period), { write: true });
   if (begun.status === "awaiting_approval") {
     // Built, and its run should be waiting for approval. If the run has ended
@@ -70,10 +72,10 @@ export async function startRun(ctx: TenantContext, period: Period, retried = fal
     const run = await runState(begun.reportId);
     if (run === "alive" || run === "unknown" || retried) return { reportId: begun.reportId, outcome: "already_built" };
     await forTenant(ctx, (db) => stopReport(db, ctx.orgId, begun.reportId, "failed", RUN_REASONS.ended), { write: true });
-    return startRun(ctx, period, true);
+    return startRun(ctx, period, confirmed, true);
   }
 
-  const params: ReportParams = { tenant: envelopeOf(ctx), reportId: begun.reportId, from: period.from, to: period.to };
+  const params: ReportParams = { tenant: envelopeOf(ctx), reportId: begun.reportId, from: period.from, to: period.to, ...(confirmed ? { confirmed } : {}) };
   try {
     await env.SALES_REPORTS.create({ id: begun.reportId, params });
     return { reportId: begun.reportId, outcome: "started" };
@@ -85,7 +87,7 @@ export async function startRun(ctx: TenantContext, period: Period, retried = fal
   // start a new report in its place (once).
   if ((await runState(begun.reportId)) !== "broken" || retried) return { reportId: begun.reportId, outcome: "already_running" };
   await forTenant(ctx, (db) => stopReport(db, ctx.orgId, begun.reportId, "failed", RUN_REASONS.broken), { write: true });
-  return startRun(ctx, period, true);
+  return startRun(ctx, period, confirmed, true);
 }
 
 export function registerReportTools(server: McpServer, ctx: TenantContext): void {

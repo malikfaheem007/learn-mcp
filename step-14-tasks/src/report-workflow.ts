@@ -4,6 +4,9 @@ import { z } from "zod";
 import { forTenant, type Db } from "./db";
 import {
   addUp,
+  askConfirmation,
+  confirmReport,
+  needsConfirmation,
   MAX_ORDERS,
   MAX_PAGES,
   Month,
@@ -44,8 +47,10 @@ import { logFailure } from "./tool-result";
 // tenant envelope from the verified token, and no role: rights are looked up
 // again whenever they matter.
 // The period is checked as the tools check it (Period in src/sales-report.ts).
+// confirmed: the starter already said yes to a long report (the two-call
+// fallback of generate_sales_report), so the run doesn't ask again.
 export const ReportParams = z
-  .strictObject({ tenant: TenantEnvelope, reportId: z.uuid(), from: Month, to: Month })
+  .strictObject({ tenant: TenantEnvelope, reportId: z.uuid(), from: Month, to: Month, confirmed: z.boolean().optional() })
   .refine((p) => Period.safeParse({ from: p.from, to: p.to }).success, "The period isn't 1 to 24 whole months.");
 export type ReportParams = z.infer<typeof ReportParams>;
 
@@ -55,6 +60,20 @@ export type ReportParams = z.infer<typeof ReportParams>;
 export const APPROVAL_EVENT = "report-approval";
 export const ApprovalEvent = z.strictObject({ approver: TenantEnvelope });
 export type ApprovalEvent = z.infer<typeof ApprovalEvent>;
+
+// The confirmation event (step 14). tasks/update sends it with the envelope of
+// the person who answered, and their answer. The run checks that this is the
+// person who started the report, and that they are still a member, before it
+// reads a single order.
+export const CONFIRM_EVENT = "report-confirmation";
+export const ConfirmationEvent = z.strictObject({ responder: TenantEnvelope, confirmed: z.boolean() });
+export type ConfirmationEvent = z.infer<typeof ConfirmationEvent>;
+
+// A long report waits up to a day for its starter, in rounds of an hour. After
+// each round it checks again that they are still a member, so a person removed
+// while it waits has their report cancelled within the hour, not a day later.
+export const CONFIRM_ROUND = "1 hour";
+export const CONFIRM_ROUNDS = 24;
 
 // How long a built report waits for an admin: a week, so a weekend or a
 // holiday doesn't lose it. Then it expires, and a new one can be started.
@@ -84,6 +103,13 @@ export const REPORT_REASONS = {
   badApproval: "The approval didn't come from an admin of this company, so the report was not published.",
   notWaiting: "This report was no longer waiting for approval, so it was not published.",
   broken: "The report couldn't be built, even after several tries. Nothing was published. Start it again later.",
+  // Step 14: confirming a long report, and cancelling it.
+  declined: "You chose not to build this report, so it was cancelled and no orders were read.",
+  noAnswer: "Nobody confirmed this report within 24 hours, so it was cancelled and no orders were read. Start it again to be asked again.",
+  starterLeftWhileWaiting:
+    "The person who started this report was removed from your company while it waited for their confirmation, so it was cancelled and no orders were read.",
+  badAnswer: "The confirmation didn't come from the person who started this report in this company, so the report was cancelled and no orders were read.",
+  cancelledByUser: "You cancelled this report before it was built.",
 } as const;
 
 export type ReportOutcome = { report_id: string; status: "published" | StoppedStatus };
@@ -144,6 +170,13 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     );
     if (!scope.ok) return scope;
 
+    // Step 14: a report longer than a year waits for its starter to say yes,
+    // now that it knows how many orders that means, and before it reads any.
+    if (needsConfirmation(period) && !params.confirmed) {
+      const confirmed = await this.waitForConfirmation(params, step, scope.value.orders);
+      if (!confirmed.ok) return confirmed;
+    }
+
     // Step 2, once per page. Each page is a step of its own, so a failure on
     // page 7 repeats page 7 and not the six before it.
     //
@@ -184,6 +217,65 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         (await saveReport(db, ctx.orgId, ctx.userId, reportId, totals)) ? found(null) : stopped("failed", REPORT_REASONS.notBuilding),
       ),
     );
+  }
+
+  // Puts the report on hold and waits for its starter's answer, which
+  // tasks/update sends as an event. While it waits the instance is asleep, as
+  // for approval. Each round ends with an answer or after an hour; either way
+  // a step then checks, in the database, right now, that the starter is still
+  // a member (book lesson 20.14) and the report still waits.
+  private async waitForConfirmation(params: ReportParams, step: WorkflowStep, orders: number): Promise<Found<null>> {
+    // Idempotent: a repeat finds the report already on hold.
+    const asked = await step.do("ask for confirmation", TRIES, () =>
+      this.asStarter(params, "ask for confirmation", async (db, ctx) =>
+        (await askConfirmation(db, ctx.orgId, ctx.userId, params.reportId, orders)) ? found(null) : stopped("failed", REPORT_REASONS.notBuilding),
+      ),
+    );
+    if (!asked.ok) return asked;
+
+    for (let round = 1; round <= CONFIRM_ROUNDS; round++) {
+      let answer: WorkflowStepEvent<ConfirmationEvent> | null = null;
+      try {
+        answer = await step.waitForEvent<ConfirmationEvent>(`wait for confirmation ${round}`, { type: CONFIRM_EVENT, timeout: CONFIRM_ROUND });
+      } catch {
+        // waitForEvent throws when the round is over without an answer.
+      }
+      const name = answer ? "check the answer" : `check while waiting ${round}`;
+      const checked = await step.do(name, TRIES, () => this.checkConfirmation(params, name, orders, answer?.payload ?? null));
+      if (!checked.ok) return checked;
+      if (checked.value === "confirmed") return found(null);
+    }
+    return stopped("cancelled", REPORT_REASONS.noAnswer);
+  }
+
+  // One check while waiting for confirmation. Not asStarter: a starter who has
+  // left gets their own reason here, and the report is cancelled, not refused.
+  //
+  // Idempotent: confirmReport and askConfirmation set a status that a repeat
+  // finds already set.
+  private checkConfirmation(params: ReportParams, name: string, orders: number, payload: unknown): Promise<Found<"confirmed" | "waiting">> {
+    return this.safely(name, async () => {
+      const ctx = await resumeTenant(this.env.DB, params.tenant);
+      if (!ctx) return stopped("cancelled", REPORT_REASONS.starterLeftWhileWaiting);
+      return forTenant(
+        ctx,
+        async (db): Promise<Found<"confirmed" | "waiting">> => {
+          if (payload === null) {
+            // No answer yet. Still on hold (not cancelled meanwhile)? Then wait on.
+            const waiting = await askConfirmation(db, ctx.orgId, ctx.userId, params.reportId, orders);
+            return waiting ? found("waiting") : stopped("failed", REPORT_REASONS.notBuilding);
+          }
+          // Only tasks/update sends this event, but anyone with access to the
+          // Cloudflare account could send one by hand, so it is checked like input.
+          const answer = ConfirmationEvent.safeParse(payload);
+          const fromStarter = answer.success && answer.data.responder.orgId === ctx.orgId && answer.data.responder.userId === ctx.userId;
+          if (!answer.success || !fromStarter) return stopped("cancelled", REPORT_REASONS.badAnswer);
+          if (!answer.data.confirmed) return stopped("cancelled", REPORT_REASONS.declined);
+          return (await confirmReport(db, ctx.orgId, ctx.userId, params.reportId)) ? found("confirmed") : stopped("failed", REPORT_REASONS.notBuilding);
+        },
+        { write: true },
+      );
+    });
   }
 
   // Waits for approve_report's event. An event sent before the run got here is

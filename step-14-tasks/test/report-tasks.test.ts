@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "../src/db";
 import { REPORT_REASONS } from "../src/report-workflow";
-import { POLL_INTERVAL_MS, TASK_TTL_MS, TASKS_EXTENSION } from "../src/report-tasks";
+import { CONFIRM_KEY, POLL_INTERVAL_MS, TASK_TTL_MS, TASKS_EXTENSION } from "../src/report-tasks";
 import { RUN_REASONS } from "../src/report-status";
 import { beginReport, yearPeriod, type ReportSummary } from "../src/sales-report";
 import { salesSummary } from "../src/sales-summary";
@@ -41,6 +41,14 @@ type TaskAnswer = {
 const generate = async (who: Identity, from: string, to: string, tasks = true) =>
   rpcAs(who, "tools/call", { name: "generate_sales_report", arguments: { from, to } }, { tasks });
 const getTask = async (who: Identity, taskId: unknown) => rpcAs(who, "tasks/get", { taskId });
+const cancelTask = async (who: Identity, taskId: unknown) => rpcAs(who, "tasks/cancel", { taskId });
+// The user's answer to the confirmation form, as an elicitation result.
+const answerTask = async (who: Identity, taskId: string, confirm: boolean, action: "accept" | "decline" = "accept") =>
+  rpcAs(who, "tasks/update", { taskId, inputResponses: { [CONFIRM_KEY]: action === "accept" ? { action, content: { confirm } } : { action } } });
+
+// 14 months, holding 8 of the seeded orders (2024-12-31 and January and
+// February 2025): longer than a year, so it asks first.
+const LONG = { from: "2024-01", to: "2025-02" } as const;
 const task = (answer: { result?: Record<string, unknown> }) => answer.result as unknown as TaskAnswer;
 
 // A signed-up member in a company with 7 orders, all in January and February
@@ -75,12 +83,12 @@ describe("the Tasks extension", () => {
     expect(Object.keys(extensions)).toEqual(expect.arrayContaining([TASKS_EXTENSION, "io.modelcontextprotocol/skills"]));
   });
 
-  it("lists generate_sales_report as writing, destroying nothing, and taking only from and to", async () => {
+  it("lists generate_sales_report as writing, destroying nothing, and taking only from, to and confirm_large", async () => {
     const { tools } = await (await connectAs(newIdentity("member"))).listTools();
     const tool = tools.find((t) => t.name === "generate_sales_report")!;
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });
     expect(tool.inputSchema).toMatchObject({ required: ["from", "to"], additionalProperties: false });
-    expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(["from", "to"]);
+    expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(["from", "to", "confirm_large"]);
     // A task isn't structured content, so the tool promises none.
     expect(tool.outputSchema).toBeUndefined();
   });
@@ -257,5 +265,142 @@ describe("tasks/get", () => {
     const answer = await getTask({ ...me, database: "HYPERDRIVE_MISSING" }, reportId);
     expect(answer.error?.code).toBe(-32603);
     expect(answer.error?.message).not.toMatch(/HYPERDRIVE|connect|ECONN/i);
+  });
+});
+
+// ------------------------------------------- confirming a long report
+
+describe("a report longer than a year", () => {
+  it("asks its starter to confirm the size with a form, and is built once they say yes", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, LONG.from, LONG.to));
+    expect(created.status).toBe("working");
+    const run = await firstRun(runs);
+    await run.waitForStepResult({ name: "ask for confirmation" });
+
+    const asking = task(await getTask(me, created.taskId)) as TaskAnswer & { inputRequests: Record<string, { method: string; params: Record<string, unknown> }> };
+    expect(asking.status).toBe("input_required");
+    const form = asking.inputRequests[CONFIRM_KEY]!;
+    expect(form.method).toBe("elicitation/create");
+    expect(form.params).toMatchObject({ mode: "form", requestedSchema: { type: "object", required: ["confirm"] } });
+    // It states the size: the months and the orders.
+    expect(form.params.message).toContain("14 months (2024-01 to 2025-02) and 8 orders");
+    // Nothing is read before the answer.
+    expect((await reportRows(me))[0]?.status).toBe("awaiting_confirmation");
+
+    expect(await answerTask(me, created.taskId, true)).toMatchObject({ result: {} });
+    await run.waitForStepResult({ name: "save the report" });
+    const done = task(await getTask(me, created.taskId));
+    expect(done.status).toBe("completed");
+    expect((done.result!.structuredContent as unknown as ReportSummary).totals.orders).toBe(8);
+    // An answer to a question it no longer asks is ignored.
+    expect(await answerTask(me, created.taskId, false)).toMatchObject({ result: {} });
+    expect(task(await getTask(me, created.taskId)).status).toBe("completed");
+  });
+
+  it("is cancelled, with no orders read, when the starter says no", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, LONG.from, LONG.to));
+    const run = await firstRun(runs);
+    await run.waitForStepResult({ name: "ask for confirmation" });
+    await answerTask(me, created.taskId, false, "decline");
+    await run.waitForStatus("complete");
+    expect(task(await getTask(me, created.taskId))).toMatchObject({ status: "cancelled", statusMessage: REPORT_REASONS.declined });
+  });
+
+  it("takes an answer only from its starter: a colleague's or another company's isn't even found", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, LONG.from, LONG.to));
+    await (await firstRun(runs)).waitForStepResult({ name: "ask for confirmation" });
+    for (const other of [await signedUp("admin", me.orgId), await withOrders("admin")]) {
+      expect((await answerTask(other, created.taskId, true)).error).toEqual({ code: -32602, message: "Task not found" });
+    }
+    // The starter's own answer in the wrong shape is refused, and changes nothing.
+    for (const wrong of [{ method: "elicitation/create", result: { action: "accept" } }, { action: "accept", content: { confirm: "yes" } }]) {
+      const answer = await rpcAs(me, "tasks/update", { taskId: created.taskId, inputResponses: { [CONFIRM_KEY]: wrong } });
+      expect(answer.error?.code).toBe(-32602);
+    }
+    expect(task(await getTask(me, created.taskId)).status).toBe("input_required");
+  });
+
+  it("is cancelled with a reason when its starter was removed before the answer reached it", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, LONG.from, LONG.to));
+    const run = await firstRun(runs);
+    await run.waitForStepResult({ name: "ask for confirmation" });
+    // Removed after this request passed the token check: the run checks
+    // again when the answer arrives, and stops.
+    await env.DB.prepare("DELETE FROM member WHERE userId = ?").bind(me.userId).run();
+    await answerTask(me, created.taskId, true);
+    await run.waitForStatus("complete");
+    const row = await forTenant(me, async (db) => (await db.query("SELECT status, reason, pages_done FROM reports WHERE org_id = $1", [me.orgId])).rows[0]);
+    expect(row).toEqual({ status: "cancelled", reason: REPORT_REASONS.starterLeftWhileWaiting, pages_done: 0 });
+  });
+
+  it("without tasks, says the size and starts nothing until called again with confirm_large", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const first = await callTool(me, "generate_sales_report", LONG);
+    expect(first.structuredContent).toEqual({ period: LONG, months: 14, orders: 8, status: "needs_confirmation" });
+    expect(textOf(first)).toContain("confirm_large: true");
+    expect(await reportRows(me)).toEqual([]);
+
+    const second = await callTool(me, "generate_sales_report", { ...LONG, confirm_large: true });
+    expect(second.structuredContent).toMatchObject({ status: "started" });
+    // The yes was given already, so the run builds it without asking again.
+    await (await firstRun(runs)).waitForStepResult({ name: "save the report" });
+    expect((await reportRows(me))[0]?.status).toBe("awaiting_approval");
+  });
+
+  it("asks a Tasks client even if the model sets confirm_large on its own", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const answer = await rpcAs(me, "tools/call", { name: "generate_sales_report", arguments: { ...LONG, confirm_large: true } });
+    await (await firstRun(runs)).waitForStepResult({ name: "ask for confirmation" });
+    expect(task(await getTask(me, task(answer).taskId)).status).toBe("input_required");
+  });
+});
+
+// ------------------------------------------------------------ cancelling
+
+describe("tasks/cancel", () => {
+  it("cancels a task that waits, and terminates its Workflow run", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, LONG.from, LONG.to));
+    const run = await firstRun(runs);
+    await run.waitForStepResult({ name: "ask for confirmation" });
+
+    expect(await cancelTask(me, created.taskId)).toMatchObject({ result: {} });
+    await run.waitForStatus("terminated");
+    expect(task(await getTask(me, created.taskId))).toMatchObject({ status: "cancelled", statusMessage: REPORT_REASONS.cancelledByUser });
+    // Cancelling again changes nothing.
+    expect(await cancelTask(me, created.taskId)).toMatchObject({ result: {} });
+  });
+
+  it("leaves a finished task, and its run waiting for approval, as they are", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, "2025-01", "2025-02"));
+    const run = await firstRun(runs);
+    await run.waitForStepResult({ name: "save the report" });
+    expect(await cancelTask(me, created.taskId)).toMatchObject({ result: {} });
+    expect(task(await getTask(me, created.taskId)).status).toBe("completed");
+    expect((await (await env.SALES_REPORTS.get(created.taskId)).status()).status).not.toBe("terminated");
+  });
+
+  it("refuses another company's task, or a colleague's, and leaves it running", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, LONG.from, LONG.to));
+    await (await firstRun(runs)).waitForStepResult({ name: "ask for confirmation" });
+    for (const other of [await withOrders("admin"), await signedUp("admin", me.orgId)]) {
+      expect((await cancelTask(other, created.taskId)).error).toEqual({ code: -32602, message: "Task not found" });
+    }
+    expect(task(await getTask(me, created.taskId)).status).toBe("input_required");
   });
 });

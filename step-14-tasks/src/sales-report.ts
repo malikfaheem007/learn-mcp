@@ -257,6 +257,49 @@ export async function recordProgress(db: Db, orgId: string, userId: string, repo
   return rowCount === 1;
 }
 
+// ---------------------------------------------- confirming a long report (step 14)
+
+// More months than this, and the person who started the report confirms its
+// size before any order is read.
+export const CONFIRM_ABOVE_MONTHS = 12;
+export const needsConfirmation = (p: Period) => monthCount(p) > CONFIRM_ABOVE_MONTHS;
+
+// Puts a report that is being built on hold until its starter confirms it,
+// recording how many orders it covers so the question can say. Idempotent: a
+// repeat finds it already on hold and counts as done. false: it isn't being
+// built (it was cancelled or stopped), so there is nothing to ask about.
+export async function askConfirmation(db: Db, orgId: string, userId: string, reportId: string, orders: number): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE reports SET status = 'awaiting_confirmation', orders_total = $4, updated_at = now()
+      WHERE org_id = $1 AND started_by = $2 AND report_id = $3 AND status IN ('building', 'awaiting_confirmation')`,
+    [orgId, userId, reportId, orders],
+  );
+  return rowCount === 1;
+}
+
+// The starter said yes: building again. Idempotent: a repeat finds it building
+// and counts as done. false: it was cancelled or stopped meanwhile.
+export async function confirmReport(db: Db, orgId: string, userId: string, reportId: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE reports SET status = 'building', updated_at = now()
+      WHERE org_id = $1 AND started_by = $2 AND report_id = $3 AND status IN ('awaiting_confirmation', 'building')`,
+    [orgId, userId, reportId],
+  );
+  return rowCount === 1;
+}
+
+// tasks/cancel: ends a report that is still being built or waiting for its
+// starter, never one that is already built (a finished task doesn't change).
+// false: there was nothing left to cancel.
+export async function cancelReport(db: Db, orgId: string, userId: string, reportId: string, reason: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE reports SET status = 'cancelled', reason = $4, updated_at = now()
+      WHERE org_id = $1 AND started_by = $2 AND report_id = $3 AND status IN ('building', 'awaiting_confirmation')`,
+    [orgId, userId, reportId, reason],
+  );
+  return rowCount === 1;
+}
+
 // Gives the top products and customers their names and saves the report. Only a
 // report still being built is written. If an earlier attempt already saved it,
 // that one stays as it is and counts as done.
