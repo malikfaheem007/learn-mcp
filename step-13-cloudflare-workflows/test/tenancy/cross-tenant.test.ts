@@ -130,6 +130,7 @@ describe("the two companies are what the suite says", () => {
 // before: a call to make first (submit_draft needs a draft to submit).
 type Call = { args: Record<string, unknown>; own: (r: ToolResult) => boolean; before?: () => Promise<unknown> };
 function callsFor(self: "A" | "B"): Record<string, Call[]> {
+  const approveArgs = { run_id: "" };
   const isA = self === "A";
   return {
     list_company_members: [{ args: {}, own: has("Tenant admin") }],
@@ -228,6 +229,17 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
         own: (r) => notError(r) && r.structuredContent?.year === 2025,
       },
     ],
+    // Each company's admin approves its own new report: it is found (its ID
+    // is in the answer), whether it is still being built or has stopped.
+    approve_report: [
+      {
+        args: approveArgs,
+        before: async () => {
+          approveArgs.run_id = (await callWithToken(await tokenOf(isA ? A : B), "start_sales_report", { year: 2023 })).structuredContent?.run_id as string;
+        },
+        own: (r) => has(approveArgs.run_id)(r) && !has("no report with this ID")(r),
+      },
+    ],
     // Each company adds a document with the same ID: each must get its own,
     // as a new document, never replacing (or seeing) the other's.
     add_policy_document: [
@@ -251,7 +263,7 @@ const TOOL_NAMES = [
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
   "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders", "get_import_status",
-  "start_sales_report", "get_report_status",
+  "start_sales_report", "get_report_status", "approve_report",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {
@@ -318,12 +330,15 @@ describe("2. guessed IDs and cursors", () => {
     expect(bs).toEqual(await callWithToken(await tokenOf(A), "get_import_status", { import_id: crypto.randomUUID() }));
   });
 
-  it("answers B's real report run ID exactly as an ID nobody has, though B's admin can read it", async () => {
+  it("answers B's real report run ID exactly as an ID nobody has, though B's admin can read it", { timeout: LONG }, async () => {
     const { run_id } = (await callWithToken(await tokenOf(B), "start_sales_report", { year: 2024 })).structuredContent as { run_id: string };
     expect((await callWithToken(await tokenOf(B), "get_report_status", { run_id })).structuredContent).toMatchObject({ run_id });
     const bs = await callWithToken(await tokenOf(A), "get_report_status", { run_id });
     expect(bs.isError).toBe(true);
     expect(bs).toEqual(await callWithToken(await tokenOf(A), "get_report_status", { run_id: crypto.randomUUID() }));
+    const approved = await callWithToken(await tokenOf(A), "approve_report", { run_id });
+    expect(approved.isError).toBe(true);
+    expect(approved).toEqual(await callWithToken(await tokenOf(A), "approve_report", { run_id: crypto.randomUUID() }));
   });
 
   it("refuses B's list_orders cursor, and shows nothing of B's with it", async () => {

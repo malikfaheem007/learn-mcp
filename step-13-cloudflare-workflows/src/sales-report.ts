@@ -221,6 +221,21 @@ export async function saveReport(db: Db, orgId: string, userId: string, reportId
   return before.rowCount === 1;
 }
 
+// Publishes a report that is waiting for approval, naming the admin who
+// approved it. If an earlier attempt already published it for the same admin,
+// that counts as done. false: the report isn't waiting any more (it expired or
+// was stopped), so nothing was published.
+export async function publishReport(db: Db, orgId: string, reportId: string, approverId: string): Promise<boolean> {
+  const published = await db.query(
+    `UPDATE reports SET status = 'published', approved_by = $3, updated_at = now()
+      WHERE org_id = $1 AND report_id = $2 AND status = 'awaiting_approval'`,
+    [orgId, reportId, approverId],
+  );
+  if (published.rowCount === 1) return true;
+  const before = await db.query("SELECT 1 FROM reports WHERE org_id = $1 AND report_id = $2 AND status = 'published' AND approved_by = $3", [orgId, reportId, approverId]);
+  return before.rowCount === 1;
+}
+
 // Ends an unfinished report without publishing it. One that already ended keeps
 // its first outcome.
 export async function stopReport(db: Db, orgId: string, reportId: string, status: StoppedStatus, reason: string): Promise<boolean> {

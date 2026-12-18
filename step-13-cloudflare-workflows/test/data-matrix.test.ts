@@ -266,6 +266,8 @@ const COMPARISONS = ["customer_cities", "product_categories", "best_customers", 
 
 // Every tool, with calls that would surface B's rows if the company were lost:
 // IDs B also has (1), and IDs only B has (77). `own` is the positive control.
+// Filled in by approve_report's call below, once A has started a report.
+const approveArgs = { run_id: "" };
 const CALLS: Record<string, Call[]> = {
   list_company_members: [{ args: {}, own: (r) => JSON.stringify(r).includes("Matrix A Admin") }],
   list_my_companies: [{ args: {}, own: (r) => JSON.stringify(r).includes(`Company ${A.orgId}`) && !JSON.stringify(r).includes(B.orgId) }],
@@ -368,6 +370,17 @@ const CALLS: Record<string, Call[]> = {
     },
     // An ID that isn't one of theirs; B's real ID is tried in test/tenancy/.
     { args: { run_id: "00000000-0000-4000-8000-000000000000" }, own: (r) => JSON.stringify(r).includes("no report with this ID") },
+  ],
+  // A's own report is found (its ID is in the answer, whatever its status);
+  // B's real ID is tried in test/tenancy/.
+  approve_report: [
+    {
+      args: approveArgs,
+      before: async () => {
+        approveArgs.run_id = (await callTool(A, "start_sales_report", { year: 2023 })).structuredContent?.run_id as string;
+      },
+      own: (r) => JSON.stringify(r).includes(approveArgs.run_id) && !JSON.stringify(r).includes("no report with this ID"),
+    },
   ],
   // B has a document with the same ID: A's call must add A's own, not replace B's.
   add_policy_document: [

@@ -1,10 +1,11 @@
-import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig, type WorkflowStepEvent } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { z } from "zod";
 import { forTenant, type Db } from "./db";
 import {
   addUp,
   MAX_ORDERS,
+  publishReport,
   MAX_PAGES,
   readPage,
   recordProgress,
@@ -14,11 +15,12 @@ import {
   type PageTotals,
   type StoppedStatus,
 } from "./sales-report";
-import { resumeCompany, resumeTenant, TenantEnvelope, type TenantContext } from "./tenant";
+import { isAdmin, resumeCompany, resumeTenant, TenantEnvelope, type TenantContext } from "./tenant";
 import { logFailure } from "./tool-result";
 
 // generate_sales_report (step 13): a Cloudflare Workflow that builds one
-// company's sales report for one year, in the background.
+// company's sales report for one year in the background, waits for an admin
+// to approve it (approve_report), and then publishes it to the company.
 //
 // How a Workflow runs. Cloudflare calls run() and saves the result of every
 // step.do. If the Worker crashes, is redeployed or sleeps, Cloudflare calls
@@ -44,6 +46,17 @@ export const ReportParams = z.strictObject({
 });
 export type ReportParams = z.infer<typeof ReportParams>;
 
+// The approval event (step 13, prompt 5). approve_report sends it with the
+// approving admin's envelope: who approved, never what role they had, because
+// the role is looked up again right before publishing.
+export const APPROVAL_EVENT = "report-approval";
+export const ApprovalEvent = z.strictObject({ approver: TenantEnvelope });
+export type ApprovalEvent = z.infer<typeof ApprovalEvent>;
+
+// How long a built report waits for an admin: a week, so a weekend or a
+// holiday doesn't lose it. Then it expires, and a new one can be started.
+export const APPROVAL_WAIT = "7 days";
+
 // Six tries in all, waiting 10, 20, 40, 80 and 160 seconds: about five
 // minutes, enough for a database that is waking up or briefly away. One try
 // may take a minute; a query is stopped after 5 seconds anyway (src/db.ts).
@@ -62,10 +75,15 @@ export const REPORT_REASONS = {
   noOrders: "Your company has no orders in that year, so there is nothing to report.",
   tooManyOrders: `That year has more than ${MAX_ORDERS.toLocaleString("en-US")} orders, the most one report can cover.`,
   notBuilding: "This report was already stopped or finished, so it was not built again.",
+  expired: "No admin of your company approved this report within 7 days, so it was not published. Start it again to build a fresh one.",
+  approverLost: "The admin who approved this report is no longer an admin of your company, so it was not published. Start it again, and ask a current admin to approve it.",
+  starterLeftBeforePublish: "The person who started this report is no longer a member of your company, so it was not published.",
+  badApproval: "The approval didn't come from an admin of this company, so the report was not published.",
+  notWaiting: "This report was no longer waiting for approval, so it was not published.",
   broken: "The report couldn't be built, even after several tries. Nothing was published. Start it again later.",
 } as const;
 
-export type ReportOutcome = { report_id: string; status: "awaiting_approval" | StoppedStatus };
+export type ReportOutcome = { report_id: string; status: "published" | StoppedStatus };
 
 export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
   async run(event: WorkflowEvent<ReportParams>, step: WorkflowStep): Promise<ReportOutcome> {
@@ -75,11 +93,28 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     if (!parsed.success) throw new NonRetryableError("The run's parameters aren't in the expected format.");
     const params = parsed.data;
 
+    // Every "no" ends the same way: written down, and returned.
+    const end = async (why: Stopped): Promise<ReportOutcome> => {
+      await this.stop(params, step, "record why it stopped", why);
+      return { report_id: params.reportId, status: why.status };
+    };
+
     try {
-      const result = await this.build(params, step);
-      if (result.ok) return { report_id: params.reportId, status: "awaiting_approval" };
-      await this.stop(params, step, "record why it stopped", result);
-      return { report_id: params.reportId, status: result.status };
+      const built = await this.build(params, step);
+      if (!built.ok) return await end(built);
+
+      // The report is saved and shown as "awaiting_approval". Now the run
+      // waits for an admin. While it waits, the instance is asleep: Cloudflare
+      // keeps its saved steps, it uses no CPU and doesn't count towards the
+      // limit on runs at once, and a deploy or restart doesn't lose it. When
+      // the event arrives, run() is called again from the top, every finished
+      // step gives back its saved result, and it carries on from here.
+      const approval = await this.waitForApproval(step);
+      if (!approval.ok) return await end(approval);
+
+      const published = await step.do("publish the report", TRIES, () => this.publish(params, approval.value));
+      if (!published.ok) return await end(published);
+      return { report_id: params.reportId, status: "published" };
     } catch (error) {
       // A step used up all its tries. The user's report must not stay
       // "building" for ever, so that is written down; then the error goes on,
@@ -145,6 +180,41 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         (await saveReport(db, ctx.orgId, ctx.userId, reportId, totals)) ? found(null) : stopped("failed", REPORT_REASONS.notBuilding),
       ),
     );
+  }
+
+  // Waits for approve_report's event. An event sent before the run got here is
+  // kept by Cloudflare and counts too. Only the first one is used.
+  private async waitForApproval(step: WorkflowStep): Promise<Found<ApprovalEvent>> {
+    // Typed as what approve_report sends; checked below all the same.
+    let event: WorkflowStepEvent<ApprovalEvent>;
+    try {
+      event = await step.waitForEvent<ApprovalEvent>("wait for approval", { type: APPROVAL_EVENT, timeout: APPROVAL_WAIT });
+    } catch {
+      // waitForEvent throws when the time is up. Nothing was published.
+      return stopped("expired", REPORT_REASONS.expired);
+    }
+    // Only approve_report sends this event, but anyone with access to the
+    // Cloudflare account could send one by hand, so it is checked like input.
+    const parsed = ApprovalEvent.safeParse(event.payload);
+    return parsed.success ? found(parsed.data) : stopped("refused", REPORT_REASONS.badApproval);
+  }
+
+  // Publishes the report, after checking both people's rights again, in the
+  // database, right before the write: the approval may be days old, and either
+  // person may have been removed or demoted since (book lesson 20.14).
+  //
+  // Idempotent: it changes the report only while it is awaiting approval, and a
+  // repeat after it was published for the same admin counts as done.
+  private publish(params: ReportParams, { approver }: ApprovalEvent): Promise<Found<null>> {
+    const name = "publish the report";
+    return this.safely(name, async () => {
+      if (approver.orgId !== params.tenant.orgId) return stopped("refused", REPORT_REASONS.badApproval);
+      const admin = await resumeTenant(this.env.DB, approver);
+      if (!admin || !isAdmin(admin)) return stopped("refused", REPORT_REASONS.approverLost);
+      if (!(await resumeTenant(this.env.DB, params.tenant))) return stopped("refused", REPORT_REASONS.starterLeftBeforePublish);
+      const done = await forTenant(admin, (db) => publishReport(db, admin.orgId, params.reportId, admin.userId), { write: true });
+      return done ? found(null) : stopped("failed", REPORT_REASONS.notWaiting);
+    });
   }
 
   // Runs one step's database work for the person who started the report, in one

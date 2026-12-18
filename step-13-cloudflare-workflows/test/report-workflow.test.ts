@@ -2,7 +2,7 @@ import { introspectWorkflowInstance } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "../src/db";
-import { REPORT_REASONS, ReportParams } from "../src/report-workflow";
+import { APPROVAL_EVENT, REPORT_REASONS, ReportParams } from "../src/report-workflow";
 import { addUp, beginReport, MAX_ORDERS, PAGE_SIZE, readPage, recordProgress, saveReport, stopReport, yearScope, type PageTotals, type ReportSummary } from "../src/sales-report";
 import { salesSummary } from "../src/sales-summary";
 import { envelopeOf } from "../src/tenant";
@@ -51,14 +51,25 @@ const reportOf = (who: Identity, reportId: string) =>
 type Introspector = Awaited<ReturnType<typeof introspectWorkflowInstance>>;
 type Modifier = Parameters<Parameters<Introspector["modify"]>[0]>[0];
 
-// Starts a run and waits until it ends.
-async function run(params: unknown, end: "complete" | "errored" = "complete", modify: (m: Modifier) => Promise<void> = async () => undefined, id = crypto.randomUUID() as string) {
+// Starts a run and waits until it ends, or until it waits for approval.
+async function run(params: unknown, end: "complete" | "errored" | "waiting" = "complete", modify: (m: Modifier) => Promise<void> = async () => undefined, id = crypto.randomUUID() as string) {
   await using instance = await introspectWorkflowInstance(env.SALES_REPORTS, id);
   await instance.modify(async (m) => {
     await m.disableRetryDelays();
     await modify(m);
   });
   await env.SALES_REPORTS.create({ id, params });
+  // The local engine doesn't report "waiting" for a run waiting on an event, so
+  // wait for the step just before the wait instead.
+  if (end === "waiting") {
+    await instance.waitForStepResult({ name: "save the report" });
+    // Stopped here, so it doesn't sit waiting for a week after the test.
+    // Stopping changes nothing in Neon: the report stays as the steps left
+    // it, awaiting approval.
+    await (await env.SALES_REPORTS.get(id)).terminate();
+    await instance.waitForStatus("terminated");
+    return {};
+  }
   await instance.waitForStatus(end);
   return end === "complete" ? { output: await instance.getOutput() } : { error: await instance.getError() };
 }
@@ -116,7 +127,7 @@ describe("a report over several pages", () => {
 
   it("has the same figures as get_sales_summary, and waits for approval", async () => {
     const params = await begin(who);
-    expect(await run(params)).toEqual({ output: { report_id: params.reportId, status: "awaiting_approval" } });
+    await run(params, "waiting");
     const report = await reportOf(who, params.reportId);
     expect(report).toMatchObject({ status: "awaiting_approval", reason: null, pages_done: 3, pages_total: 3 });
 
@@ -138,7 +149,7 @@ describe("a report over several pages", () => {
   it("counts nothing twice when pages and the save fail and are tried again", async () => {
     const colleague = await signedUp("member", who.orgId);
     const params = await begin(colleague);
-    await run(params, "complete", async (m) => {
+    await run(params, "waiting", async (m) => {
       await m.mockStepError({ name: "check the year" }, new Error("lost connection"), 1);
       await m.mockStepError({ name: "read page 2" }, new Error("lost connection"), 2);
       await m.mockStepError({ name: "save the report" }, new Error("lost connection"), 1);
@@ -159,7 +170,7 @@ describe("a report over several pages", () => {
       await db.query("INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price) VALUES ($1, 600000, 1, 1, 1000000)", [who.orgId]);
     });
     try {
-      await run(params, "complete", (m) => m.mockStepResult({ name: "check the year" }, { ok: true, value: scope }));
+      await run(params, "waiting", (m) => m.mockStepResult({ name: "check the year" }, { ok: true, value: scope }));
       expect((await reportOf(colleague, params.reportId))?.summary?.totals.orders).toBe(ORDERS);
     } finally {
       await withOwner((db) => db.query("DELETE FROM orders WHERE org_id = $1 AND order_id = 600000", [who.orgId]));
@@ -305,8 +316,86 @@ describe("whose report it is", () => {
     await seedOrders(who.orgId, 7, DEDICATED);
     const me: Identity = { ...who, tier: "dedicated", database: RETAIL };
     const params = await begin(me);
-    await run(params);
+    await run(params, "waiting");
     expect((await reportOf(me, params.reportId))?.summary?.totals.orders).toBe(7);
     expect(await reportOf({ ...me, database: "HYPERDRIVE" }, params.reportId)).toBeUndefined();
+  });
+});
+
+// ------------------------------------------------ approval and publishing
+
+describe("approval and publishing", () => {
+  const approvedBy = (admin: Identity | Record<string, unknown>) => (m: Modifier) =>
+    m.mockEvent({ type: APPROVAL_EVENT, payload: "orgId" in admin ? { approver: envelopeOf(admin as Identity) } : admin });
+  const demote = (who: Identity) => env.DB.prepare("UPDATE member SET role = 'member' WHERE userId = ? AND organizationId = ?").bind(who.userId, who.orgId).run();
+  const published = (who: Identity, id: string) => reportOf(who, id);
+
+  it("publishes once an admin approves, naming the admin", async () => {
+    const who = await member();
+    const admin = await signedUp("admin", who.orgId);
+    const params = await begin(who);
+    expect(await run(params, "complete", approvedBy(admin))).toEqual({ output: { report_id: params.reportId, status: "published" } });
+    expect(await published(who, params.reportId)).toMatchObject({ status: "published", reason: null });
+    const { rows } = await withOwner((db) => db.query("SELECT approved_by FROM reports WHERE org_id = $1 AND report_id = $2", [who.orgId, params.reportId]));
+    expect(rows[0]).toEqual({ approved_by: admin.userId });
+  });
+
+  it("lets an admin approve their own report, and publishes once though the step is tried again", async () => {
+    const admin = await member();
+    await env.DB.prepare("UPDATE member SET role = 'admin' WHERE userId = ?").bind(admin.userId).run();
+    const params = await begin(admin);
+    await run(params, "complete", async (m) => {
+      await approvedBy(admin)(m);
+      await m.mockStepError({ name: "publish the report" }, new Error("lost connection"), 1);
+    });
+    expect((await published(admin, params.reportId))?.status).toBe("published");
+  });
+
+  it("expires after the wait, unpublished, with the summary kept", async () => {
+    const who = await member();
+    const params = await begin(who);
+    expect((await run(params, "complete", (m) => m.forceEventTimeout({ name: "wait for approval" }))).output).toMatchObject({ status: "expired" });
+    const report = await published(who, params.reportId);
+    expect(report).toMatchObject({ status: "expired", reason: REPORT_REASONS.expired });
+    expect(report?.summary?.totals.orders).toBe(7);
+  });
+
+  it("is refused if the approver was demoted or removed before publishing", async () => {
+    for (const lose of [demote, removeFromCompany]) {
+      const who = await member();
+      const admin = await signedUp("admin", who.orgId);
+      const params = await begin(who);
+      await lose(admin);
+      expect((await run(params, "complete", approvedBy(admin))).output).toMatchObject({ status: "refused" });
+      expect(await published(who, params.reportId)).toMatchObject({ status: "refused", reason: REPORT_REASONS.approverLost });
+    }
+  });
+
+  it("is refused if the person who started it left after it was built", async () => {
+    const who = await member();
+    const admin = await signedUp("admin", who.orgId);
+    const params = await begin(who);
+    await using instance = await introspectWorkflowInstance(env.SALES_REPORTS, params.reportId);
+    await instance.modify((m) => m.disableRetryDelays());
+    await env.SALES_REPORTS.create({ id: params.reportId, params });
+    await instance.waitForStepResult({ name: "save the report" });
+    expect((await published(who, params.reportId))?.status).toBe("awaiting_approval");
+
+    // They leave while it waits; then an admin approves it.
+    await removeFromCompany(who);
+    await (await env.SALES_REPORTS.get(params.reportId)).sendEvent({ type: APPROVAL_EVENT, payload: { approver: envelopeOf(admin) } });
+    await instance.waitForStatus("complete");
+    expect(await instance.getOutput()).toMatchObject({ status: "refused" });
+    expect(await published(who, params.reportId)).toMatchObject({ status: "refused", reason: REPORT_REASONS.starterLeftBeforePublish });
+  });
+
+  it("is refused for an approval from another company, or one not in our format", async () => {
+    const other = await signedUp("admin");
+    for (const approval of [other, { approver: "admin" }, { approved: true }]) {
+      const who = await member();
+      const params = await begin(who);
+      expect((await run(params, "complete", approvedBy(approval))).output).toMatchObject({ status: "refused" });
+      expect(await published(who, params.reportId)).toMatchObject({ status: "refused", reason: REPORT_REASONS.badApproval });
+    }
   });
 });

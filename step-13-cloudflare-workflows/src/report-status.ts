@@ -73,6 +73,7 @@ export type ReportStatus = {
 
 export const RUN_REASONS = {
   broken: "The report couldn't be built, even after several tries. Nothing was published. Start it again later.",
+  ended: "This report's background run has ended, so it can no longer be approved or published. Start the report again to build a fresh one.",
   missing: "The report was recorded but its background run never started. Start the report again for the same year: it carries on with this one.",
 } as const;
 
@@ -133,7 +134,7 @@ export function describeReport(r: ReportStatus): string {
       );
       break;
     case "awaiting_approval":
-      lines.push(`${head} is ready, and waiting for an admin of your company to approve it before it is published to the whole company.`);
+      lines.push(`${head} is ready, and waiting for an admin of your company to approve it with approve_report before it is published to the whole company.`);
       break;
     case "published":
       lines.push(`${head} is published.`);
