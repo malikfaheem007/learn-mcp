@@ -3,7 +3,24 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "../src/db";
 import { APPROVAL_EVENT, REPORT_REASONS, ReportParams } from "../src/report-workflow";
-import { addUp, beginReport, MAX_ORDERS, PAGE_SIZE, readPage, recordProgress, saveReport, stopReport, yearScope, type PageTotals, type ReportSummary } from "../src/sales-report";
+import {
+  addUp,
+  beginReport,
+  calendarYear,
+  lastDay,
+  MAX_ORDERS,
+  monthCount,
+  monthsOf,
+  PAGE_SIZE,
+  periodScope,
+  readPage,
+  recordProgress,
+  saveReport,
+  stopReport,
+  yearPeriod,
+  type PageTotals,
+  type ReportSummary,
+} from "../src/sales-report";
 import { salesSummary } from "../src/sales-summary";
 import { envelopeOf } from "../src/tenant";
 import configText from "../cloudflare.config.ts?raw";
@@ -19,6 +36,7 @@ import { seedOrders } from "./report-seed";
 const RETAIL = "HYPERDRIVE_RETAIL";
 const DEDICATED = env.TEST_DEDICATED_OWNER_DATABASE_URL;
 const YEAR = 2025;
+const PERIOD = yearPeriod(YEAR);
 
 // A run opens many connections to a distant database, one or two per step.
 vi.setConfig({ testTimeout: 90_000 });
@@ -38,8 +56,8 @@ async function member(orders = 7): Promise<Identity> {
 
 // Records a report as the start tool will, and returns the run's parameters.
 async function begin(who: Identity): Promise<ReportParams> {
-  const { reportId } = await forTenant(who, (db) => beginReport(db, who.orgId, who.userId, YEAR), { write: true });
-  return { tenant: envelopeOf(who), reportId, year: YEAR };
+  const { reportId } = await forTenant(who, (db) => beginReport(db, who.orgId, who.userId, PERIOD), { write: true });
+  return { tenant: envelopeOf(who), reportId, ...PERIOD };
 }
 
 type ReportRow = { status: string; reason: string | null; pages_done: number; pages_total: number | null; summary: ReportSummary | null; updated_at: Date };
@@ -75,7 +93,7 @@ async function run(params: unknown, end: "complete" | "errored" | "waiting" = "c
 }
 
 const removeFromCompany = (who: Identity) => env.DB.prepare("DELETE FROM member WHERE userId = ?").bind(who.userId).run();
-const scopeOf = (who: Identity) => forTenant(who, (db) => yearScope(db, who.orgId, YEAR));
+const scopeOf = (who: Identity) => forTenant(who, (db) => periodScope(db, who.orgId, PERIOD));
 
 // ------------------------------------------------------------- the config
 
@@ -87,6 +105,24 @@ describe("the Workflow", () => {
   });
 });
 
+// ------------------------------------------------------------- the period
+
+describe("a period of months", () => {
+  it("counts months across a year end, and knows the last day of February", () => {
+    expect(monthsOf({ from: "2024-11", to: "2025-02" })).toEqual(["2024-11", "2024-12", "2025-01", "2025-02"]);
+    expect(monthCount({ from: "2024-01", to: "2025-12" })).toBe(24);
+    expect(lastDay({ from: "2024-02", to: "2024-02" })).toBe("2024-02-29");
+    expect(lastDay({ from: "2025-02", to: "2025-02" })).toBe("2025-02-28");
+    expect(lastDay({ from: "2025-01", to: "2025-12" })).toBe("2025-12-31");
+  });
+
+  it("treats exactly one calendar year as that year, and nothing else", () => {
+    expect(calendarYear(yearPeriod(2025))).toBe(2025);
+    expect(calendarYear({ from: "2025-02", to: "2026-01" })).toBeNull();
+    expect(calendarYear({ from: "2025-01", to: "2025-11" })).toBeNull();
+  });
+});
+
 // ------------------------------------------------------------ the figures
 
 describe("addUp", () => {
@@ -94,14 +130,14 @@ describe("addUp", () => {
 
   it("adds whole cents, so nothing is lost to rounding", () => {
     const cent = page({ months: [{ month: "2025-03", orders: 1, units: 1, cents: 10 }], products: [{ id: "1", orders: 1, units: 1, cents: 10 }] });
-    const report = addUp(YEAR, [cent, cent, cent]);
+    const report = addUp(PERIOD, [cent, cent, cent]);
     expect(report.totals).toMatchObject({ orders: 3, units: 3, revenue: "0.30", products: 1 });
     expect(report.top_products).toEqual([{ id: "1", orders: 3, units: 3, revenue: "0.30", share_percent: 100 }]);
   });
 
   it("lists all twelve months and only the top ten, with ties in a fixed order", () => {
     const products = Array.from({ length: 12 }, (_, i) => ({ id: String(12 - i), orders: 1, units: 1, cents: 500 }));
-    const report = addUp(YEAR, [page({ products })]);
+    const report = addUp(PERIOD, [page({ products })]);
     expect(report.by_month.map((m) => m.month)).toEqual(Array.from({ length: 12 }, (_, i) => `2025-${String(i + 1).padStart(2, "0")}`));
     expect(report.by_month[0]).toEqual({ month: "2025-01", orders: 0, units: 0, revenue: "0.00" });
     expect(report.top_products.map((p) => p.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
@@ -150,7 +186,7 @@ describe("a report over several pages", () => {
     const colleague = await signedUp("member", who.orgId);
     const params = await begin(colleague);
     await run(params, "waiting", async (m) => {
-      await m.mockStepError({ name: "check the year" }, new Error("lost connection"), 1);
+      await m.mockStepError({ name: "count the orders" }, new Error("lost connection"), 1);
       await m.mockStepError({ name: "read page 2" }, new Error("lost connection"), 2);
       await m.mockStepError({ name: "save the report" }, new Error("lost connection"), 1);
     });
@@ -164,13 +200,13 @@ describe("a report over several pages", () => {
     const colleague = await signedUp("member", who.orgId);
     const params = await begin(colleague);
     const scope = await scopeOf(colleague);
-    // The run sees the year as it was before this order.
+    // The run sees the period as it was before this order.
     await withOwner(async (db) => {
       await db.query("INSERT INTO orders (org_id, order_id, order_no, customer_id, order_date) VALUES ($1, 600000, 'SO-600000', 1, '2025-06-01')", [who.orgId]);
       await db.query("INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price) VALUES ($1, 600000, 1, 1, 1000000)", [who.orgId]);
     });
     try {
-      await run(params, "waiting", (m) => m.mockStepResult({ name: "check the year" }, { ok: true, value: scope }));
+      await run(params, "waiting", (m) => m.mockStepResult({ name: "count the orders" }, { ok: true, value: scope }));
       expect((await reportOf(colleague, params.reportId))?.summary?.totals.orders).toBe(ORDERS);
     } finally {
       await withOwner((db) => db.query("DELETE FROM orders WHERE org_id = $1 AND order_id = 600000", [who.orgId]));
@@ -186,7 +222,7 @@ describe("a step that did its work and is then run again", () => {
     const { reportId } = await begin(who);
     const write = <T>(work: Parameters<typeof forTenant<T>>[1]) => forTenant(who, work, { write: true });
     const scope = await scopeOf(who);
-    const read = () => forTenant(who, (db) => readPage(db, who.orgId, YEAR, "0", scope.lastOrderId));
+    const read = () => forTenant(who, (db) => readPage(db, who.orgId, PERIOD, "0", scope.lastOrderId));
     const page = await read();
     expect(page.orders).toBe(7);
     expect(await read()).toEqual(page);
@@ -194,7 +230,7 @@ describe("a step that did its work and is then run again", () => {
     for (const pages of [2, 2, 1]) expect(await write((db) => recordProgress(db, who.orgId, who.userId, reportId, pages, 3))).toBe(true);
     expect(await reportOf(who, reportId)).toMatchObject({ pages_done: 2, pages_total: 3 });
 
-    const save = (orders: PageTotals[]) => write((db) => saveReport(db, who.orgId, who.userId, reportId, addUp(YEAR, orders)));
+    const save = (orders: PageTotals[]) => write((db) => saveReport(db, who.orgId, who.userId, reportId, addUp(PERIOD, orders)));
     expect(await save([page])).toBe(true);
     const saved = await reportOf(who, reportId);
     // The second try says "done" and leaves the row exactly as it was.
@@ -212,7 +248,7 @@ describe("a step that did its work and is then run again", () => {
 
   it("starts one unfinished report per person and year, and a new one once it ended", async () => {
     const who = await member(0);
-    const start = () => forTenant(who, (db) => beginReport(db, who.orgId, who.userId, YEAR), { write: true });
+    const start = () => forTenant(who, (db) => beginReport(db, who.orgId, who.userId, PERIOD), { write: true });
     const [one, two] = await Promise.all([start(), start()]);
     expect(one.reportId).toBe(two.reportId);
     expect([one.isNew, two.isNew].sort()).toEqual([false, true]);
@@ -243,14 +279,14 @@ describe("a report that can't be built", () => {
     expect(error?.message).not.toContain("HYPERDRIVE");
   });
 
-  it("says so when the year has no orders, without trying again", async () => {
+  it("says so when the period has no orders, without trying again", async () => {
     const who = await member(0);
     const params = await begin(who);
     expect(await run(params)).toEqual({ output: { report_id: params.reportId, status: "failed" } });
     expect(await reportOf(who, params.reportId)).toMatchObject({ status: "failed", reason: REPORT_REASONS.noOrders });
   });
 
-  it("refuses a year with too many orders instead of leaving some out", async () => {
+  it("refuses a period with too many orders instead of leaving some out", async () => {
     const who = await member(MAX_ORDERS + 1);
     const params = await begin(who);
     await run(params);
@@ -260,7 +296,7 @@ describe("a report that can't be built", () => {
   it("errors at once on parameters that aren't ours", async () => {
     const who = await member(0);
     const params = await begin(who);
-    for (const bad of [{}, { ...params, year: "2025" }, { ...params, role: "admin" }]) {
+    for (const bad of [{}, { ...params, from: "2025-13" }, { ...params, from: "2025-01", to: "2027-01" }, { ...params, to: "2024-12" }, { ...params, role: "admin" }]) {
       // Workflows puts its own message in place of ours; what matters is that it doesn't try again.
       expect((await run(bad, "errored")).error?.message).toContain("NonRetryableError");
     }
@@ -279,11 +315,11 @@ describe("whose report it is", () => {
     expect(await run(params)).toEqual({ output: { report_id: params.reportId, status: "refused" } });
     expect(await reportOf(before, params.reportId)).toMatchObject({ status: "refused", reason: REPORT_REASONS.starterLeft, pages_done: 0 });
 
-    // They leave after the year was checked: the next page isn't read.
+    // They leave after the orders were counted: the next page isn't read.
     const during = await member();
     const second = await begin(during);
     await removeFromCompany(during);
-    await run(second, "complete", (m) => m.mockStepResult({ name: "check the year" }, { ok: true, value: scope }));
+    await run(second, "complete", (m) => m.mockStepResult({ name: "count the orders" }, { ok: true, value: scope }));
     expect(await reportOf(during, second.reportId)).toMatchObject({ status: "refused", pages_done: 0, summary: null });
 
     // They leave after everything was read: nothing is saved.
@@ -291,7 +327,7 @@ describe("whose report it is", () => {
     const third = await begin(late);
     await removeFromCompany(late);
     await run(third, "complete", async (m) => {
-      await m.mockStepResult({ name: "check the year" }, { ok: true, value: scope });
+      await m.mockStepResult({ name: "count the orders" }, { ok: true, value: scope });
       await m.mockStepResult({ name: "read page 1" }, { ok: true, value: { orders: 7, lastOrderId: scope.lastOrderId, months: [], products: [], customers: [] } });
     });
     expect(await reportOf(late, third.reportId)).toMatchObject({ status: "refused", summary: null });

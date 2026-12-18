@@ -222,6 +222,8 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
     ],
     // The same year in both companies: each gets a report of its own.
     start_sales_report: [{ args: { year: 2026 }, own: (r) => notError(r) && r.structuredContent?.status === "started" }],
+    // The same months in both companies: each gets a report of its own.
+    generate_sales_report: [{ args: { from: "2026-01", to: "2026-02" }, own: (r) => notError(r) && r.structuredContent?.status === "started" }],
     get_report_status: [
       {
         args: {},
@@ -263,7 +265,7 @@ const TOOL_NAMES = [
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
   "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders", "get_import_status",
-  "start_sales_report", "get_report_status", "approve_report",
+  "start_sales_report", "get_report_status", "approve_report", "generate_sales_report",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {

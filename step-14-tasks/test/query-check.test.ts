@@ -14,8 +14,8 @@ import { importStatus } from "../src/import-status";
 import { beginImport, giveUpRows, saveRows, stopImport } from "../src/order-imports";
 import { searchPolicies, searchProducts } from "../src/search";
 import { readPlaybook, writePlaybook } from "../src/playbook";
-import { addUp, beginReport, readPage, recordProgress, saveReport, stopReport, yearScope } from "../src/sales-report";
-import { findReport } from "../src/report-status";
+import { addUp, beginReport, periodScope, readPage, recordProgress, saveReport, stopReport, yearPeriod } from "../src/sales-report";
+import { findReport, findTaskReport } from "../src/report-status";
 import { readSettings, writeSettings } from "../src/settings";
 import { LEAK, seedTwoCompanies } from "./fixtures";
 import { newIdentity } from "./helpers";
@@ -144,13 +144,15 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   // The whole sales report, as the Workflow's steps run it. Both companies have
   // orders in 2026, with the same IDs.
   "sales report (A's 2026)": async (db) => {
-    const { reportId } = await beginReport(db, A, "user-query-check", 2026);
-    const scope = await yearScope(db, A, 2026);
-    const page = await readPage(db, A, 2026, "0", scope.lastOrderId);
+    const { reportId } = await beginReport(db, A, "user-query-check", yearPeriod(2026));
+    const scope = await periodScope(db, A, yearPeriod(2026));
+    const page = await readPage(db, A, yearPeriod(2026), "0", scope.lastOrderId);
     expect(page.orders).toBe(scope.orders);
     expect(await recordProgress(db, A, "user-query-check", reportId, 1, scope.pages)).toBe(true);
-    expect(await saveReport(db, A, "user-query-check", reportId, addUp(2026, [page]))).toBe(true);
+    expect(await saveReport(db, A, "user-query-check", reportId, addUp(yearPeriod(2026), [page]))).toBe(true);
     const { rows } = await db.query("SELECT summary FROM reports WHERE org_id = $1 AND report_id = $2", [A, reportId]);
+    // tasks/get's lookup (step 14).
+    expect((await findTaskReport(db, A, "user-query-check", reportId))?.status).toBe("awaiting_approval");
     expect(await stopReport(db, A, reportId, "expired", "query check")).toBe(true);
     return rows;
   },
@@ -214,14 +216,16 @@ describe("the query check (RLS out of the way)", () => {
       const id = before.report_id;
       const tried = [
         await recordProgress(db, A, "Zebra-reporter", id, 1, 1),
-        await saveReport(db, A, "Zebra-reporter", id, addUp(2026, [])),
+        await saveReport(db, A, "Zebra-reporter", id, addUp(yearPeriod(2026), [])),
         await stopReport(db, A, id, "refused", "x"),
         // get_report_status, as an admin of A, and even as B's starter's ID.
         await findReport(db, A, "fixture", true, id),
         await findReport(db, A, "Zebra-reporter", true, id),
+        // tasks/get (step 14), even as B's starter's ID.
+        await findTaskReport(db, A, "Zebra-reporter", id),
       ];
       return { tried, unchanged: JSON.stringify(await reportOfB()) === JSON.stringify(before) };
     });
-    expect(result).toEqual({ tried: [false, false, false, null, null], unchanged: true });
+    expect(result).toEqual({ tried: [false, false, false, null, null, null], unchanged: true });
   });
 });

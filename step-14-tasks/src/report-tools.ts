@@ -3,9 +3,9 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { forTenant } from "./db";
 import { MemberError, requireAdmin } from "./members";
-import { describeReport, findReport, RUN_REASONS, statusOf, type RunState } from "./report-status";
+import { describeReport, findReport, isWorking, periodOf, RUN_REASONS, statusOf, type RunState } from "./report-status";
 import { APPROVAL_EVENT, type ApprovalEvent, type ReportParams } from "./report-workflow";
-import { beginReport, MAX_ORDERS, stopReport } from "./sales-report";
+import { beginReport, MAX_ORDERS, periodLabel, stopReport, yearPeriod, type Period } from "./sales-report";
 import { envelopeOf, isAdmin, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 import { checkWriteLimit } from "./user-state";
@@ -15,6 +15,10 @@ import { checkWriteLimit } from "./user-state";
 // straight away with the run ID; the run builds the report in the background.
 // get_report_status says how far it is. approve_report, for admins, sends the
 // event the run waits for before it publishes.
+//
+// Step 14 adds generate_sales_report (src/report-tasks.ts), the same report as
+// an MCP task. These three tools stay, for clients without the Tasks extension,
+// and startRun and runState below serve both.
 //
 // The run ID IS the report's ID in Neon. Every lookup goes to Neon first, in
 // the caller's own company, and Cloudflare is only asked about a run once the
@@ -31,7 +35,7 @@ const ALIVE = new Set(["queued", "running", "paused", "waiting", "waitingForPaus
 const alreadyExists = (error: unknown) => error instanceof Error && error.message.includes("(instance.already_exists)");
 
 // Asks Cloudflare about the run with this ID. Never throws.
-async function runState(reportId: string): Promise<RunState> {
+export async function runState(reportId: string): Promise<RunState> {
   let instance: WorkflowInstance;
   try {
     instance = await env.SALES_REPORTS.get(reportId);
@@ -52,24 +56,24 @@ async function runState(reportId: string): Promise<RunState> {
   }
 }
 
-type Started = { reportId: string; outcome: "started" | "already_running" | "already_built" };
+export type Started = { reportId: string; outcome: "started" | "already_running" | "already_built" };
 
 // Starts the run for a report row, or finds it already started. The row comes
 // first and is committed, so a run always finds its report. If the run then
 // can't be created, the row stays "building" with no run, and the next call
 // starts it (create with the same ID is safe: Cloudflare refuses a second run).
-async function startRun(ctx: TenantContext, year: number, retried = false): Promise<Started> {
-  const begun = await forTenant(ctx, (db) => beginReport(db, ctx.orgId, ctx.userId, year), { write: true });
+export async function startRun(ctx: TenantContext, period: Period, retried = false): Promise<Started> {
+  const begun = await forTenant(ctx, (db) => beginReport(db, ctx.orgId, ctx.userId, period), { write: true });
   if (begun.status === "awaiting_approval") {
     // Built, and its run should be waiting for approval. If the run has ended
     // instead, the report can never be published: close it and start anew.
     const run = await runState(begun.reportId);
     if (run === "alive" || run === "unknown" || retried) return { reportId: begun.reportId, outcome: "already_built" };
     await forTenant(ctx, (db) => stopReport(db, ctx.orgId, begun.reportId, "failed", RUN_REASONS.ended), { write: true });
-    return startRun(ctx, year, true);
+    return startRun(ctx, period, true);
   }
 
-  const params: ReportParams = { tenant: envelopeOf(ctx), reportId: begun.reportId, year };
+  const params: ReportParams = { tenant: envelopeOf(ctx), reportId: begun.reportId, from: period.from, to: period.to };
   try {
     await env.SALES_REPORTS.create({ id: begun.reportId, params });
     return { reportId: begun.reportId, outcome: "started" };
@@ -81,7 +85,7 @@ async function startRun(ctx: TenantContext, year: number, retried = false): Prom
   // start a new report in its place (once).
   if ((await runState(begun.reportId)) !== "broken" || retried) return { reportId: begun.reportId, outcome: "already_running" };
   await forTenant(ctx, (db) => stopReport(db, ctx.orgId, begun.reportId, "failed", RUN_REASONS.broken), { write: true });
-  return startRun(ctx, year, true);
+  return startRun(ctx, period, true);
 }
 
 export function registerReportTools(server: McpServer, ctx: TenantContext): void {
@@ -121,7 +125,7 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
       const limited = await checkWriteLimit(ctx, "start_sales_report");
       if (limited) return limited;
       try {
-        const { reportId, outcome } = await startRun(ctx, year);
+        const { reportId, outcome } = await startRun(ctx, yearPeriod(year));
         const text = {
           started: `The ${year} sales report has started, run ID ${reportId}. It is being built in the background and is NOT ready yet. Call get_report_status with this run_id in about 10 seconds.`,
           already_running: `The ${year} sales report was already being built, run ID ${reportId}, so nothing new was started. Call get_report_status with this run_id to see how far it is.`,
@@ -150,13 +154,16 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
       }),
       outputSchema: z.object({
         run_id: z.string(),
-        year: z.number(),
+        year: z.number().nullable().describe("The calendar year, or null for a report over other months (see period)."),
+        period: z.object({ from: z.string(), to: z.string() }).describe("The months covered, YYYY-MM to YYYY-MM."),
         status: z
-          .enum(["building", "awaiting_approval", "published", "refused", "expired", "failed"])
-          .describe("building: still being built. awaiting_approval: built, waiting for an admin. published: approved, visible to the whole company. refused, expired or failed: stopped; error says why."),
+          .enum(["building", "awaiting_confirmation", "awaiting_approval", "published", "refused", "expired", "failed", "cancelled"])
+          .describe(
+            "building: still being built. awaiting_confirmation: longer than 12 months, waiting for its starter to confirm. awaiting_approval: built, waiting for an admin. published: approved, visible to the whole company. refused, expired, failed or cancelled: stopped; error says why.",
+          ),
         current_step: z.string().describe("The step the run is at, in words."),
         pages_done: z.number().describe("Pages of up to 1,000 orders read so far."),
-        pages_total: z.number().nullable().describe("Pages to read in all; null until the year's orders are counted."),
+        pages_total: z.number().nullable().describe("Pages to read in all; null until the period's orders are counted."),
         error: z.string().nullable(),
         started_by_you: z.boolean(),
         started_at: z.string(),
@@ -184,7 +191,7 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
           );
         }
         // Only a report that should be working needs Cloudflare's word.
-        const status = statusOf(row, row.status === "building" ? await runState(row.report_id) : "alive");
+        const status = statusOf(row, isWorking(row) ? await runState(row.report_id) : "alive");
         return { content: [{ type: "text", text: describeReport(status) }], structuredContent: status };
       } catch (error) {
         logFailure("get_report_status", error);
@@ -224,18 +231,19 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
         if (!row) {
           return toolError("There is no report with this ID in this company. Check the run_id with get_report_status.");
         }
+        const label = periodLabel(periodOf(row));
         if (row.status === "published") {
           return {
-            content: [{ type: "text", text: `The ${row.year} sales report ${run_id} is already published, so nothing was sent.` }],
+            content: [{ type: "text", text: `The ${label} sales report ${run_id} is already published, so nothing was sent.` }],
             structuredContent: { run_id, status: "already_published" },
           };
         }
-        if (row.status === "building") {
-          return toolError(`The ${row.year} sales report ${run_id} is still being built, so it can't be approved yet. Check get_report_status and approve it once its status is awaiting_approval.`);
+        if (row.status === "building" || row.status === "awaiting_confirmation") {
+          return toolError(`The ${label} sales report ${run_id} is still being built, so it can't be approved yet. Check get_report_status and approve it once its status is awaiting_approval.`);
         }
         if (row.status !== "awaiting_approval") {
           const why = row.reason ? ` ${row.reason}` : "";
-          return toolError(`The ${row.year} sales report ${run_id} was stopped (${row.status}), so it can't be approved.${why} Start a new report instead.`);
+          return toolError(`The ${label} sales report ${run_id} was stopped (${row.status}), so it can't be approved.${why} Start a new report instead.`);
         }
 
         // A report waiting for approval whose run has ended can never be
@@ -252,7 +260,7 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
           content: [
             {
               type: "text",
-              text: `Approval sent for the ${row.year} sales report ${run_id}. It is published in a few seconds, once the server has checked again that you are still an admin and its starter is still a member. Call get_report_status with this run_id to confirm.`,
+              text: `Approval sent for the ${label} sales report ${run_id}. It is published in a few seconds, once the server has checked again that you are still an admin and its starter is still a member. Call get_report_status with this run_id to confirm.`,
             },
           ],
           structuredContent: { run_id, status: "approval_sent" },

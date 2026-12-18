@@ -5,22 +5,26 @@ import { forTenant, type Db } from "./db";
 import {
   addUp,
   MAX_ORDERS,
-  publishReport,
   MAX_PAGES,
+  Month,
+  periodScope,
+  publishReport,
   readPage,
   recordProgress,
   saveReport,
   stopReport,
-  yearScope,
+  Period,
   type PageTotals,
   type StoppedStatus,
 } from "./sales-report";
 import { isAdmin, resumeCompany, resumeTenant, TenantEnvelope, type TenantContext } from "./tenant";
 import { logFailure } from "./tool-result";
 
-// generate_sales_report (step 13): a Cloudflare Workflow that builds one
-// company's sales report for one year in the background, waits for an admin
-// to approve it (approve_report), and then publishes it to the company.
+// The sales report Workflow (step 13): builds one company's sales report for a
+// run of months in the background, waits for an admin to approve it
+// (approve_report), and then publishes it to the company. start_sales_report
+// starts it for a calendar year (step 13); generate_sales_report starts it for
+// any 1 to 24 months, as an MCP task (step 14, src/report-tasks.ts).
 //
 // How a Workflow runs. Cloudflare calls run() and saves the result of every
 // step.do. If the Worker crashes, is redeployed or sleeps, Cloudflare calls
@@ -39,11 +43,10 @@ import { logFailure } from "./tool-result";
 // What a run is started with. Like a queue message (step 12) it carries the
 // tenant envelope from the verified token, and no role: rights are looked up
 // again whenever they matter.
-export const ReportParams = z.strictObject({
-  tenant: TenantEnvelope,
-  reportId: z.uuid(),
-  year: z.int().min(2000).max(2100),
-});
+// The period is checked as the tools check it (Period in src/sales-report.ts).
+export const ReportParams = z
+  .strictObject({ tenant: TenantEnvelope, reportId: z.uuid(), from: Month, to: Month })
+  .refine((p) => Period.safeParse({ from: p.from, to: p.to }).success, "The period isn't 1 to 24 whole months.");
 export type ReportParams = z.infer<typeof ReportParams>;
 
 // The approval event (step 13, prompt 5). approve_report sends it with the
@@ -62,7 +65,7 @@ export const APPROVAL_WAIT = "7 days";
 // may take a minute; a query is stopped after 5 seconds anyway (src/db.ts).
 const TRIES: WorkflowStepConfig = { retries: { limit: 5, delay: "10 seconds", backoff: "exponential" }, timeout: "1 minute" };
 
-// What a step found. A final "no" (this person has left, this year has no
+// What a step found. A final "no" (this person has left, the period has no
 // orders) is a RESULT, not an error: an error is tried again, and trying again
 // can't change these.
 type Stopped = { ok: false; status: StoppedStatus; reason: string };
@@ -72,8 +75,8 @@ const stopped = (status: StoppedStatus, reason: string): Stopped => ({ ok: false
 
 export const REPORT_REASONS = {
   starterLeft: "The person who started this report is no longer a member of your company, so it was not finished.",
-  noOrders: "Your company has no orders in that year, so there is nothing to report.",
-  tooManyOrders: `That year has more than ${MAX_ORDERS.toLocaleString("en-US")} orders, the most one report can cover.`,
+  noOrders: "Your company has no orders in that period, so there is nothing to report.",
+  tooManyOrders: `That period has more than ${MAX_ORDERS.toLocaleString("en-US")} orders, the most one report can cover.`,
   notBuilding: "This report was already stopped or finished, so it was not built again.",
   expired: "No admin of your company approved this report within 7 days, so it was not published. Start it again to build a fresh one.",
   approverLost: "The admin who approved this report is no longer an admin of your company, so it was not published. Start it again, and ask a current admin to approve it.",
@@ -125,17 +128,18 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
   }
 
   private async build(params: ReportParams, step: WorkflowStep): Promise<Found<null>> {
-    const { reportId, year } = params;
+    const { reportId } = params;
+    const period: Period = { from: params.from, to: params.to };
 
     // Step 1. Idempotent: it counts, and writes the number of pages over
     // whatever an earlier try wrote.
-    const scope = await step.do("check the year", TRIES, () =>
-      this.asStarter(params, "check the year", async (db, ctx) => {
-        const inYear = await yearScope(db, ctx.orgId, year);
-        if (inYear.orders === 0) return stopped("failed", REPORT_REASONS.noOrders);
-        if (inYear.orders > MAX_ORDERS) return stopped("failed", REPORT_REASONS.tooManyOrders);
-        const building = await recordProgress(db, ctx.orgId, ctx.userId, reportId, 0, inYear.pages);
-        return building ? found(inYear) : stopped("failed", REPORT_REASONS.notBuilding);
+    const scope = await step.do("count the orders", TRIES, () =>
+      this.asStarter(params, "count the orders", async (db, ctx) => {
+        const inPeriod = await periodScope(db, ctx.orgId, period);
+        if (inPeriod.orders === 0) return stopped("failed", REPORT_REASONS.noOrders);
+        if (inPeriod.orders > MAX_ORDERS) return stopped("failed", REPORT_REASONS.tooManyOrders);
+        const building = await recordProgress(db, ctx.orgId, ctx.userId, reportId, 0, inPeriod.pages);
+        return building ? found(inPeriod) : stopped("failed", REPORT_REASONS.notBuilding);
       }),
     );
     if (!scope.ok) return scope;
@@ -156,7 +160,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       const name = `read page ${n}`;
       const page = await step.do(name, TRIES, () =>
         this.asStarter(params, name, async (db, ctx) => {
-          const totals = await readPage(db, ctx.orgId, year, after, scope.value.lastOrderId);
+          const totals = await readPage(db, ctx.orgId, period, after, scope.value.lastOrderId);
           const building = await recordProgress(db, ctx.orgId, ctx.userId, reportId, n, scope.value.pages);
           return building ? found(totals) : stopped("failed", REPORT_REASONS.notBuilding);
         }),
@@ -169,7 +173,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     }
 
     // Step 3. Idempotent: arithmetic on the saved pages, no database.
-    const totals = await step.do("compute totals", TRIES, async () => addUp(year, pages));
+    const totals = await step.do("compute totals", TRIES, async () => addUp(period, pages));
 
     // Step 4. The one write that matters so far, so the starter's membership is
     // checked again just before it, as in every step here. Idempotent: it

@@ -121,6 +121,12 @@ The book keeps two choices apart (18.9 and 19.7):
   - **The server's own bookkeeping.** Marking a report as refused or failed runs for no person, through `resumeCompany`, as for imports.
   - **Who may read it** (`get_report_status`). The run ID is looked up in Neon first, inside the caller's company, and Cloudflare is asked about the run only after the company's own row is found. Until it is published, a report is shown to the person who started it and to the company's admins; after that, to everyone in the company. Anything else, including another company's run ID, gets the same answer as an ID that doesn't exist.
   - **Tests.** `test/report-workflow.test.ts` (removal at each point, another company's report, a dedicated company), `test/report-tools.test.ts` (who sees and approves which report), matrix 3e of `test/data-matrix.test.ts`, and section 2 of `test/tenancy/cross-tenant.test.ts` (B's real run ID).
+- **Reports as MCP tasks** (`generate_sales_report` and `tasks/get`, `src/report-tasks.ts`, step 14). The same reports, Workflow and rules as above, with the Tasks extension as their face. Migration `0014` lets a report cover 1 to 24 months instead of only a year; it changes no company's rows.
+  - **One ID.** The task ID is the report's ID in Neon and the Workflow run's ID. It is a random UUID, so it can't be guessed.
+  - **Whose task it is.** A task belongs to the person who started it. `tasks/get` looks the task up in Neon first, in the caller's company and for the caller's own user (`findTaskReport`), and asks Cloudflare about the run only after that. Another company's task, a colleague's (even for an admin, who reads it through `get_report_status` instead), an unknown ID and an ID that isn't a UUID all get the same error: `-32602 Task not found`.
+  - **Errors.** A database error on `tasks/get` is logged with `logFailure` and answered with a fixed sentence, never the database's text.
+  - **Fallback.** A client that doesn't declare the Tasks extension on the request gets the `run_id` answer, and follows it with `get_report_status` under the rules above.
+  - **Tests.** `test/report-tasks.test.ts` (the task lifecycle, the same not-found for another company's and a colleague's task), and the `tasks/get` lookup in `test/query-check.test.ts`.
 
 ## Where the server touches company data, and how each gets the tenant context
 

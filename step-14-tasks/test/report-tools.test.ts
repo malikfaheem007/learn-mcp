@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "../src/db";
 import { describeReport, RUN_REASONS, statusOf, type ReportRow, type ReportStatus } from "../src/report-status";
-import { beginReport } from "../src/sales-report";
+import { beginReport, yearPeriod } from "../src/sales-report";
 import { envelopeOf } from "../src/tenant";
 import { callTool, connectAs, newIdentity, signedUp, textOf, type Identity } from "./helpers";
 import { withOwner } from "./owner-db";
@@ -136,7 +136,7 @@ describe("a report from start to finish", () => {
   it("starts the run of a report that was recorded but never started", async () => {
     const me = await withOrders();
     // As if the call stopped between saving the row and creating the run.
-    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, YEAR), { write: true });
+    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, yearPeriod(YEAR)), { write: true });
     const before = await status(me, { run_id: reportId });
     expect(before.report).toMatchObject({ status: "building", current_step: "Not started", error: RUN_REASONS.missing });
 
@@ -151,16 +151,16 @@ describe("a report from start to finish", () => {
   it("says failed for a run that died without marking its report, and the next start begins a new one", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const me = await withOrders();
-    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, YEAR), { write: true });
+    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, yearPeriod(YEAR)), { write: true });
     // Every step fails, even the one that would mark the report failed. (The
     // introspector is kept to the end: disposing it removes the local run.)
     await using instance = await introspectWorkflowInstance(env.SALES_REPORTS, reportId);
     await instance.modify(async (m) => {
       await m.disableRetryDelays();
-      await m.mockStepError({ name: "check the year" }, new Error("lost connection"));
+      await m.mockStepError({ name: "count the orders" }, new Error("lost connection"));
       await m.mockStepError({ name: "record the failure" }, new Error("lost connection"));
     });
-    await env.SALES_REPORTS.create({ id: reportId, params: { tenant: envelopeOf(me), reportId, year: YEAR } });
+    await env.SALES_REPORTS.create({ id: reportId, params: { tenant: envelopeOf(me), reportId, ...yearPeriod(YEAR) } });
     await instance.waitForStatus("errored");
     const dead = await status(me, { run_id: reportId });
     expect(dead.report).toMatchObject({ status: "failed", current_step: "Stopped", error: RUN_REASONS.broken, summary: null });
@@ -269,7 +269,7 @@ describe("approve_report", () => {
 
   it("can't approve a report that is still being built", async () => {
     const me = await withOrders("admin");
-    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, YEAR), { write: true });
+    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, yearPeriod(YEAR)), { write: true });
     const early = await approve(me, reportId);
     expect(early.isError).toBe(true);
     expect(textOf(early)).toContain("still being built");
@@ -278,7 +278,7 @@ describe("approve_report", () => {
   it("closes a waiting report whose run has ended, so a new one can start", async () => {
     const me = await withOrders("admin");
     // A report saved as waiting, with no run behind it any more.
-    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, YEAR), { write: true });
+    const { reportId } = await forTenant(me, (db) => beginReport(db, me.orgId, me.userId, yearPeriod(YEAR)), { write: true });
     await withOwner((db) =>
       db.query("UPDATE reports SET status = 'awaiting_approval', summary = $3::jsonb, pages_total = 1, pages_done = 1 WHERE org_id = $1 AND report_id = $2",
         [me.orgId, reportId, JSON.stringify({ totals: { orders: 7, units: 7, revenue: "70.00", customers: 1, products: 1 }, by_month: [], top_products: [], top_customers: [] })]),
@@ -306,6 +306,8 @@ describe("the status in words", () => {
   const row = (over: Partial<ReportRow>): ReportRow => ({
     report_id: "r",
     year: YEAR,
+    from_month: "2025-01",
+    to_month: "2025-12",
     status: "building",
     mine: true,
     pages_done: 0,
@@ -318,7 +320,7 @@ describe("the status in words", () => {
   });
 
   it("names the step from the row", () => {
-    expect(statusOf(row({}), "alive").current_step).toBe("Checking the year's orders");
+    expect(statusOf(row({}), "alive").current_step).toBe("Counting the orders");
     expect(statusOf(row({ pages_done: 1, pages_total: 3 }), "alive").current_step).toBe("Reading orders: page 2 of 3");
     expect(statusOf(row({ pages_done: 3, pages_total: 3 }), "alive").current_step).toBe("Adding up the totals and saving the report");
     // Cloudflare couldn't be asked: it says what the row says, and no error.

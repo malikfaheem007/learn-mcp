@@ -57,6 +57,60 @@ export async function callTool(identity: Identity, name: string, args: Record<st
 
 export const textOf = (result: ToolResult): string => result.content.map((c) => c.text ?? "").join("\n");
 
+// ------------------------------------------- raw requests, as a Tasks client
+
+// The SDK's test client doesn't know the Tasks extension: it refuses a
+// tools/call result with resultType "task", and offers no tasks/get. So the
+// task tests send JSON-RPC requests themselves, the way a 2026-07-28 client
+// such as Claude does: every request carries the protocol version and the
+// client's capabilities in its _meta, plus the standard Mcp-* headers.
+export const PROTOCOL_2026 = "2026-07-28";
+export type RpcAnswer = { result?: Record<string, unknown>; error?: { code: number; message: string } };
+
+export async function rpcAs(
+  identity: Identity,
+  method: string,
+  params: Record<string, unknown>,
+  { tasks = true }: { tasks?: boolean } = {},
+): Promise<RpcAnswer> {
+  const capabilities = tasks ? { extensions: { "io.modelcontextprotocol/tasks": {} } } : {};
+  const body = {
+    jsonrpc: "2.0",
+    id: 1,
+    method,
+    params: {
+      ...params,
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": PROTOCOL_2026,
+        "io.modelcontextprotocol/clientInfo": { name: "step-14-task-test", version: "1.0.0" },
+        "io.modelcontextprotocol/clientCapabilities": capabilities,
+      },
+    },
+  };
+  const headers = new Headers({
+    Host: "localhost",
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    "MCP-Protocol-Version": PROTOCOL_2026,
+    "Mcp-Method": method,
+  });
+  // Mcp-Name mirrors the tool's name, or the task's ID for tasks/*.
+  const name = params.name ?? params.taskId;
+  if (typeof name === "string") headers.set("Mcp-Name", name);
+  const response = await callMcpAs(identity, new Request("http://localhost/mcp", { method: "POST", headers, body: JSON.stringify(body) }));
+  const text = await response.text();
+  // The answer comes as plain JSON or as one server-sent event.
+  const json = response.headers.get("Content-Type")?.includes("text/event-stream")
+    ? text
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => JSON.parse(line.slice(5)) as RpcAnswer & { id?: unknown })
+        .find((message) => message.id === 1)
+    : (JSON.parse(text) as RpcAnswer);
+  if (!json) throw new Error(`No answer to ${method}: HTTP ${response.status} ${text.slice(0, 300)}`);
+  return { result: json.result, error: json.error };
+}
+
 // Adds a user, a company and their membership straight into the test D1
 // database, the same rows Better Auth writes on sign-up.
 export async function addMember(identity: Identity, name: string, email: string): Promise<void> {

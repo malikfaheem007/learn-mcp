@@ -362,6 +362,9 @@ const CALLS: Record<string, Call[]> = {
     { args: { import_id: "00000000-0000-4000-8000-000000000000" }, own: (r) => JSON.stringify(r).includes("no import with this ID") },
   ],
   start_sales_report: [{ args: { year: 2026 }, own: (r) => notError(r) && r.structuredContent?.status === "started" }],
+  // A client without the Tasks extension gets the run_id answer; the task
+  // answer is tried in test/report-tasks.test.ts.
+  generate_sales_report: [{ args: { from: "2026-01", to: "2026-02" }, own: (r) => notError(r) && r.structuredContent?.status === "started" }],
   get_report_status: [
     {
       args: {},
