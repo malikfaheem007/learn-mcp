@@ -9,6 +9,8 @@ import { beginReport, yearPeriod, type ReportSummary } from "../src/sales-report
 import { salesSummary } from "../src/sales-summary";
 import { callTool, connectAs, newIdentity, rpcAs, signedUp, textOf, type Identity } from "./helpers";
 import { seedOrders } from "./report-seed";
+import { WIDGETS } from "../src/widgets";
+import { isBuilt, progressOf, readReportStatus, readStart } from "../widgets/shared/report";
 
 // generate_sales_report as an MCP task, and tasks/get (src/report-tasks.ts),
 // asked the way a client with the Tasks extension asks, with the real
@@ -91,6 +93,8 @@ describe("the Tasks extension", () => {
     expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(["from", "to", "confirm_large"]);
     // A task isn't structured content, so the tool promises none.
     expect(tool.outputSchema).toBeUndefined();
+    // Its screen: the TaskStatus widget.
+    expect(tool._meta?.ui).toMatchObject({ resourceUri: WIDGETS.taskStatus.uri });
   });
 });
 
@@ -402,5 +406,49 @@ describe("tasks/cancel", () => {
       expect((await cancelTask(other, created.taskId)).error).toEqual({ code: -32602, message: "Task not found" });
     }
     expect(task(await getTask(me, created.taskId)).status).toBe("input_required");
+  });
+});
+
+// ------------------------------------------------------ the TaskStatus widget
+
+describe("the TaskStatus widget, on a real report", () => {
+  it("follows the run_id answer with get_report_status, as the widget does, to the finished report", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    // What the host hands the widget from a client without Tasks.
+    const start = readStart(await callTool(me, "generate_sales_report", { from: "2025-01", to: "2025-03" }));
+    expect(start).toMatchObject({ kind: "follow" });
+    const runId = start?.kind === "follow" ? start.runId : "";
+    await (await firstRun(runs)).waitForStepResult({ name: "save the report" });
+
+    // The widget's own call, through the host, as the same user.
+    const view = readReportStatus((await callTool(me, "get_report_status", { run_id: runId })).structuredContent);
+    expect(view).toMatchObject({ runId, status: "awaiting_approval", period: { from: "2025-01", to: "2025-03" } });
+    expect(isBuilt(view!.status)).toBe(true);
+    expect(progressOf(view!).fraction).toBe(1);
+    expect(view!.summary?.orders).toBe(7);
+    expect(view!.summary?.topProducts.length).toBeGreaterThan(0);
+
+    // Another company's widget, given this run ID, reads nothing.
+    const other = await withOrders("admin");
+    const theirs = await callTool(other, "get_report_status", { run_id: runId });
+    expect(theirs.isError).toBe(true);
+    expect(readReportStatus(theirs.structuredContent)).toBeNull();
+  });
+
+  it("reads the finished task's result as the report to follow", async () => {
+    await using runs = await watchRuns();
+    const me = await withOrders();
+    const created = task(await generate(me, "2025-01", "2025-02"));
+    await (await firstRun(runs)).waitForStepResult({ name: "save the report" });
+    const done = task(await getTask(me, created.taskId));
+    expect(readStart(done.result)).toMatchObject({ kind: "follow", runId: created.taskId });
+    // And the task itself, if a host hands that over instead.
+    expect(readStart(created)).toMatchObject({ kind: "follow", runId: created.taskId, pollMs: POLL_INTERVAL_MS });
+  });
+
+  it("reads the size question of a long report from a client without Tasks", async () => {
+    const me = await withOrders();
+    expect(readStart(await callTool(me, "generate_sales_report", LONG))).toEqual({ kind: "confirm", period: LONG, months: 14, orders: 8 });
   });
 });

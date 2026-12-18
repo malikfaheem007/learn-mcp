@@ -1,3 +1,4 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { CLIENT_CAPABILITIES_META_KEY, ProtocolError, ProtocolErrorCode, type CallToolResult, type McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -20,6 +21,7 @@ import {
 } from "./sales-report";
 import { envelopeOf, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
+import { WIDGETS } from "./widgets";
 import { checkWriteLimit } from "./user-state";
 
 // generate_sales_report as an MCP task (step 14): the Tasks extension,
@@ -240,12 +242,17 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
   // Merged with the Skills extension's own entry (src/skills.ts).
   server.server.registerCapabilities({ extensions: { [TASKS_EXTENSION]: {} } });
 
-  server.registerTool(
+  // Shown in the TaskStatus widget (MCP Apps, src/widgets.ts): the host
+  // renders the ui:// screen and hands it this tool's result, and the screen
+  // follows the report with get_report_status until it is built. Hosts
+  // without MCP Apps ignore the pointer and show the text.
+  registerAppTool(
+    server,
     "generate_sales_report",
     {
-      title: "Generate a sales report",
+      title: "Generate a sales report (progress screen)",
       description:
-        `Builds your company's sales report for any run of whole months, from 1 to ${MAX_MONTHS}: total orders, units and revenue, every month, and the top 10 products and customers. It is built in the background, which takes from a few seconds to a minute. ` +
+        `Shows a progress screen in the chat while it builds your company's sales report, then the finished report. The report covers any run of whole months, from 1 to ${MAX_MONTHS}: total orders, units and revenue, every month, and the top 10 products and customers. It is built in the background, which takes from a few seconds to a minute. ` +
         `If your client follows MCP tasks, it gets a task and fetches the finished report itself. Otherwise this returns a run_id, and the report is NOT ready yet: don't give any figures, and call get_report_status with the run_id to follow it. ` +
         `Any member may start one, and asking again for the same months while that report is unfinished gives the same report and starts nothing new. A period with more than ${MAX_ORDERS.toLocaleString("en-US")} orders can't be reported. ` +
         `A report longer than ${CONFIRM_ABOVE_MONTHS} months needs the user to confirm its size first: a client that follows tasks asks them with a form; otherwise this tool says the size and starts nothing, and you call it again with confirm_large: true only after the user has said yes. ` +
@@ -269,6 +276,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
       // It adds a report and changes nothing that exists: not destructive. The
       // same months again give the same report: idempotent.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: WIDGETS.taskStatus.uri } },
     },
     async ({ from, to, confirm_large }, extra): Promise<CallToolResult> => {
       const period = Period.safeParse({ from, to });

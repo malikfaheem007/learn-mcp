@@ -56,6 +56,7 @@ describe("widgets: ui:// resources", () => {
     expect(WIDGETS.ordersTable.description).toMatch(/^Shown by list_orders:.*table/);
     expect(WIDGETS.salesChart.description).toMatch(/^Shown by get_sales_summary:.*chart/);
     expect(WIDGETS.orderForm.description).toMatch(/^Shown by open_order_form:.*form/);
+    expect(WIDGETS.taskStatus.description).toMatch(/^Shown by generate_sales_report:.*progress screen/);
   });
 
   it("serves every company the same HTML: the screens hold no company's data", async () => {
@@ -79,6 +80,7 @@ describe("widgets: which tool shows which screen", () => {
     { tool: "list_orders", uri: WIDGETS.ordersTable.uri, title: /table/, screen: /table/, other: /get_sales_summary/ },
     { tool: "get_sales_summary", uri: WIDGETS.salesChart.uri, title: /chart/, screen: /bar chart/, other: /list_orders \(a table\)/ },
     { tool: "open_order_form", uri: WIDGETS.orderForm.uri, title: /form/, screen: /order form/, other: /never call create_order/ },
+    { tool: "generate_sales_report", uri: WIDGETS.taskStatus.uri, title: /progress screen/, screen: /progress screen/, other: /use get_sales_summary instead/ },
   ];
 
   async function listedTools() {

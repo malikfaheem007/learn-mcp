@@ -44,6 +44,12 @@ export const WIDGETS = {
     title: "Order form",
     description: "Shown by open_order_form: a form where the user picks a customer, products and quantities and creates the order themselves.",
   },
+  taskStatus: {
+    name: "task-status",
+    uri: "ui://stockroom/task-status.html",
+    title: "Task status",
+    description: "Shown by generate_sales_report: a progress screen that follows the report through its stages, then shows the finished report.",
+  },
 } as const satisfies Record<string, Widget>;
 
 export function registerWidgets(server: McpServer): void {
