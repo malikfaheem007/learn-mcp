@@ -9,6 +9,7 @@ import { registerDraftTools } from "./draft-tools";
 import { consumeImportQueues } from "./import-consumer";
 import { registerImportTools } from "./import-tools";
 import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
+import { registerReportTools } from "./report-tools";
 import { registerSalesTools } from "./sales-tools";
 import { registerSearchTools } from "./search-tools";
 import { stockroomSkills } from "./skills";
@@ -103,6 +104,7 @@ function buildServer(request: McpRequestContext): McpServer {
   registerSearchTools(server, ctx);
   registerDraftTools(server, ctx);
   registerImportTools(server, ctx);
+  registerReportTools(server, ctx);
 
   // The screens (MCP Apps) that tools can show their results in.
   registerWidgets(server);

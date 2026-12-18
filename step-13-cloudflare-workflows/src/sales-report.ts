@@ -161,9 +161,11 @@ export type ReportSummary = Omit<ReportTotals, "top_products" | "top_customers">
 
 export type StoppedStatus = "refused" | "expired" | "failed";
 
+export type UnfinishedStatus = "building" | "awaiting_approval";
+
 // Records a new report, or finds the unfinished one this person already has for
 // that year: the same question asked twice is one run, not two.
-export async function beginReport(db: Db, orgId: string, userId: string, year: number): Promise<{ reportId: string; isNew: boolean }> {
+export async function beginReport(db: Db, orgId: string, userId: string, year: number): Promise<{ reportId: string; isNew: boolean; status: UnfinishedStatus }> {
   const made = await db.query<{ report_id: string }>(
     `INSERT INTO reports (org_id, report_id, started_by, year)
      VALUES ($1, gen_random_uuid(), $2, $3)
@@ -171,15 +173,15 @@ export async function beginReport(db: Db, orgId: string, userId: string, year: n
      RETURNING report_id`,
     [orgId, userId, year],
   );
-  if (made.rows[0]) return { reportId: made.rows[0].report_id, isNew: true };
-  const found = await db.query<{ report_id: string }>(
-    `SELECT report_id FROM reports
+  if (made.rows[0]) return { reportId: made.rows[0].report_id, isNew: true, status: "building" };
+  const found = await db.query<{ report_id: string; status: UnfinishedStatus }>(
+    `SELECT report_id, status FROM reports
       WHERE org_id = $1 AND started_by = $2 AND year = $3 AND status IN ('building', 'awaiting_approval')`,
     [orgId, userId, year],
   );
   // It finished between the two statements: the caller can simply try again.
   if (!found.rows[0]) throw new Error("The unfinished report has just finished");
-  return { reportId: found.rows[0].report_id, isNew: false };
+  return { reportId: found.rows[0].report_id, isNew: false, status: found.rows[0].status };
 }
 
 // Writes how far the reading is. It sets values and never adds to them, and

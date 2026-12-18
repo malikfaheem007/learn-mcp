@@ -111,12 +111,14 @@ The book keeps two choices apart (18.9 and 19.7):
   - **What is stored and logged.** Failure reasons are fixed sentences of the server's own, never the file's text. The log has one line per message with IDs and counts, never a row.
   - **Tests.** `test/import-consumer.test.ts` (removal and demotion partway through, the same message twice, another company's import) and section 6 of `test/tenancy/cross-tenant.test.ts` (messages that mix the two companies).
 - **Sales reports** (`reports`, migration `0013`, step 13). One company table under the same policy as the rest, with one row per report. The connector can't delete from it.
+  - **Starting one** (`start_sales_report`, `src/report-tools.ts`). Any member may start one. The company and user come from the tenant context; the only input is the year. The row is written first, then the run is created with the report's ID as its run ID, so asking again for the same year finds the same run.
   - **In the Workflow.** A run is started with the `TenantEnvelope`, the report ID and the year. It carries no role.
   - **In every step** (`src/report-workflow.ts`). The step rebuilds the tenant context with `resumeTenant`, so the membership and the database are read again, and works inside `forTenant`. If the person who started the report has left, the run stops, the report is marked `refused` with a reason, and nothing is saved.
   - **Whose report it is.** Every update also names the report's company and the person who started it. A run given another company's or a colleague's report ID finds no such report, and changes nothing.
   - **What Cloudflare stores.** Each step's result is kept by Workflows and shown in the dashboard, so it holds only IDs and totals. Customer and product names go straight from Neon into the saved report. Errors passed on are fixed sentences, never the database's text.
   - **The server's own bookkeeping.** Marking a report as refused or failed runs for no person, through `resumeCompany`, as for imports.
-  - **Tests.** `test/report-workflow.test.ts` (removal at each point, another company's report, a dedicated company) and matrix 3e of `test/data-matrix.test.ts`.
+  - **Who may read it** (`get_report_status`). The run ID is looked up in Neon first, inside the caller's company, and Cloudflare is asked about the run only after the company's own row is found. Until it is published, a report is shown to the person who started it and to the company's admins; after that, to everyone in the company. Anything else, including another company's run ID, gets the same answer as an ID that doesn't exist.
+  - **Tests.** `test/report-workflow.test.ts` (removal at each point, another company's report, a dedicated company), `test/report-tools.test.ts` (who sees which report), matrix 3e of `test/data-matrix.test.ts`, and section 2 of `test/tenancy/cross-tenant.test.ts` (B's real run ID).
 
 ## Where the server touches company data, and how each gets the tenant context
 

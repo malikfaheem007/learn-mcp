@@ -68,7 +68,12 @@ async function seedReport(db: Client, org: string, startedBy: string, product: s
   await db.query(
     `INSERT INTO reports (org_id, report_id, started_by, year, status, pages_done, pages_total, summary)
      VALUES ($1, gen_random_uuid(), $2, 2001, 'awaiting_approval', 1, 1, $3::jsonb)`,
-    [org, startedBy, JSON.stringify({ totals: { orders: 1, units: 5, revenue: "495.00" }, top_products: [{ product_id: 1, product }] })],
+    [org, startedBy, JSON.stringify({
+      totals: { orders: 1, units: 5, revenue: "495.00", customers: 1, products: 1 },
+      by_month: [{ month: "2001-03", orders: 1, units: 5, revenue: "495.00" }],
+      top_products: [{ product_id: 1, product, orders: 1, units: 5, revenue: "495.00", share_percent: 100 }],
+      top_customers: [],
+    })],
   );
 }
 

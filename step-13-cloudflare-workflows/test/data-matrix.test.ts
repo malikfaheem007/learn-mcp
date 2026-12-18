@@ -359,6 +359,16 @@ const CALLS: Record<string, Call[]> = {
     // An ID that isn't one of theirs; B's real ID is tried in test/tenancy/.
     { args: { import_id: "00000000-0000-4000-8000-000000000000" }, own: (r) => JSON.stringify(r).includes("no import with this ID") },
   ],
+  start_sales_report: [{ args: { year: 2026 }, own: (r) => notError(r) && r.structuredContent?.status === "started" }],
+  get_report_status: [
+    {
+      args: {},
+      before: () => callTool(A, "start_sales_report", { year: 2025 }),
+      own: (r) => notError(r) && r.structuredContent?.year === 2025 && r.structuredContent?.started_by_you === true,
+    },
+    // An ID that isn't one of theirs; B's real ID is tried in test/tenancy/.
+    { args: { run_id: "00000000-0000-4000-8000-000000000000" }, own: (r) => JSON.stringify(r).includes("no report with this ID") },
+  ],
   // B has a document with the same ID: A's call must add A's own, not replace B's.
   add_policy_document: [
     {

@@ -84,6 +84,7 @@ const WRITE_CALLS: Record<string, Record<string, unknown>> = {
   clear_draft: {},
   submit_draft: {},
   bulk_import_orders: { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-01,someone@example.com,Tea,1,10" },
+  start_sales_report: { year: 2025 },
 };
 
 describe("every write tool checks the limit first", () => {

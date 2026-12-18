@@ -219,6 +219,15 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
         own: (r) => notError(r) && r.structuredContent?.total_rows === 1,
       },
     ],
+    // The same year in both companies: each gets a report of its own.
+    start_sales_report: [{ args: { year: 2026 }, own: (r) => notError(r) && r.structuredContent?.status === "started" }],
+    get_report_status: [
+      {
+        args: {},
+        before: async () => callWithToken(await tokenOf(isA ? A : B), "start_sales_report", { year: 2025 }),
+        own: (r) => notError(r) && r.structuredContent?.year === 2025,
+      },
+    ],
     // Each company adds a document with the same ID: each must get its own,
     // as a new document, never replacing (or seeing) the other's.
     add_policy_document: [
@@ -242,6 +251,7 @@ const TOOL_NAMES = [
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
   "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders", "get_import_status",
+  "start_sales_report", "get_report_status",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {
@@ -306,6 +316,14 @@ describe("2. guessed IDs and cursors", () => {
     const bs = await callWithToken(await tokenOf(A), "get_import_status", { import_id });
     expect(bs.isError).toBe(true);
     expect(bs).toEqual(await callWithToken(await tokenOf(A), "get_import_status", { import_id: crypto.randomUUID() }));
+  });
+
+  it("answers B's real report run ID exactly as an ID nobody has, though B's admin can read it", async () => {
+    const { run_id } = (await callWithToken(await tokenOf(B), "start_sales_report", { year: 2024 })).structuredContent as { run_id: string };
+    expect((await callWithToken(await tokenOf(B), "get_report_status", { run_id })).structuredContent).toMatchObject({ run_id });
+    const bs = await callWithToken(await tokenOf(A), "get_report_status", { run_id });
+    expect(bs.isError).toBe(true);
+    expect(bs).toEqual(await callWithToken(await tokenOf(A), "get_report_status", { run_id: crypto.randomUUID() }));
   });
 
   it("refuses B's list_orders cursor, and shows nothing of B's with it", async () => {

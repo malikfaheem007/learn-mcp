@@ -15,6 +15,7 @@ import { beginImport, giveUpRows, saveRows, stopImport } from "../src/order-impo
 import { searchPolicies, searchProducts } from "../src/search";
 import { readPlaybook, writePlaybook } from "../src/playbook";
 import { addUp, beginReport, readPage, recordProgress, saveReport, stopReport, yearScope } from "../src/sales-report";
+import { findReport } from "../src/report-status";
 import { readSettings, writeSettings } from "../src/settings";
 import { LEAK, seedTwoCompanies } from "./fixtures";
 import { newIdentity } from "./helpers";
@@ -153,6 +154,11 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
     expect(await stopReport(db, A, reportId, "expired", "query check")).toBe(true);
     return rows;
   },
+  "get_report_status (A's latest, as an admin)": async (db) => {
+    const own = await findReport(db, A, "fixture", true, null);
+    expect(own).toMatchObject({ year: 2001, mine: true });
+    return own;
+  },
   "view_draft": (db) =>
     draftDetails(db, A, { customer_id: 77, order_date: null, lines: [{ product_id: 1, quantity: 2 }, { product_id: 77, quantity: 1 }], version: 1, updated_at: 0 }),
 };
@@ -210,9 +216,12 @@ describe("the query check (RLS out of the way)", () => {
         await recordProgress(db, A, "Zebra-reporter", id, 1, 1),
         await saveReport(db, A, "Zebra-reporter", id, addUp(2026, [])),
         await stopReport(db, A, id, "refused", "x"),
+        // get_report_status, as an admin of A, and even as B's starter's ID.
+        await findReport(db, A, "fixture", true, id),
+        await findReport(db, A, "Zebra-reporter", true, id),
       ];
       return { tried, unchanged: JSON.stringify(await reportOfB()) === JSON.stringify(before) };
     });
-    expect(result).toEqual({ tried: [false, false, false], unchanged: true });
+    expect(result).toEqual({ tried: [false, false, false, null, null], unchanged: true });
   });
 });
