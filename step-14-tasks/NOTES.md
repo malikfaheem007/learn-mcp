@@ -55,7 +55,45 @@ to November 2026 (60 orders).
 
 ## Test results
 
-(To fill in after testing in Claude and ChatGPT.)
+Tested on 2026-12-18, one account in each client, each in its own company with
+a copy of the demo sales.
+
+**Claude (claude.ai)** (`claude.png`)
+
+- Claude used the fallback, not Tasks: `generate_sales_report` answered with a
+  run ID, and no size form appeared. So the plain two-call way was tested here.
+- 1. Start and watch: the TaskStatus widget showed the three stages ticked, a
+  full bar, then the report: 1,703,715.00 revenue, 60 orders, 2,932 units, 8
+  customers, best month September 2026, and the top products and customers.
+- 2. Confirm: for January 2025 to November 2026 the widget said "covers 23
+  months and 60 orders … Nothing has started yet" with **Build it**. Pressing
+  Build it started the report, and the widget followed it to the finished
+  report. When I then said yes in the chat, the server gave back the same report
+  ("already built") instead of starting a second one.
+- 3. Cancel: for February 2025 to November 2026 I said no. Nothing started, and
+  no report was recorded.
+- 4. Retrieve: in a new chat, "Show the status of my latest sales report" gave
+  the January 2025 to November 2026 report, waiting for approval. Claude also
+  said it wasn't the one I had just declined.
+
+**ChatGPT (ChatGPT Plugins)** (`chatgpt.png`)
+
+- ChatGPT also used the fallback (no Tasks).
+- My first sign-in from ChatGPT made a new account in a new company with no
+  sales. The report failed with "Your company has no orders in that period, so
+  there is nothing to report", and the widget marked the stage where it stopped.
+  A 21-month report there showed the size question with 0 orders. After copying
+  the demo sales into that company too:
+- 1. Start and watch: the widget showed the stages ticked and the same report
+  (60 orders, 1,703,715.00). As an admin of that company I then approved it,
+  and it was published.
+- 5. Another company: asking for the status of the Claude account's report
+  (another company's run ID) gave "There is no report with this ID that you can
+  see in this company."
+
+**Not testable in these clients:** the `input_required` form, `tasks/update` and
+`tasks/cancel`, because neither client used Tasks on 2026-12-18. The tests in
+`test/report-tasks.test.ts` and `test/tenancy/cross-tenant.test.ts` cover them.
 
 ## Tests
 
@@ -73,5 +111,6 @@ to November 2026 (60 orders).
 
 ## Reflection
 
-(Three lines in my own words: what I learned, what was hard and how I got past
-it, and what I will learn next on my own.)
+- **Seekha:** Task ID wapas milta hai aur kaam peeche chalta rehta hai. Tool ko report banne tak rukna nahi parta.
+- **Mushkil:** ChatGPT mein sign in par "This site can't be reached" aaya. Chrome ki doosri window mein "secure DNS" off karna para.
+- **Aage:** Agla step 15, Events: server khud client ko bataye ke kuch hua, maslan "report tayyar ho gayi"
