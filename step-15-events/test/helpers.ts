@@ -71,9 +71,9 @@ export async function rpcAs(
   identity: Identity,
   method: string,
   params: Record<string, unknown>,
-  { tasks = true }: { tasks?: boolean } = {},
+  { tasks = true, events = false }: { tasks?: boolean; events?: boolean } = {},
 ): Promise<RpcAnswer> {
-  return rpcVia((request) => callMcpAs(identity, request), method, params, tasks);
+  return rpcVia((request) => callMcpAs(identity, request), method, params, { tasks, events });
 }
 
 // The same, with a real bearer token through the Worker's own sign-in check,
@@ -86,12 +86,25 @@ export async function rpcWithToken(token: string, method: string, params: Record
     },
     method,
     params,
-    true,
+    { tasks: true, events: true },
   );
 }
 
-async function rpcVia(send: (request: Request) => Promise<Response>, method: string, params: Record<string, unknown>, tasks: boolean): Promise<RpcAnswer> {
-  const capabilities = tasks ? { extensions: { "io.modelcontextprotocol/tasks": {} } } : {};
+// The extensions the test client says it supports: Tasks (step 14) and
+// Events (step 15).
+type ClientExtensions = { tasks: boolean; events: boolean };
+
+async function rpcVia(
+  send: (request: Request) => Promise<Response>,
+  method: string,
+  params: Record<string, unknown>,
+  { tasks, events }: ClientExtensions,
+): Promise<RpcAnswer> {
+  const extensions = {
+    ...(tasks ? { "io.modelcontextprotocol/tasks": {} } : {}),
+    ...(events ? { "io.modelcontextprotocol/events": {} } : {}),
+  };
+  const capabilities = tasks || events ? { extensions } : {};
   const body = {
     jsonrpc: "2.0",
     id: 1,
@@ -112,7 +125,7 @@ async function rpcVia(send: (request: Request) => Promise<Response>, method: str
     "MCP-Protocol-Version": PROTOCOL_2026,
     "Mcp-Method": method,
   });
-  // Mcp-Name mirrors the tool's name, or the task's ID for tasks/*.
+  // Mcp-Name mirrors the tool's or event's name, or the task's ID for tasks/*.
   const name = params.name ?? params.taskId;
   if (typeof name === "string") headers.set("Mcp-Name", name);
   const response = await send(new Request("http://localhost/mcp", { method: "POST", headers, body: JSON.stringify(body) }));

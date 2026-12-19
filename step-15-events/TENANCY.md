@@ -132,6 +132,17 @@ The book keeps two choices apart (18.9 and 19.7):
   - **Fallback.** A client that doesn't declare the Tasks extension on the request gets the `run_id` answer, and follows it with `get_report_status` under the rules above.
   - **Tests.** `test/report-tasks.test.ts` (the task lifecycle, the same not-found for another company's and a colleague's task on get, update and cancel, a removed starter's answer, a cancel that terminates the run), `test/report-workflow.test.ts` (an answer from another user or company, a starter removed with no answer, 24 hours with no answer), and the `tasks/get` lookup in `test/query-check.test.ts`.
 
+## Events (step 15)
+
+Two event types, `order.created` and `sales.threshold_reached`, defined in `src/events.ts` (prompt 3):
+
+- **An event belongs to one company.** It is only ever listed or delivered to members of the company it happened in.
+- **The payload names no company or person.** It holds an order number, a customer's name, amounts and a month: no `org_id`, no user ID, no email, phone or address. The tenant envelope (`orgId`, `userId`, `requestId`) travels with the event inside the server only. The tests check that every payload schema refuses any other field.
+- **No argument picks a company.** Both events' subscription arguments are strict, so an `org_id` argument is refused, as it is on the tools. The company comes from the token, as everywhere else.
+- **`events/list` is the same for every caller.** Every member may subscribe to both events, so the list leaks nothing about the company.
+
+Still to come (prompt 4): the outbox table under RLS, delivery only to subscribers in the same company, and a membership re-check before every delivery.
+
 ## Where the server touches company data, and how each gets the tenant context
 
 **The rule (book 18.10):** the company comes only from the verified token. It never comes from a header, the address, a tool input or anything the model writes. No tool takes an `org_id` or `user_id` as input (checked: none of the seven tools' input schemas has one).

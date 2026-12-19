@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createAuth } from "./auth";
 import { registerCompanyTools } from "./company-tools";
 import { registerDraftTools } from "./draft-tools";
+import { registerEvents } from "./events";
 import { consumeImportQueues } from "./import-consumer";
 import { registerImportTools } from "./import-tools";
 import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
@@ -107,6 +108,10 @@ function buildServer(request: McpRequestContext): McpServer {
   registerImportTools(server, ctx);
   registerReportTools(server, ctx);
   registerReportTasks(server, ctx);
+
+  // The events (step 15): events/list, and the capability that tells
+  // clients they exist (src/events.ts).
+  registerEvents(server);
 
   // The screens (MCP Apps) that tools can show their results in.
   registerWidgets(server);
