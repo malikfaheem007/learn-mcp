@@ -34,3 +34,11 @@ Checks after the copy: `npm ci`, the typecheck, and the full suite (42 files,
 869 tests). Five tests in three files failed on dropped Neon connections
 ("Connection terminated unexpectedly", "proxy request failed"); those three
 files passed on a rerun (249 of 249).
+
+## Threat model (prompt 2)
+
+`SECURITY.md` lists the assets, the attackers, the entry points, what
+already holds, and twelve risks ranked by likelihood and impact, each with
+the prompt of this step that fixes it. No code changed. The top three:
+indirect prompt injection that leads to a write, destructive tools with no
+confirmation the server enforces, and tokens with no scopes.

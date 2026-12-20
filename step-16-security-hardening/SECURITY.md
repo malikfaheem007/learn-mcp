@@ -1,0 +1,107 @@
+# Stockroom MCP server: threat model (step 16)
+
+This is the threat model for the `learn-mcp-step-16` server: what we protect,
+from whom, where an attack can come in, and the risks ranked. It was written
+from a review of the whole server (tools, resources, widgets, skills, the
+Tasks and Events methods, Durable Objects, queues and the Workflow). It
+changes no code. Each risk names the prompt of this step that fixes it, and
+later prompts add the fix and the test that proves it.
+
+Sources:
+
+- [MCP security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices)
+- [MCP authorization: security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations)
+- [MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)
+- [Multi round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr)
+- [OWASP LLM01, prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)
+
+## 1. The system in one paragraph
+
+One Cloudflare Worker serves the sign-in pages, Better Auth (`/api/auth/*`
+and `/.well-known/*`) and MCP at `/mcp`. Every `/mcp` call carries an OAuth
+access token. The Worker checks the token, then reads the caller's company
+and role again from D1 (`src/tenant.ts`). Business data lives in Neon behind
+Hyperdrive, with row-level security forced on every table and the company
+set per transaction (`src/db.ts`). A shared database serves most companies;
+an enterprise company gets its own. Per-user state lives in Durable Objects:
+drafts and the write limit in `UserState`, webhook subscriptions in
+`CompanyEvents`. Bulk imports and event delivery run on queues. Sales
+reports run on a Workflow, and Tasks track them.
+
+## 2. Assets (what an attacker wants)
+
+| # | Asset | Where it lives | Why it matters |
+| --- | --- | --- | --- |
+| A1 | Each company's business data: orders, customers (names, cities), products, prices, sales totals | Neon, shared or dedicated | The client's core data. A leak to another company ends the product |
+| A2 | The ability to change that data: create orders, import, replace policy documents, publish reports | Write tools, queue consumers, Workflow | Wrong orders or a replaced policy mislead the business |
+| A3 | Membership and roles: who is in a company, who is admin | D1, `invite_member`, `remove_member` | Whoever becomes admin controls everything above |
+| A4 | Tokens and sessions: access tokens (1 hour), refresh tokens (30 days), sign-in cookies | Better Auth in D1, the client | A stolen token is a stolen user |
+| A5 | Secrets: `BETTER_AUTH_SECRET` (signs sessions, protects the JWKS keys), each subscriber's `whsec_` webhook secret, Neon owner and connector strings, the Neon API key, the Workers AI token | Cloudflare secrets, the `CompanyEvents` object, git-ignored files on the build machine | Any one of these can mint tokens, forge webhooks or bypass row-level security (the owner role) |
+| A6 | Personal data: member names and emails, customer names | D1, Neon, event payloads | Privacy, and the client's trust |
+| A7 | Money and quota: Workers AI calls, Neon compute, Workflow steps, queue operations | The free plans | Abuse can exhaust them for every company |
+
+## 3. Attackers
+
+| # | Who | What they have |
+| --- | --- | --- |
+| T1 | An outsider on the internet | No account. Can reach every public URL |
+| T2 | Any signed-up user of another company | Sign-up is open, so this costs nothing. A valid token for their own company |
+| T3 | A member of the company: low privilege, curious or leaving | A valid token with the member role |
+| T4 | Someone who writes text the model will read (indirect prompt injection) | A customer or product name in a CSV, a sign-up name (it becomes the company name), a product description, a policy document |
+| T5 | A malicious or compromised client app | A user's token, the ability to send any MCP request, and to alter `requestState` |
+| T6 | A hostile webhook receiver or network | Controls a public URL or its DNS |
+| T7 | Someone with the build machine or a cloud account | The git-ignored `.env*` files, the Cloudflare or Neon dashboard |
+| T8 | The model itself, honestly confused | Every tool the user's token allows. It may call a destructive tool without asking |
+
+## 4. Entry points
+
+| Entry point | Reached by | Checked today |
+| --- | --- | --- |
+| `POST /mcp`: `tools/call`, `resources/*`, `skills/*` | Any client with a token | JWT signature, issuer, audience `<url>/mcp`, expiry (`requireMcpAuth`, `src/index.ts:227-272`); company and role re-read from D1 per request |
+| `/mcp` custom methods: `events/poll`, `events/subscribe`, `events/unsubscribe`, `tasks/get`, `tasks/update`, `tasks/cancel` | Same | Same token check. Subscribe, unsubscribe, update and cancel take a write slot; poll and get don't |
+| `/api/auth/*` and `/.well-known/*` | Anyone | Better Auth: sign-up, sign-in, OAuth (CIMD clients only, PKCE S256, exact redirect URIs, single-use refresh tokens) |
+| `/sign-in`, `/select-company`, `/consent`, `/invitations` | Anyone | Static pages with a nonce CSP and `frame-ancestors 'none'`; values shown with `textContent` |
+| Widgets (`ui://stockroom/*.html`) | The host, in a sandboxed iframe | They call tools through the host with the user's token; React escapes all text |
+| Queue consumers (`order-imports`, its DLQ, `events`) | Cloudflare, from our own producers | The tenant envelope is parsed with Zod; imports re-check the user is still admin before each batch |
+| `SalesReportWorkflow` | Our own tools, or anyone with the Cloudflare account | Params and events parsed with Zod; starter and approver re-checked before each step and before publishing |
+| Outbound: webhook POSTs, the CIMD fetch, DNS over HTTPS, Workers AI | Our own code | Webhooks: https, a host name (not an IP), every resolved address public, checked again before each POST, no redirects |
+
+## 5. What already holds (keep it that way)
+
+- **The company comes only from the verified token** (`org_id`, set at consent after a membership check). No tool, resource or method takes a company or user ID as input. Membership and role are read again from D1 on every request, so removal or demotion applies on the next call.
+- **Row-level security is forced** on every business table, through a connector role without `BYPASSRLS`. The company is set per transaction, and Hyperdrive caching is off. The cross-tenant suite (`test/tenancy/cross-tenant.test.ts`) proves it for tools, Durable Objects, queues, the Workflow, Tasks and Events.
+- **No token passthrough.** The user's token stays in `authInfo` and is never sent to Neon, Workers AI or a webhook. Those use their own credentials.
+- **Not a proxy, so no confused deputy.** The server is its own authorization server and doesn't forward consent to a third party.
+- **Errors leak no data.** `logFailure` logs only Postgres error codes and names, and webhook failures are reported as categories.
+- **A write limit** of 20 writes a minute per user per company (`UserState`) covers every write tool.
+
+## 6. Top risks, ranked
+
+Rank is likelihood times impact for this server today. The **Fix** column
+says which prompt of step 16 deals with it.
+
+| Rank | Risk | Attacker | Likelihood / impact | Today | Fix |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **Indirect prompt injection leads to a write.** Text an outsider can write (a customer or product name in a CSV, a product description, a sign-up name that becomes a company name) reaches the model unmarked through `list_orders`, `answer_business_question`, `find_products`, report summaries, `list_company_members` and the order form's `updateModelContext`. An instruction hidden there could make the model call `create_order`, `invite_member` (as admin) or `add_policy_document` | T4, T8 | High / high | Marked as data only for policy passages, the playbook and event customer names. `markdownTable` escapes only `\|` | Prompt 5: one helper that marks all such text as untrusted data. Prompt 4: a server-enforced confirmation for consequential writes. Test: an injected name in a CSV can't cause a write |
+| 2 | **Destructive or irreversible actions with no confirmation the server enforces.** `remove_member` has a `confirm` argument that the model itself can set; `clear_draft`, `add_policy_document` (replaces a document), `bulk_import_orders` ("can't be undone"), `approve_report` (publishes to the whole company), `invite_member` with role admin and `tasks/cancel` rely on the tool description alone | T8, T4, T5 | High / high | Only `generate_sales_report` asks through `input_required`, and only for long periods | Prompt 4: form-mode elicitation that says exactly what will happen and asks for the order number or a named word. A `requestState` sealed with an HMAC key kept as a Worker secret, bound to company, user, tool, arguments and a short expiry. A two-call fallback for clients without elicitation. Tests for each refusal, including a replay from another company |
+| 3 | **No scopes: every token can do everything the role allows.** A token taken from one client app is good for every tool, writes included, for an hour, and its refresh token for 30 days. Our own 403 carries no `WWW-Authenticate`, so a client can't ask for more | T5 | Medium / high | `authInfo.scopes` is filled in and read nowhere | Prompt 3: a scope per tool (read, write, admin), checked with the SDK's `requireScopes`, a 403 with `insufficient_scope` and the scope needed, issuer, audience and expiry checks kept and tested, and no token passed on |
+| 4 | **Webhooks as a way out for company data.** Any member can subscribe any public https URL and then receives every `order.created` (customer name, total) and `sales.threshold_reached` for the whole company. Subscribers' `whsec_` secrets are stored in plain text in the `CompanyEvents` object. A DNS rebinding between our check and the POST is only stopped by Cloudflare | T3, T6 | Medium / high | URL checks, endpoint verification, membership re-checked before each delivery, limits per user and company | Prompt 3: subscribing needs its own scope. Prompt 6: subscriptions in the audit log, and how to rotate. The rebinding gap stays documented (`TENANCY.md`) |
+| 5 | **Abuse of unmetered calls.** No limit on read tools, including the two that call Workers AI (`search_sales_policy`, `find_products`), or on `events/poll`, `tasks/get` and `list_company_members`. The sign-in endpoints use Better Auth's defaults. One user can spend the free quota for every company | T2, T3, T5 | High / medium | Write limit only | Prompt 6: per-user limits on the costly reads and polls, with the Cloudflare rate-limiting binding or `UserState`, and a clear error with a retry time |
+| 6 | **No audit trail.** Nothing records who called which tool, when, and with what result, so after an incident we can't say who did what | T3, T5, T8 | High / medium | Only `updated_by`, `started_by` and `approved_by` columns on some rows | Prompt 6: an audit log of tool calls (company, user, tool, time, result), with no secrets, arguments or full personal data, under row-level security |
+| 7 | **Loose inputs.** `tasks/get`, `tasks/update` and `tasks/cancel` take an unbounded `taskId` string. `bulk_import_orders.csv` allows 1,000,000 characters at the schema (the real limit is 100 KB), `add_policy_document.text` 60,000 (real 20,000). The sign-up name has no length limit on the server, and `invite_member` accepts a loose email | T1, T2, T5 | Medium / low to medium | Later checks catch most of these, after the schema has accepted the input | Prompt 5: tighten each schema to the real limit, and add tests at the edges |
+| 8 | **Authority at run time drifts.** Background work runs after the request that started it. Imports and the Workflow re-check the user today, and the event consumer re-checks each subscriber. The import dead-letter consumer and the `CompanyEvents` alarm act with no person behind them and aren't named as a service identity | T3 | Low / high | Re-checks in place, tested in steps 12 to 15 | Prompt 5: review every consumer, step and handler; name the no-person jobs as a service identity with the least scope; tests for a removal and a demotion mid-run |
+| 9 | **Widget trust.** Widgets render with React (escaped), but set no CSP in `_meta`, so the host's default applies. The order form puts customer and product names into the model's context | T4 | Low / medium | React escaping, no `dangerouslySetInnerHTML` in our code | Prompt 5: an explicit CSP with no outside connections, and the untrusted marker on text sent to the model |
+| 10 | **Secrets handling.** How to rotate `BETTER_AUTH_SECRET`, the new HMAC key, the connector passwords and the Neon API key isn't written down. The owner connection strings and the Neon API key sit in git-ignored files on the build machine | T7 | Low / high | Nothing is committed or logged; deploy secrets go through a file that is deleted at once | Prompt 6: confirm no secret in code, logs, errors or results; a rotation runbook for each secret |
+| 11 | **A cross-tenant leak comes back.** A new tool or query that skips `forTenant`, or a key not built with the tenant helpers, would undo the strongest guarantee we have | T2 | Low / critical | Forced row-level security, tenant from the token, cross-tenant suite | Every prompt: the cross-tenant suite stays green, and every new tool and table is added to it |
+| 12 | **OAuth weaknesses.** Mix-up, open redirect, code theft and stolen refresh tokens | T1, T5 | Low / high | CIMD only (no dynamic registration), exact redirect URIs, PKCE S256, single-use refresh tokens, audience bound to `/mcp` | Prompt 3: tests that a token for another audience, another issuer or an expired token is refused with 401 |
+
+**Accepted for now.** Sign-up is open and every new user gets a company of
+their own as admin. That is the product (self-serve SaaS), and risks 3 and 5
+limit what a fresh account can do. Removal applies from the next call, not
+mid-call. A settings change can take up to a minute to reach every request,
+because of the KV cache.
+
+## 7. What prompts 3 to 7 will add here
+
+For each risk above, the later prompts fill in the fix as built and the test
+that proves it, so this table becomes the evidence: risk, fix, test.
