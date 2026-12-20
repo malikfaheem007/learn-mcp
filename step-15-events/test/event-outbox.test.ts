@@ -89,6 +89,7 @@ describe("order.created", () => {
     expect(OrderCreatedData.parse(added[0]!.data)).toEqual({
       order_no: order.order_no,
       order_date: order.order_date,
+      customer_id: customer,
       customer: "Quetta Grocers",
       units: 1,
       order_total: order.order_total,

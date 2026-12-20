@@ -32,6 +32,7 @@ const typesOf = (answer: { result?: Record<string, unknown> }) => answer.result?
 const ORDER: OrderCreatedData = {
   order_no: "SO-1061",
   order_date: "2026-12-19",
+  customer_id: 7,
   customer: "Quetta Grocers",
   units: 12,
   order_total: "12500.00",
@@ -83,7 +84,7 @@ describe("events/list", () => {
 
   it("describes small payloads with IDs and amounts, and no personal data", async () => {
     const [order, threshold] = typesOf(await listEvents());
-    expect(Object.keys(order!.payloadSchema.properties).sort()).toEqual(["currency", "customer", "order_date", "order_no", "order_total", "units"]);
+    expect(Object.keys(order!.payloadSchema.properties).sort()).toEqual(["currency", "customer", "customer_id", "order_date", "order_no", "order_total", "units"]);
     expect(Object.keys(threshold!.payloadSchema.properties).sort()).toEqual(["currency", "month", "order_no", "threshold", "total"]);
     for (const type of [order!, threshold!]) {
       // Every field is always there, and no other field ever is.

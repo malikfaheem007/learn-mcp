@@ -25,7 +25,7 @@ export type EventCause = Pick<TenantEnvelope, "userId" | "requestId">;
 // cents, so totals are compared exactly, never as floating point.
 const cents = (amount: string): bigint => BigInt(amount.replace(".", ""));
 
-type OrderRow = { order_no: string; order_date: string; customer: string; units: number; order_total: string; month_start: string };
+type OrderRow = { order_no: string; order_date: string; customer_id: string; customer: string; units: number; order_total: string; month_start: string };
 
 // Writes order.created for each order, and sales.threshold_reached for each
 // month those orders took past the company's monthly target.
@@ -49,7 +49,7 @@ export async function recordOrderEvents(
 
   // The orders as the payload names them, in the order they were created.
   const { rows: orders } = await db.query<OrderRow>(
-    `SELECT o.order_no, o.order_date::text AS order_date, c.name AS customer,
+    `SELECT o.order_no, o.order_date::text AS order_date, o.customer_id::text AS customer_id, c.name AS customer,
             sum(i.quantity)::int AS units,
             sum(i.quantity * i.unit_price)::numeric(14,2)::text AS order_total,
             date_trunc('month', o.order_date)::date::text AS month_start
@@ -57,7 +57,7 @@ export async function recordOrderEvents(
        JOIN customers c ON c.org_id = o.org_id AND c.customer_id = o.customer_id
        JOIN order_items i ON i.org_id = o.org_id AND i.order_id = o.order_id
       WHERE o.org_id = $1 AND o.order_id = ANY ($2::bigint[])
-      GROUP BY o.order_id, o.order_no, o.order_date, c.name
+      GROUP BY o.order_id, o.order_no, o.order_date, o.customer_id, c.name
       ORDER BY o.order_id`,
     [orgId, orderIds],
   );
@@ -82,6 +82,7 @@ export async function recordOrderEvents(
     OrderCreatedData.parse({
       order_no: o.order_no,
       order_date: o.order_date,
+      customer_id: Number(o.customer_id),
       customer: o.customer.slice(0, 200),
       units: o.units,
       order_total: o.order_total,

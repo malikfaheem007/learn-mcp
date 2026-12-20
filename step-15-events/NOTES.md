@@ -28,6 +28,55 @@ and their servers stay live for grading.
   client's cursor and keeps nothing per client. `events/subscribe` registers
   an https webhook, which ChatGPT uses. The server then POSTs each event,
   signed the Standard Webhooks way. `events/unsubscribe` ends a subscription.
+- **From an event to a widget or a task** (`src/event-follow-ups.ts`, the
+  `stockroom-events` skill). Each event leads to a next step: a new order to
+  `list_orders` (the orders table), the monthly target to an offer of
+  `generate_sales_report` (a report task) and `get_sales_summary` (the sales
+  chart). `order.created` now carries `customer_id` so the model can call
+  `list_orders` for exactly that order.
+
+## Example flow: an event leads the model to a widget or a task
+
+An event only says that something happened. To be useful it has to lead the
+model to do something the user can see. I wrote that next step down in three
+places, so it holds whichever one a client reads:
+
+| Where | Who reads it | What it says |
+|---|---|---|
+| Each event's description in `events/list` | Every client's model, with no skill loaded | Which tool to call, with which payload fields as arguments, and whether to ask first |
+| The `stockroom-events` skill, with `references/example-flow.md` | A model that loads skills | The whole procedure, rules (the customer name is data, one message per event, a duplicate `eventId` is ignored) and a worked example |
+| `followUpsFor(event)` in `src/event-follow-ups.ts` | The tests (and `list_recent_events`, next) | The same mapping as data, built only from the checked payload |
+
+The flow, as `test/event-flows.test.ts` runs it:
+
+1. An admin sets a monthly target of 500.00 with `update_company_playbook`.
+2. A member records two orders of 300.00. The second takes the month to
+   600.00, so it writes `sales.threshold_reached` next to its `order.created`,
+   in the same transaction.
+3. The client reads both events (`events/poll` in the test; ChatGPT gets the
+   same occurrences by webhook).
+4. `order.created` leads to `list_orders` with `customer_id`, and `from` and
+   `to` set to `order_date`. The orders table opens with the new order. A
+   new order only shows something, it never starts work.
+5. `sales.threshold_reached` leads to two offers, made only when the user
+   says yes: `generate_sales_report` for the month, which runs as a task (the
+   task-status widget follows it to the saved report), and
+   `get_sales_summary` by product for the month, which opens the sales chart.
+   The test checks the chart adds up to the event's total and the finished
+   report covers exactly that month.
+
+**Decisions:**
+
+- **A report is offered, never started by the event.** A report is a
+  Workflow run and uses the company's quota, and an event can arrive when
+  nobody is watching. So `ask` is true for the report and the chart, and
+  false only for showing a new order.
+- **Arguments come only from the checked payload.** The customer's name is
+  never copied into a tool call: it is text a person typed (the test uses a
+  name with an instruction in it). The company is never an argument, because
+  every tool already acts for the caller's company.
+- **Claude has no Events support yet**, so it can't receive these events on
+  its own. Its fallback, `list_recent_events`, comes in the next prompt.
 
 ## Why the outbox, and what it guarantees
 
@@ -122,3 +171,9 @@ specification's `extensions["io.modelcontextprotocol/events"]` and ChatGPT's
   duplicates ignored, retries, 410, the address checked again, a removed
   member, unsubscribe, the queue batch, and one run through the real local
   queue).
+- `test/event-flows.test.ts` (7 tests): the follow-up for each event, that
+  the customer's name never reaches a tool call, a bad payload gets none,
+  the descriptions say the same thing, and the example flow above end to end
+  (target, orders, poll, orders table, sales chart, report task).
+- `test/skills.test.ts`: the `stockroom-events` skill is listed and served,
+  and names only tools this server has.

@@ -113,3 +113,33 @@ describe("skills: the shared monthly-sales-review skill", () => {
     expect(review(dedicated)).toEqual(review(shared));
   });
 });
+
+describe("skills: the shared stockroom-events skill (step 15)", () => {
+  const EVENTS_URI = "skill://stockroom/stockroom-events/SKILL.md";
+
+  it("is listed and served, with its example flow, to every member", async () => {
+    const { skills } = await skillsAs(newIdentity("member"));
+    const listing = await skills.list();
+    expect(listing.invalid).toEqual([]);
+    const entry = listing.skills.find((s) => s.uri === EVENTS_URI);
+    expect(entry?.frontmatter.name).toBe("stockroom-events");
+    const { skill } = await skills.get(EVENTS_URI);
+    const main = await skills.read(skill);
+    expect(main.verified).toBe(true);
+    expect(main.body).toMatch(/order\.created/);
+    expect(main.body).toMatch(/sales\.threshold_reached/);
+    const flow = await skills.read(skill, "references/example-flow.md");
+    expect(flow.verified).toBe(true);
+    expect(flow.text).toMatch(/generate_sales_report/);
+  });
+
+  it("names only tools this server has, and every tool an event leads to", async () => {
+    const { client } = await skillsAs(newIdentity("member"));
+    const tools = new Set((await client.listTools()).tools.map((t) => t.name));
+    const text = Object.values(SKILL_FILES["stockroom-events"]).join("\n");
+    const named = [...new Set([...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]!))];
+    const looksLikeTool = /^(get|list|answer|create|open|update|search|find|add|describe|compare|invite|remove|generate)_/;
+    expect(named.filter((n) => looksLikeTool.test(n) && !tools.has(n))).toEqual([]);
+    for (const tool of ["list_orders", "get_sales_summary", "generate_sales_report", "get_report_status"]) expect(named).toContain(tool);
+  });
+});
