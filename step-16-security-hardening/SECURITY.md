@@ -101,7 +101,15 @@ limit what a fresh account can do. Removal applies from the next call, not
 mid-call. A settings change can take up to a minute to reach every request,
 because of the KV cache.
 
-## 7. What prompts 3 to 7 will add here
+## 7. Fixes and the tests that prove them
 
-For each risk above, the later prompts fill in the fix as built and the test
-that proves it, so this table becomes the evidence: risk, fix, test.
+Each prompt of step 16 adds its rows here: the risk, the fix as built, and
+the test that proves it.
+
+| Risk | Fix | Proved by |
+| --- | --- | --- |
+| 12. OAuth weaknesses | Every `/mcp` request's token is checked by `requireMcpAuth`: our signature (JWKS), issuer `<url>/api/auth` (now set explicitly), audience exactly `<url>/mcp`, expiry. Anything else is 401, with `resource_metadata` and the scopes to ask for | `test/scopes.test.ts`: a token for another audience, from another issuer, expired, forged or tampered with gets 401 |
+| 3. No scopes | Four scopes (`src/scopes.ts`): `stockroom:read`, `stockroom:write`, `stockroom:events`, `stockroom:admin`. Every `/mcp` request needs read. Each tool names its scope in `TOOL_SCOPES`, and `requireToolScopes` refuses to register a tool without one. The SDK's `requireScopes` checks it before the tool runs: 403 `insufficient_scope` naming the scope. `events/subscribe`, `events/unsubscribe`, `tasks/update` and `tasks/cancel` are checked in the `/mcp` route from the JSON-RPC body, never the `Mcp-Method` header. A client first asks for read, write and events; admin is asked for only when needed (step-up). The consent page lists each scope in plain words | `test/scopes.test.ts`: every tool and method without its scope gets 403 naming it; a read-only token reads but can't write; `TOOL_SCOPES` matches `tools/list` exactly; read-scoped tools are all read-only |
+| 3. Scope is not role | The role is still read from the database on every request. The admin scope lets a client ask; only the admin role lets the person act | `test/scopes.test.ts`: a member with every scope is still refused `list_company_members` |
+| 4. Webhooks (part) | Subscribing to a webhook needs its own scope, `stockroom:events` | `test/scopes.test.ts`: `events/subscribe` without it gets 403 |
+| No token passthrough | The user's token stays in `authInfo`. Neon, Workers AI and webhooks use their own credentials | `test/scopes.test.ts`: every request the Worker makes during a webhook subscription and a tool call is recorded, and none carries the user's token or `BETTER_AUTH_SECRET` |

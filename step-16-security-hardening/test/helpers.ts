@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { expect } from "vitest";
 import { createAuth } from "../src/auth";
 import { callMcpAs } from "../src/index";
+import { STOCKROOM_SCOPES } from "../src/scopes";
 import type { Role, TenantContext } from "../src/tenant";
 
 // Tests act as a tenant context, the same thing the /mcp route builds from a
@@ -180,7 +181,7 @@ export async function tokenFor(claims: Record<string, unknown>): Promise<string>
         iss: baseURL,
         aud: "http://localhost/mcp",
         azp: "https://client.example/oauth/client.json",
-        scope: "openid",
+        scope: ["openid", "offline_access", ...STOCKROOM_SCOPES].join(" "),
         iat: now,
         exp: now + 300,
         ...claims,

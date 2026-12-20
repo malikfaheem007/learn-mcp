@@ -195,8 +195,9 @@ export function consentPage(): Response {
     `<h1>Allow access to your sales data?</h1>
 <p>This app wants to use <strong id="company">your company</strong>'s Stockroom data:</p>
 <p><code id="client"></code></p>
-<p class="muted">Requested access: <span id="scope"></span></p>
-<p class="muted">It will act as you, in this company only. It can read the company's sales, customers and products, and do what your role allows there: record orders, and if you are an admin, change the company's settings and members. Only allow apps you trust.</p>
+<p>It asks to:</p>
+<ul id="scopes"></ul>
+<p class="muted">It will act as you, in this company only, and never do more than your role there allows: only an admin can change settings and members, whatever this app is allowed. Only allow apps you trust.</p>
 <button id="allow" type="button">Allow</button>
 <button id="deny" type="button">Deny</button>
 <p id="error" class="error" role="alert"></p>`,
@@ -204,7 +205,22 @@ export function consentPage(): Response {
 ${COMPANIES}
   const params = new URLSearchParams(location.search);
   document.getElementById("client").textContent = params.get("client_id") || "(unknown app)";
-  document.getElementById("scope").textContent = params.get("scope") || "(none)";
+  // Each scope in plain words (src/scopes.ts). A scope this page doesn't
+  // know is shown as it is, never hidden.
+  const meaning = {
+    "stockroom:read": "Read your company's sales, customers, products and reports",
+    "stockroom:write": "Record orders, use drafts and start reports",
+    "stockroom:events": "Send your company's new orders and targets to a web address the app chooses",
+    "stockroom:admin": "Run the company: members, settings, playbook, policy documents, imports and publishing reports",
+    "offline_access": "Stay connected without asking you to sign in every hour",
+  };
+  const scopeList = document.getElementById("scopes");
+  for (const scope of (params.get("scope") || "").split(" ").filter(Boolean)) {
+    if (["openid", "profile", "email"].includes(scope)) continue; // who you are: shown above
+    const item = document.createElement("li");
+    item.textContent = meaning[scope] || scope;
+    scopeList.appendChild(item);
+  }
   const errorEl = document.getElementById("error");
   // Name the company the token will speak for. (The server decides it; this
   // only shows it.)

@@ -16,6 +16,7 @@ import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./p
 import { registerReportTasks } from "./report-tasks";
 import { registerReportTools } from "./report-tools";
 import { registerSalesTools } from "./sales-tools";
+import { FIRST_SCOPES, methodScopeChallenge, requireToolScopes, SCOPE, STOCKROOM_SCOPES } from "./scopes";
 import { registerSearchTools } from "./search-tools";
 import { stockroomSkills } from "./skills";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
@@ -61,6 +62,10 @@ function tenantOf(request: McpRequestContext): TenantContext {
 function buildServer(request: McpRequestContext): McpServer {
   const ctx = tenantOf(request);
   const server = new McpServer({ name: "learn-mcp-step-16", version: "1.0.0" });
+  // Every tool below must name its OAuth scope (src/scopes.ts). The SDK then
+  // checks the token's scopes before the tool runs, and answers 403
+  // insufficient_scope if one is missing.
+  requireToolScopes(server);
 
   // ---------------------------------------------------------------- tools
 
@@ -144,9 +149,11 @@ const handler = createMcpHandler(buildServer, { route: "/mcp" });
 // chooses, skipping the token check, so the tests can act as several users.
 // It is not reachable over HTTP; requests from outside always go through the
 // /mcp route below, which verifies the token and builds the context first.
-export function callMcpAs(tenant: TenantContext, request: Request): Promise<Response> {
+// The token's scopes default to all four, so tests that aren't about scopes
+// test the role and the data; test/scopes.test.ts passes fewer.
+export function callMcpAs(tenant: TenantContext, request: Request, scopes: string[] = STOCKROOM_SCOPES): Promise<Response> {
   return handler.fetch(request, {
-    authInfo: { token: "test", clientId: "test", scopes: [], extra: { tenant } },
+    authInfo: { token: "test", clientId: "test", scopes, extra: { tenant } },
   });
 }
 
@@ -220,11 +227,21 @@ export default {
       // CORS preflight carries no token; the MCP handler answers it.
       if (request.method === "OPTIONS") return handler(request, env, ctx);
 
-      // Without a valid token for this server (signature, issuer, audience
-      // /mcp, expiry), requireMcpAuth answers 401 with a WWW-Authenticate
-      // header pointing at /.well-known/oauth-protected-resource, which starts
-      // the client's sign-in. With one, it passes us the verified claims.
+      // Without a valid token for this server, requireMcpAuth answers 401
+      // with a WWW-Authenticate header pointing at
+      // /.well-known/oauth-protected-resource, which starts the client's
+      // sign-in, and naming the scopes to ask for. It checks:
+      // - the signature, against our own signing keys (JWKS), so only a token
+      //   this server issued passes;
+      // - the issuer (iss): our own authorization server, /api/auth;
+      // - the audience (aud): exactly this server's /mcp, so a token issued
+      //   for another server, even by us, is refused;
+      // - the expiry (exp): an expired token is refused.
+      // A token without stockroom:read gets 403 insufficient_scope instead.
+      // The token stops here: it is never sent on to Neon, Workers AI or a
+      // webhook, which all use credentials of their own.
       const auth = createAuth(env);
+      const resourceMetadataUrl = `${env.BETTER_AUTH_URL}/.well-known/oauth-protected-resource/mcp`;
       const protectedMcp = requireMcpAuth(
         auth,
         async (req, claims) => {
@@ -249,7 +266,7 @@ export default {
             const headers: HeadersInit =
               status === 401
                 ? {
-                    "WWW-Authenticate": `Bearer error="${error}", resource_metadata="${env.BETTER_AUTH_URL}/.well-known/oauth-protected-resource/mcp"`,
+                    "WWW-Authenticate": `Bearer error="${error}", error_description="${description}", scope="${FIRST_SCOPES.join(" ")}", resource_metadata="${resourceMetadataUrl}"`,
                   }
                 : {};
             return Response.json({ error, error_description: description }, { status, headers });
@@ -259,8 +276,14 @@ export default {
             clientId: typeof claims.azp === "string" ? claims.azp : "",
             scopes: typeof claims.scope === "string" ? claims.scope.split(" ") : [],
             expiresAt: claims.exp,
+            // Lets the SDK's per-tool 403 point the client at the metadata.
+            resourceMetadataUrl,
             extra: { tenant: result.ctx },
           };
+          // events/subscribe, tasks/cancel and the like aren't tools, so the
+          // SDK's per-tool check doesn't see them: checked here instead.
+          const challenge = await methodScopeChallenge(req, authInfo.scopes, resourceMetadataUrl);
+          if (challenge) return challenge;
           // One line per request: which client, which MCP method, and for a
           // tool call or a read, which tool or skill:// / ui:// URI. Never
           // arguments, results or other URIs. It is how `cf observability tail` shows
@@ -269,7 +292,12 @@ export default {
           console.log(JSON.stringify({ event: "mcp.request", org: result.ctx.orgId, client: authInfo.clientId, ...(await mcpCallOf(req)) }));
           return handler.fetch(req, { authInfo });
         },
-        { resource: `${env.BETTER_AUTH_URL}/mcp` },
+        {
+          resource: `${env.BETTER_AUTH_URL}/mcp`,
+          issuer: `${env.BETTER_AUTH_URL}/api/auth`,
+          requiredScopes: [SCOPE.read],
+          challengeScopes: FIRST_SCOPES,
+        },
       );
       const response = await protectedMcp(request);
       return response.status === 401 || response.status === 403 ? withPublicCors(response) : response;

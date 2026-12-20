@@ -3,6 +3,7 @@ import { mcp } from "@better-auth/mcp";
 import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
+import { STOCKROOM_SCOPES } from "./scopes";
 
 // Everything this file needs from the Worker's environment.
 export interface AuthEnv {
@@ -145,6 +146,10 @@ export function createAuth(env: AuthEnv) {
       // /mcp URL and serves the discovery documents clients look for.
       mcp({
         resource: `${baseURL}/mcp`,
+        // The scopes a client may ask for (step 16, src/scopes.ts): the
+        // usual OpenID ones plus Stockroom's four. Consent shows the ones
+        // asked for, and the token carries the ones granted.
+        scopes: ["openid", "profile", "email", "offline_access", ...STOCKROOM_SCOPES],
         loginPage: "/sign-in",
         consentPage: "/consent",
         // Dynamic Client Registration stays off: Claude and ChatGPT both
