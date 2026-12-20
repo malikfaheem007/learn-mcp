@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { COMPARISON_NAMES, runComparison } from "../src/compare-designs";
 import { createOrder, OrderInputError } from "../src/create-order";
 import { draftDetails, draftIdsProblem } from "../src/draft-details";
+import { eventsAfter, streamPosition } from "../src/event-outbox";
 import { orderFormChoices } from "../src/order-form";
 import type { Db } from "../src/db";
 import { listOrders, type OrderFilters } from "../src/orders";
@@ -41,7 +42,10 @@ const ALL_TIME = { from: null, to: null };
 
 // The tables that hold company rows. A statement that reads or writes one of
 // them must be given the company.
-const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages|imports|import_rows|reports)\b/;
+const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages|imports|import_rows|reports|event_outbox)\b/;
+
+// Who the writes below are by, for the events they record (the tenant envelope).
+const CAUSE = { userId: "user-query-check", requestId: "query-check" };
 
 type Sent = { sql: string; params: unknown[] };
 
@@ -101,7 +105,9 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
   },
   open_order_form: (db) => orderFormChoices(db, A),
   "create_order (A's customer 1 and product 1)": (db) =>
-    createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }),
+    createOrder(db, A, { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] }, CAUSE),
+  // The event methods' reads (step 15): where A's stream is, and its events.
+  "events/poll (A's stream)": async (db) => [await streamPosition(db, A, 60_000), await eventsAfter(db, A, 0, 10, { name: "order.created", minTotal: 1 })],
   // The draft tools' reads (the draft itself is in a Durable Object). 77 is
   // an ID only B has, so a check that lost the company would find it.
   "add_to_draft (checks A's customer 1 and product 1)": (db) => draftIdsProblem(db, A, 1, [{ product_id: 1, quantity: 2 }]),
@@ -130,7 +136,7 @@ const RUNS: Record<string, (db: Db) => Promise<unknown>> = {
       { row: 2, cells: ["2025-03-01", email, name, "1", "10"] },
       { row: 3, cells: ["2025-03-01", "buy@zebra.example", name, "1", "10"] },
       { row: 4, cells: ["2025-03-01", email, "Zebra Pen", "1", "10"] },
-    ]);
+    ], CAUSE.requestId);
     expect(result).toEqual({ ignored: false, saved: 1, failed: 2, skipped: 0 });
     const gaveUp = await giveUpRows(db, A, "user-query-check", begun.importId, [{ row: 4, cells: ["x"] }, { row: 5, cells: ["x"] }]);
     expect(gaveUp).toEqual({ ignored: false, saved: 0, failed: 1, skipped: 1 });
@@ -195,7 +201,7 @@ describe("the query check (RLS out of the way)", () => {
       { customer_id: 77, order_date: "2026-12-01", lines: [{ product_id: 1, quantity: 1 }] },
       { customer_id: 1, order_date: "2026-12-01", lines: [{ product_id: 77, quantity: 1 }] },
     ]) {
-      await expect(withoutRls((db) => createOrder(db, A, order))).rejects.toThrow(OrderInputError);
+      await expect(withoutRls((db) => createOrder(db, A, order, CAUSE))).rejects.toThrow(OrderInputError);
     }
   });
 
@@ -203,7 +209,7 @@ describe("the query check (RLS out of the way)", () => {
     const rows = [{ row: 9, cells: ["2025-03-01", "buy@zebra.example", "Zebra Pen", "1", "10"] }];
     const { result } = await withoutRls(async (db) => {
       const id = await importOfB(db);
-      return [await saveRows(db, A, "Zebra-importer", id, rows), await giveUpRows(db, A, "Zebra-importer", id, rows), await stopImport(db, A, id, "Zebra-importer", "refused", "x"), await importStatus(db, A, "Zebra-importer", id), await importStatus(db, A, "Zebra-importer", null)];
+      return [await saveRows(db, A, "Zebra-importer", id, rows, CAUSE.requestId), await giveUpRows(db, A, "Zebra-importer", id, rows), await stopImport(db, A, id, "Zebra-importer", "refused", "x"), await importStatus(db, A, "Zebra-importer", id), await importStatus(db, A, "Zebra-importer", null)];
     });
     const ignored = { ignored: true, saved: 0, failed: 0, skipped: 0 };
     expect(result).toEqual([ignored, ignored, false, null, null]);

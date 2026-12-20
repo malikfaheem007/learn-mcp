@@ -91,19 +91,22 @@ describe("UserState: one object per user per company", () => {
   });
 });
 
-describe("only src/user-state.ts opens a UserState object", () => {
+describe("only src/user-state.ts and src/company-events.ts open a Durable Object", () => {
   // If a tool used the binding itself, it could build a name from its input
   // (say, a user_id argument) and open someone else's draft. So the binding
-  // and the ways to turn a name into an object appear in one file only, and
-  // that file builds the name with tenantObjectName.
-  const OPENS_AN_OBJECT = /exports\.UserState|getByName|idFromName|newUniqueId|idFromString/;
+  // and the ways to turn a name into an object appear in one file per class
+  // only, and that file builds the name with tenantObjectName: per user for
+  // UserState (step 11), per company for CompanyEvents (step 15).
+  const OPENS_AN_OBJECT = /exports\.(UserState|CompanyEvents)|getByName|idFromName|newUniqueId|idFromString/;
+  const OPENERS = ["../src/user-state.ts", "../src/company-events.ts"];
 
   it("reads every source file", () => {
     expect(Object.keys(SOURCES).length).toBeGreaterThan(20);
     expect(SOURCES["../src/user-state.ts"]).toMatch(/exports\.UserState\.getByName\(tenantObjectName\(ctx\)\)/);
+    expect(SOURCES["../src/company-events.ts"]).toMatch(/exports\.CompanyEvents\.getByName\(tenantObjectName\(ctx, "company"\)\)/);
   });
 
-  it.each(Object.entries(SOURCES).filter(([file]) => file !== "../src/user-state.ts"))(
+  it.each(Object.entries(SOURCES).filter(([file]) => !OPENERS.includes(file)))(
     "%s never opens a Durable Object itself",
     (file, source) => {
       const lines = source.split("\n");

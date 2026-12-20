@@ -6,6 +6,8 @@ import { z } from "zod";
 import { createAuth } from "./auth";
 import { registerCompanyTools } from "./company-tools";
 import { registerDraftTools } from "./draft-tools";
+import { consumeEventQueue, EVENT_QUEUE } from "./event-consumer";
+import { registerEventDelivery } from "./event-methods";
 import { registerEvents } from "./events";
 import { consumeImportQueues } from "./import-consumer";
 import { registerImportTools } from "./import-tools";
@@ -28,6 +30,11 @@ export { UserState } from "./user-state";
 // The sales report Workflow (step 13), exported for the same reason. It is
 // started through the SALES_REPORTS binding.
 export { SalesReportWorkflow } from "./report-workflow";
+
+// Each company's webhook subscriptions and delivery ledger (step 15),
+// exported for the same reason. Reached only through companyEventsOf in
+// src/company-events.ts.
+export { CompanyEvents } from "./company-events";
 
 // Stockroom's sales server (since step 5). Business data lives in
 // Neon Postgres, reached only through Hyperdrive and src/db.ts as the
@@ -109,9 +116,11 @@ function buildServer(request: McpRequestContext): McpServer {
   registerReportTools(server, ctx);
   registerReportTasks(server, ctx);
 
-  // The events (step 15): events/list, and the capability that tells
-  // clients they exist (src/events.ts).
+  // The events (step 15): events/list and the capability that tells clients
+  // they exist (src/events.ts), then events/poll, events/subscribe and
+  // events/unsubscribe for this caller's company (src/event-methods.ts).
   registerEvents(server);
+  registerEventDelivery(server, ctx);
 
   // The screens (MCP Apps) that tools can show their results in.
   registerWidgets(server);
@@ -267,11 +276,12 @@ export default {
     });
   },
 
-  // Background work (step 12): Cloudflare calls this with a batch of messages
-  // from a queue this Worker consumes (cloudflare.config.ts). No user is waiting
-  // and there is no token here: each message says whose work it is, and the
-  // consumer checks that person's rights again before it saves anything.
+  // Background work (steps 12 and 15): Cloudflare calls this with a batch of
+  // messages from a queue this Worker consumes (cloudflare.config.ts). No user
+  // is waiting and there is no token here: each message says whose work it
+  // is, and the consumer checks rights again before it acts.
   async queue(batch) {
+    if (batch.queue === EVENT_QUEUE) return consumeEventQueue(batch);
     await consumeImportQueues(batch);
   },
 } satisfies ExportedHandler<Env>;

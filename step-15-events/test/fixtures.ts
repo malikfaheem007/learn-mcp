@@ -77,6 +77,16 @@ async function seedReport(db: Client, org: string, startedBy: string, product: s
   );
 }
 
+// One order.created event (step 15) in the company's outbox, naming one of
+// its customers.
+async function seedEvent(db: Client, org: string, userId: string, customer: string): Promise<void> {
+  await db.query(
+    `INSERT INTO event_outbox (org_id, seq, name, data, user_id, request_id)
+     VALUES ($1, 1, 'order.created', $2::jsonb, $3, 'fixture')`,
+    [org, JSON.stringify({ order_no: "SO-1001", order_date: "2001-03-01", customer, units: 5, order_total: "495.00", currency: null }), userId],
+  );
+}
+
 // Company a's rows, in the database `db` is connected to (inside the
 // caller's transaction).
 export async function seedCompanyA(db: Client, a: string): Promise<void> {
@@ -95,6 +105,7 @@ export async function seedCompanyA(db: Client, a: string): Promise<void> {
   await embedProducts(db, a);
   await seedImport(db, a, "fixture", "The product isn't in your catalog.");
   await seedReport(db, a, "fixture", "Mango juice 1L");
+  await seedEvent(db, a, "fixture", "Corner Store");
 }
 
 // Company b's "Zebra" rows, in the database `db` is connected to (inside the
@@ -125,6 +136,7 @@ export async function seedCompanyB(db: Client, b: string): Promise<void> {
   await embedProducts(db, b);
   await seedImport(db, b, "Zebra-importer", "Zebra reason");
   await seedReport(db, b, "Zebra-reporter", "Zebra Pen");
+  await seedEvent(db, b, "Zebra-seller", "Zebra Traders");
   await db.query(
     `INSERT INTO customers (org_id, customer_id, name, email, city)
      VALUES ($1, 1, 'Zebra Traders', 'buy@zebra.example', 'Zebracity'), ($1, 77, 'Zebra Two', 'two@zebra.example', 'Zebracity')`,

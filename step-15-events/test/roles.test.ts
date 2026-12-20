@@ -55,6 +55,8 @@ describe("the connector role", () => {
       { t: "public.company_playbook", rights: "INSERT,SELECT,UPDATE" },
       { t: "public.company_settings", rights: "INSERT,SELECT,UPDATE" },
       { t: "public.customers", rights: readWrite },
+      // Append only: an event that happened is never changed or removed.
+      { t: "public.event_outbox", rights: "INSERT,SELECT" },
       // Never deleted; and once a row's outcome is recorded, never changed.
       { t: "public.import_rows", rights: "INSERT,SELECT" },
       { t: "public.imports", rights: "INSERT,SELECT,UPDATE" },

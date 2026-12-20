@@ -12,9 +12,13 @@ import { CURRENCY } from "./settings";
 //
 // What this file holds: the two event types, with one Zod schema each for
 // the subscription arguments and for the payload (`data`), and events/list,
-// which describes them to the client. Writing events, delivering them
-// (events/poll, and events/subscribe for webhooks) and the
-// list_recent_events fallback come in later files.
+// which describes them to the client. The other parts:
+//   src/event-outbox.ts    writes events in the same transaction as the
+//                          orders that cause them, and reads them back
+//   src/event-methods.ts   events/poll, events/subscribe, events/unsubscribe
+//   src/event-consumer.ts  the queue consumer that POSTs webhook deliveries
+//   src/company-events.ts  each company's subscriptions and delivery ledger
+//   src/webhooks.ts        URL checks, signing and the POST itself
 //
 // Rules every event here follows:
 // - Small and actionable. A payload says what happened and carries the IDs
@@ -99,7 +103,9 @@ export type OrderCreatedData = z.infer<typeof OrderCreatedData>;
 // ------------------------------------------------- sales.threshold_reached
 
 // sales.threshold_reached: the company's sales for a calendar month crossed
-// the monthly target an admin set in the company settings.
+// the monthly target an admin set in the company playbook
+// (update_company_playbook, monthly_target: the same target the
+// company-playbook skill shows).
 //
 // Fires: at most once per month and target, from the order that took the
 // month's total from below the target to at or above it. Orders are numbered
@@ -139,7 +145,7 @@ export const EVENT_TYPES = {
   },
   "sales.threshold_reached": {
     description:
-      "Fires once when your company's sales for a calendar month reach the monthly target an admin set in the company settings. The payload gives the month, its total, the target and the order that crossed it. To look into the month, call get_sales_summary or start its report with generate_sales_report.",
+      "Fires once when your company's sales for a calendar month reach the monthly target an admin set in the company playbook (update_company_playbook). The payload gives the month, its total, the target and the order that crossed it. To look into the month, call get_sales_summary or start its report with generate_sales_report.",
     arguments: ThresholdReachedArguments,
     data: ThresholdReachedData,
   },

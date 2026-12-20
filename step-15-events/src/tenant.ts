@@ -50,8 +50,9 @@ export type TenantResult = { ctx: TenantContext } | { refused: Refusal };
 // The user's role in the company right now, or null if they aren't a member
 // (never were, or were removed). Read from D1 on every request, so a removed
 // member or a demoted admin loses access on their next call, not when their
-// token runs out.
-async function currentRole(db: D1Database, orgId: string, userId: string): Promise<Role | null> {
+// token runs out. The event consumer (step 15) also asks it, before it
+// delivers to a subscriber.
+export async function currentRole(db: D1Database, orgId: string, userId: string): Promise<Role | null> {
   const member = await db
     .prepare("SELECT role FROM member WHERE userId = ? AND organizationId = ?")
     .bind(userId, orgId)

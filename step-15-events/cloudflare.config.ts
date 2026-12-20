@@ -15,6 +15,10 @@ const WORKER = "learn-mcp-step-15";
 // the step number is in it: a later step's copy must not take over these runs.
 const REPORT_WORKFLOW = `${WORKER}-sales-report`;
 
+// The events queue (step 15) and its dead-letter queue. Queue names are
+// shared by the whole account too, and a queue has one consumer.
+const EVENT_QUEUE = `${WORKER}-events`;
+
 // The connection strings `npm run dev` uses, from the git-ignored .env (written
 // by `npm run db:connector`). Read only in development, so they can never end
 // up in a build or a deploy.
@@ -80,6 +84,12 @@ export default defineConfig(({ mode }) => {
         // reach it through this binding.
         SALES_REPORTS: bindings.workflow({ name: REPORT_WORKFLOW, worker: WORKER, exportName: "SalesReportWorkflow" }),
 
+        // Events (step 15): after an order and its events commit, the tool
+        // puts one small message here ("this company has new events"). The
+        // consumer under `triggers` below delivers them to webhook
+        // subscribers, so a slow endpoint never slows a tool call down.
+        EVENTS: bindings.queue({ name: EVENT_QUEUE }),
+
         // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no
         // local copy of the models, so `npm run dev` calls Cloudflare too
         // (which needs `cf auth login` and counts toward the daily free
@@ -114,6 +124,13 @@ export default defineConfig(({ mode }) => {
         // kept in Neon, because Cloudflare forgets a finished run after a few
         // days.
         SalesReportWorkflow: exports.workflow({ name: REPORT_WORKFLOW }),
+
+        // Events (step 15, src/company-events.ts): one CompanyEvents Durable
+        // Object per company, named org:<orgId>. It holds the company's
+        // webhook subscriptions, the endpoints that passed verification and
+        // the delivery ledger, so the consumer finds every subscriber of a
+        // company-wide event in one place, and sends each event once.
+        CompanyEvents: exports.durableObject({ storage: "sqlite" }),
       },
       triggers: [
         // Bulk order imports (step 12). This one Worker is both sides of the
@@ -155,6 +172,28 @@ export default defineConfig(({ mode }) => {
           maxRetries: 10,
           retryDelay: 60,
           maxConcurrency: 1,
+        }),
+        // Event delivery (step 15, src/event-consumer.ts). A message only
+        // says "this company has new events"; the outbox in Neon is the
+        // record, so a message that is lost or fails for good loses nothing:
+        // the next message for the company picks up where delivery stopped.
+        triggers.queue({
+          name: EVENT_QUEUE,
+          // Messages for the same company in one batch are handled once.
+          maxBatchSize: 10,
+          // Deliver soon after the order: the subscriber is waiting to hear.
+          maxBatchTimeout: 1,
+          // For errors like an unreachable database. A webhook that fails is
+          // retried by the consumer itself, per event (5 tries over about 7
+          // minutes), with a new, delayed message.
+          maxRetries: 5,
+          retryDelay: 30,
+          // One run at a time is enough here, and the ledger would stop two
+          // runs from sending one event twice anyway.
+          maxConcurrency: 1,
+          // Kept for a look in the dashboard; nothing consumes it, because
+          // nothing is lost when a message ends up there.
+          deadLetterQueue: `${EVENT_QUEUE}-dlq`,
         }),
       ],
     },

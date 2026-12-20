@@ -3,8 +3,9 @@ import { z } from "zod";
 import { createOrder, MAX_BACKDATE_DAYS, MAX_QUANTITY, OrderInputError, orderDateProblem, todayUtc } from "./create-order";
 import { forTenant } from "./db";
 import { draftDetails, draftIdsProblem, type DraftDetails } from "./draft-details";
+import { announceEvents } from "./event-outbox";
 import { markdownTable } from "./sales-tools";
-import type { TenantContext } from "./tenant";
+import { envelopeOf, type TenantContext } from "./tenant";
 import { AMOUNTS_RULE, logFailure, toolError } from "./tool-result";
 import { checkWriteLimit, MAX_DRAFT_LINES, userStateOf, type DraftRefusal } from "./user-state";
 
@@ -229,9 +230,11 @@ export function registerDraftTools(server: McpServer, ctx: TenantContext): void 
       try {
         order = await forTenant(
           ctx,
-          (db) => createOrder(db, ctx.orgId, { customer_id: draft.customer_id!, order_date: date, lines: draft.lines }),
+          (db) => createOrder(db, ctx.orgId, { customer_id: draft.customer_id!, order_date: date, lines: draft.lines }, ctx),
           { write: true },
         );
+        // Committed: now tell the event queue (never fails the call).
+        await announceEvents(envelopeOf(ctx));
       } catch (error) {
         // Nothing was saved (createOrder is one transaction): keep the draft.
         await state.abortSubmit(draft.version).catch((e) => logFailure("submit_draft abort", e));

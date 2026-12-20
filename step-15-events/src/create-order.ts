@@ -1,4 +1,5 @@
 import type { Db } from "./db";
+import { recordOrderEvents, type EventCause } from "./event-outbox";
 import { plainRow, type Row } from "./questions";
 
 // create_order: records one order and its lines, all or nothing.
@@ -6,7 +7,10 @@ import { plainRow, type Row } from "./questions";
 // The tool runs this inside forTenant(..., { write: true }), so everything
 // below is ONE transaction: if any step fails, forTenant rolls back and no
 // half-written order (an order with no lines, or some lines missing) is left
-// behind.
+// behind. The order.created event (and sales.threshold_reached, if this
+// order takes the month over the company's target) is written in this same
+// transaction (src/event-outbox.ts), so an order and its events are saved
+// together or not at all.
 
 export interface NewOrder {
   customer_id: number;
@@ -77,7 +81,9 @@ export async function highestOrderNumber(db: Db, orgId: string): Promise<number>
   return Number(rows[0]!.highest);
 }
 
-export async function createOrder(db: Db, orgId: string, order: NewOrder): Promise<CreatedOrder> {
+// `cause` is who is creating the order, and in which request: it is kept
+// with the order's events (the tenant envelope).
+export async function createOrder(db: Db, orgId: string, order: NewOrder, cause: EventCause): Promise<CreatedOrder> {
   await lockOrderNumbers(db, orgId);
 
   const customer = await db.query<{ name: string; city: string }>(
@@ -140,6 +146,9 @@ export async function createOrder(db: Db, orgId: string, order: NewOrder): Promi
        FROM order_items WHERE org_id = $1 AND order_id = $2`,
     [orgId, orderId],
   );
+
+  // The events, while the order-number lock is still held (it orders them).
+  await recordOrderEvents(db, orgId, cause, [orderId]);
 
   return {
     order_no: orderNo,

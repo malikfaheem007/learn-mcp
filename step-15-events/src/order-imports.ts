@@ -2,6 +2,7 @@ import { z } from "zod";
 import { highestOrderNumber, lockOrderNumbers, MAX_QUANTITY, todayUtc } from "./create-order";
 import { CsvError, parseCsv, type CsvRow } from "./csv";
 import type { Db } from "./db";
+import { recordOrderEvents } from "./event-outbox";
 import { EMAIL } from "./members";
 import { TenantEnvelope } from "./tenant";
 
@@ -309,7 +310,9 @@ const IGNORED: BatchResult = { ignored: true, saved: 0, failed: 0, skipped: 0 };
 // the record that their rows are done are committed together or not at all,
 // and rows already recorded are skipped, so running this twice with the same
 // message, one after the other or at the same moment, saves each order once.
-export async function saveRows(db: Db, orgId: string, userId: string, importId: string, rows: CsvRow[]): Promise<BatchResult> {
+// Each saved order's order.created event (and any sales.threshold_reached) is
+// written in that same transaction too, kept with the import's requestId.
+export async function saveRows(db: Db, orgId: string, userId: string, importId: string, rows: CsvRow[], requestId: string): Promise<BatchResult> {
   // First the lock, then everything that is read: whoever waits here sees
   // what the one before it saved.
   await lockOrderNumbers(db, orgId);
@@ -360,6 +363,7 @@ export async function saveRows(db: Db, orgId: string, userId: string, importId: 
       throw new Error(`import wrote ${inserted.rowCount} orders and ${lines.rowCount} lines for ${good.length} rows`);
     }
     good.forEach((g, i) => outcomes.push({ row: g.number, orderId: ids[i]!, reason: null }));
+    await recordOrderEvents(db, orgId, { userId, requestId }, ids);
   }
   await recordRows(db, orgId, importId, outcomes);
   return { ignored: false, saved: good.length, failed: outcomes.length - good.length, skipped };

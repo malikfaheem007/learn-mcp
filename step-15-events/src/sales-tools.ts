@@ -4,7 +4,8 @@ import { z } from "zod";
 import { COMPARISON_NAMES, COMPARISONS, runComparison } from "./compare-designs";
 import { createOrder, MAX_BACKDATE_DAYS, MAX_ORDER_LINES, MAX_QUANTITY, OrderInputError, orderDateProblem, todayUtc } from "./create-order";
 import { forTenant } from "./db";
-import type { TenantContext } from "./tenant";
+import { announceEvents } from "./event-outbox";
+import { envelopeOf, type TenantContext } from "./tenant";
 import { checkWriteLimit } from "./user-state";
 import { MAX_FORM_CHOICES, orderFormChoices } from "./order-form";
 import { BadCursorError, listOrders } from "./orders";
@@ -486,7 +487,9 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       }
 
       try {
-        const order = await forTenant(ctx, (db) => createOrder(db, ctx.orgId, { customer_id, order_date: date, lines }), { write: true });
+        const order = await forTenant(ctx, (db) => createOrder(db, ctx.orgId, { customer_id, order_date: date, lines }, ctx), { write: true });
+        // Committed: now tell the event queue (never fails the call).
+        await announceEvents(envelopeOf(ctx));
         const text =
           `Created order ${order.order_no} for ${order.customer} (${order.city}) on ${order.order_date}: ` +
           `${order.lines.length} line(s), ${order.units} units, total ${order.order_total}.\n\n` +

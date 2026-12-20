@@ -28,13 +28,13 @@ const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 
 // The tables the connector can reach, and the five it may write.
 const READABLE = [
-  "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.import_rows", "public.imports",
+  "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
   "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports",
   "staging.flat_sales",
 ];
 // The connector may never delete from these (nor update import_rows), so
 // they have their own write checks below.
-const NO_DELETE_TABLES = ["public.company_settings", "public.company_playbook", "public.imports", "public.import_rows", "public.reports"];
+const NO_DELETE_TABLES = ["public.company_settings", "public.company_playbook", "public.event_outbox", "public.imports", "public.import_rows", "public.reports"];
 const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && !NO_DELETE_TABLES.includes(t));
 // The policy every company table must have, as Postgres prints it.
 const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
@@ -67,7 +67,7 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.import_rows", "public.imports",
+      "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
       "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
@@ -251,6 +251,20 @@ describe("matrix 3e: reports as company A", () => {
   it("can't be deleted by the connector, or published without an approver", async () => {
     expect((await asAThenUndo("DELETE FROM reports WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
     expect((await asAThenUndo("UPDATE reports SET status = 'published' WHERE org_id = $1", [A.orgId])).error).toContain("check constraint");
+  });
+});
+
+describe("matrix 3f: event_outbox as company A", () => {
+  const event = "INSERT INTO event_outbox (org_id, seq, name, data, user_id, request_id) VALUES ($1, 999, 'order.created', '{}', 'x', 'matrix')";
+  it("refuses an event for B, and A can add its own", async () => {
+    expect((await asAThenUndo(event, [B.orgId])).error).toContain("row-level security policy");
+    // Positive control.
+    expect((await asAThenUndo(event, [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("is append only: the connector can't change or delete an event, even its own", async () => {
+    expect((await asAThenUndo("UPDATE event_outbox SET data = '{}' WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+    expect((await asAThenUndo("DELETE FROM event_outbox WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
   });
 });
 

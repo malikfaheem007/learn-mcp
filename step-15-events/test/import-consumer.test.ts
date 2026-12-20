@@ -399,7 +399,7 @@ describe("what is tried again, and what isn't", () => {
       forTenant(
         me,
         async (db) => {
-          expect(await saveRows(db, me.orgId, me.userId, importId, messages[0]!.rows)).toMatchObject({ saved: 3 });
+          expect(await saveRows(db, me.orgId, me.userId, importId, messages[0]!.rows, "test-request")).toMatchObject({ saved: 3 });
           throw new Error("connection lost");
         },
         { write: true },

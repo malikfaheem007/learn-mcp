@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { forTenant } from "./db";
+import { announceEvents } from "./event-outbox";
 import { giveUpRows, ImportMessage, saveRows, stopImport, type BatchResult } from "./order-imports";
 import { isAdmin, resumeCompany, resumeTenant } from "./tenant";
 import { logFailure } from "./tool-result";
@@ -68,8 +69,11 @@ async function importMessage(body: unknown): Promise<void> {
     return logOutcome("refused", tenant, importId);
   }
 
-  const result = await forTenant(ctx, (db) => saveRows(db, ctx.orgId, ctx.userId, importId, rows), { write: true });
+  const result = await forTenant(ctx, (db) => saveRows(db, ctx.orgId, ctx.userId, importId, rows, ctx.requestId), { write: true });
   logOutcome(result.ignored ? "ignored" : "done", tenant, importId, result);
+  // Committed: the saved orders' events are in the outbox. Tell the event
+  // queue (never throws, so this message is still acknowledged).
+  if (result.saved > 0) await announceEvents(tenant);
 }
 
 // One message from the dead-letter queue: it was tried, and failed, as often

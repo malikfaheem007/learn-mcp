@@ -141,7 +141,15 @@ Two event types, `order.created` and `sales.threshold_reached`, defined in `src/
 - **No argument picks a company.** Both events' subscription arguments are strict, so an `org_id` argument is refused, as it is on the tools. The company comes from the token, as everywhere else.
 - **`events/list` is the same for every caller.** Every member may subscribe to both events, so the list leaks nothing about the company.
 
-Still to come (prompt 4): the outbox table under RLS, delivery only to subscribers in the same company, and a membership re-check before every delivery.
+How events are written and delivered (prompt 4):
+
+- **The outbox is a company table.** `event_outbox` (migration 0015) has `org_id` on every row, row-level security forced with the same policy as every other company table, and it lives in the company's own database: a dedicated company's events never touch the shared database. The connector may only read and insert, so nobody can rewrite or delete an event. The data matrix, the roles test and the cross-tenant suite include it.
+- **The envelope is kept with each event.** Each row stores `org_id`, plus the `user_id` and `request_id` of the call that caused it. The queue message after the commit is the tenant envelope and nothing else.
+- **Positions are per company.** `seq` counts each company's events on its own (1, 2, 3 ...), so a cursor tells a company nothing about how busy another one is, and a cursor from another company's stream is refused.
+- **Subscriptions live in the company's own object.** One `CompanyEvents` Durable Object per company, named `org:<orgId>` with `tenantObjectName(ctx, "company")` from the verified company. A subscription's key is (company, user, URL, event, arguments), so no one can see, refresh or end someone else's. Its ID is a hash of that key, never accepted as input.
+- **Delivery goes only to the same company.** The consumer reads the company's events under RLS and the subscribers from that company's object only. The tests subscribe two companies and check that each endpoint gets only its own company's events.
+- **Membership is checked again before every delivery.** Before each run of the consumer, each subscriber's membership is read from D1. Someone who has left loses their subscriptions, and their endpoint gets a signed `terminated` envelope. Both events may go to any member, so a demotion changes nothing.
+- **Webhook URLs are checked against SSRF.** Only https, the default port and a public host name are allowed. Every address the name resolves to must be public, and this is checked again before every POST. Redirects are never followed. See `src/webhooks.ts` and NOTES.md for the one gap left (DNS rebinding within a single request).
 
 ## Where the server touches company data, and how each gets the tenant context
 
@@ -162,6 +170,7 @@ Still to come (prompt 4): the outbox table under RLS, delivery only to subscribe
 | **Resources and prompts** | None registered in step 6. | Any added later gets the same context through `buildServer`. No resource URI carries a company ID. |
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
 | **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-15` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
+| **Events** (step 15) | None. | The outbox row and the queue message carry the envelope. Subscriptions are in the company's `CompanyEvents` object (`org:<orgId>`). The consumer re-checks each subscriber in D1 before it delivers (see Events above). |
 | **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). Queue messages use the envelope since step 12 (see Bulk imports above), and Workflow runs since step 13 (see Sales reports). |
 
 ## Cross-tenant test results
