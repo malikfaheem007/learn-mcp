@@ -83,7 +83,7 @@ async function seedEvent(db: Client, org: string, userId: string, customer: stri
   await db.query(
     `INSERT INTO event_outbox (org_id, seq, name, data, user_id, request_id)
      VALUES ($1, 1, 'order.created', $2::jsonb, $3, 'fixture')`,
-    [org, JSON.stringify({ order_no: "SO-1001", order_date: "2001-03-01", customer, units: 5, order_total: "495.00", currency: null }), userId],
+    [org, JSON.stringify({ order_no: "SO-1001", order_date: "2001-03-01", customer_id: 1, customer, units: 5, order_total: "495.00", currency: null }), userId],
   );
 }
 

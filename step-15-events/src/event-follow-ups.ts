@@ -16,7 +16,7 @@ import { WIDGETS } from "./widgets";
 // src/events.ts), which is what a client's model reads, and walked through in
 // the stockroom-events skill. Here it is code, so the tests can follow it
 // and check that every suggested call really works (test/event-flows.test.ts),
-// and so list_recent_events (prompt 6) can hand it to the model.
+// and so list_recent_events (src/event-tools.ts) can hand it to the model.
 //
 // Rules:
 // - The arguments come only from the event's payload: the company is never

@@ -8,6 +8,7 @@ import { registerCompanyTools } from "./company-tools";
 import { registerDraftTools } from "./draft-tools";
 import { consumeEventQueue, EVENT_QUEUE } from "./event-consumer";
 import { registerEventDelivery } from "./event-methods";
+import { registerEventTools } from "./event-tools";
 import { registerEvents } from "./events";
 import { consumeImportQueues } from "./import-consumer";
 import { registerImportTools } from "./import-tools";
@@ -118,9 +119,12 @@ function buildServer(request: McpRequestContext): McpServer {
 
   // The events (step 15): events/list and the capability that tells clients
   // they exist (src/events.ts), then events/poll, events/subscribe and
-  // events/unsubscribe for this caller's company (src/event-methods.ts).
+  // events/unsubscribe for this caller's company (src/event-methods.ts),
+  // and list_recent_events, the fallback tool for clients without events
+  // (src/event-tools.ts).
   registerEvents(server);
   registerEventDelivery(server, ctx);
+  registerEventTools(server, ctx);
 
   // The screens (MCP Apps) that tools can show their results in.
   registerWidgets(server);

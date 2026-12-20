@@ -1,12 +1,12 @@
 # Step 15 notes: Events
 
-**Live server:** not deployed yet (prompt 6).
+**Live server:** https://learn-mcp-step-15.learn-mcp-cd0.workers.dev/mcp
 
 Like steps 12 to 14, this step runs in the second Cloudflare account and the
 `learn-mcp-2` Neon project (branch `step-15`), because the first ones are full
 and their servers stay live for grading.
 
-## What step 15 adds (so far)
+## What step 15 adds
 
 - **Two events** (`src/events.ts`): `order.created` and
   `sales.threshold_reached`, each with a small payload of the same names the
@@ -34,6 +34,12 @@ and their servers stay live for grading.
   `generate_sales_report` (a report task) and `get_sales_summary` (the sales
   chart). `order.created` now carries `customer_id` so the model can call
   `list_orders` for exactly that order.
+- **A fallback for clients without Events** (`src/event-tools.ts`).
+  `list_recent_events` is an ordinary read-only tool, so Claude, which has no
+  Events support, can still ask "anything new?". It returns the latest events
+  (oldest first, at most 25, from the last 30 days) with their follow-ups, and
+  a cursor: the next call with it returns only what is new. It reads the same
+  outbox as `events/poll`, so an event has the same `event_id` either way.
 
 ## Example flow: an event leads the model to a widget or a task
 
@@ -160,6 +166,38 @@ We advertise the extension both ways in `server/discover`: the
 specification's `extensions["io.modelcontextprotocol/events"]` and ChatGPT's
 `capabilities.events`.
 
+## Triggering each event and confirming it arrived
+
+Once, after signing in at the live server: seed the company with the demo
+sales (`npm run db:seed:step-15 -- <org id>`), so there are customers and
+products to order.
+
+**`order.created`.** Ask Claude (or ChatGPT) to record a sale, for example
+"Record an order for customer 1: 2 units of product 3, dated today." The model
+confirms, then calls `create_order`. The event is written in the same
+transaction as the order.
+
+**`sales.threshold_reached`.** It fires for the order that takes a calendar
+month to the monthly target, so:
+
+1. Ask "What are this month's sales so far?" (`get_sales_summary`,
+   `group_by` month).
+2. As the company's owner or admin, set the target a little above that total:
+   "Set our monthly target to <total + 100>." (`update_company_playbook`).
+3. Record one more order bigger than the gap. That order crosses the target.
+
+Setting the target writes no event, and a month already past its target
+writes none until the target is raised above the month's total.
+
+**Confirm it arrived, four ways:**
+
+| Where | How | What you see |
+| --- | --- | --- |
+| Claude (no Events support) | Ask "Anything new in Stockroom?" | `list_recent_events` lists "New order ..." and "... reached its monthly target ...", each with its follow-up. Ask again: "Nothing new since the last check." |
+| ChatGPT (webhook) | With the app connected, make an order (in Claude or ChatGPT) | If ChatGPT has subscribed (its Events support is still rolling out), it receives the signed POST and tells you about the order; the `cf workers tail` row below shows whether a POST went out |
+| The database | `npm run events:recent:step-15` | The last events per database: time, company, `seq`, name, no customer names |
+| The delivery | `npx cf workers tail learn-mcp-step-15` while making an order | `events.delivery` log lines: delivered, duplicate, or a failure category |
+
 ## Tests
 
 - `test/event-outbox.test.ts` (10 tests): an order writes its event in the
@@ -177,3 +215,17 @@ specification's `extensions["io.modelcontextprotocol/events"]` and ChatGPT's
   (target, orders, poll, orders table, sales chart, report task).
 - `test/skills.test.ts`: the `stockroom-events` skill is listed and served,
   and names only tools this server has.
+- `test/event-tools.test.ts` (7 tests): `list_recent_events` is read-only
+  and takes no company or user, an empty company, the latest events oldest
+  first with their follow-ups, the name filter and the limit, cursor paging,
+  the same `event_id`s as `events/poll`, and every bad cursor (including
+  another company's) gets the same answer.
+- `test/tenancy/cross-tenant.test.ts`, section 8: two companies, one on the
+  shared database and one on its own. `events/poll` from the start shows
+  each only its own events. Both subscribe a webhook and make an order, and
+  the same queue batch is processed twice: each endpoint receives exactly its
+  own one event (the duplicate delivery is ignored), never the other's. A
+  webhook's event shows in its own company's `list_recent_events` only, and
+  one company can't end the other's subscription.
+- `list_recent_events` is also in the data matrix and the tenant and
+  query-plan checks. The full suite: 42 files, 869 tests, all passing.

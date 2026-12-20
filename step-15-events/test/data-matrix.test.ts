@@ -379,6 +379,13 @@ const CALLS: Record<string, Call[]> = {
   // A client without the Tasks extension gets the run_id answer; the task
   // answer is tried in test/report-tasks.test.ts.
   generate_sales_report: [{ args: { from: "2026-01", to: "2026-02" }, own: (r) => notError(r) && r.structuredContent?.status === "started" }],
+  // A's events: the fixture's order.created names Corner Store; B's names
+  // Zebra Traders, which must never appear, from any cursor.
+  list_recent_events: [
+    { args: {}, own: (r) => notError(r) && ((r.structuredContent?.events ?? []) as unknown[]).length > 0 },
+    { args: { cursor: "0", limit: 25 }, own: (r) => notError(r) && JSON.stringify(r).includes("Corner Store") },
+    { args: { name: "sales.threshold_reached" }, own: notError },
+  ],
   get_report_status: [
     {
       args: {},

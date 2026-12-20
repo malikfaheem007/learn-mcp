@@ -30,7 +30,8 @@
     "embed:step-15": "node --env-file=.env.step-15 scripts/embed.ts",
     "eval:retrieval": "node scripts/eval-retrieval.ts",
     "eval:product-codes": "node --env-file=.env.step-15-dev scripts/eval-product-codes.ts",
-    "db:explain": "node scripts/explain-search.ts"
+    "db:explain": "node scripts/explain-search.ts",
+    "events:recent:step-15": "node --env-file=.env.step-15 scripts/recent-events.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

@@ -151,6 +151,12 @@ How events are written and delivered (prompt 4):
 - **Membership is checked again before every delivery.** Before each run of the consumer, each subscriber's membership is read from D1. Someone who has left loses their subscriptions, and their endpoint gets a signed `terminated` envelope. Both events may go to any member, so a demotion changes nothing.
 - **Webhook URLs are checked against SSRF.** Only https, the default port and a public host name are allowed. Every address the name resolves to must be public, and this is checked again before every POST. Redirects are never followed. See `src/webhooks.ts` and NOTES.md for the one gap left (DNS rebinding within a single request).
 
+The fallback and the proof (prompts 5 and 6):
+
+- **`list_recent_events` reads the same outbox, under the same rules.** It runs inside `forTenant`, so it sees only the caller's company, on its own tier's database. It takes no company or user, and a cursor it never gave out (made up, or another company's) is refused with one and the same message.
+- **Follow-ups are built only from the checked payload** (`src/event-follow-ups.ts`). They name a tool and its arguments, never a company, and never copy the customer's name into an argument.
+- **The cross-tenant suite covers events** (section 8 of `test/tenancy/cross-tenant.test.ts`): A on the shared tier and B on its dedicated database each poll from the start of their stream and see only their own events; each subscribes a webhook, an order is made in each, the queue batch is handed over twice, and each endpoint gets exactly its own company's one event, once. `list_recent_events` is in section 1 with every other tool.
+
 ## Where the server touches company data, and how each gets the tenant context
 
 **The rule (book 18.10):** the company comes only from the verified token. It never comes from a header, the address, a tool input or anything the model writes. No tool takes an `org_id` or `user_id` as input (checked: none of the seven tools' input schemas has one).

@@ -140,6 +140,6 @@ describe("skills: the shared stockroom-events skill (step 15)", () => {
     const named = [...new Set([...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]!))];
     const looksLikeTool = /^(get|list|answer|create|open|update|search|find|add|describe|compare|invite|remove|generate)_/;
     expect(named.filter((n) => looksLikeTool.test(n) && !tools.has(n))).toEqual([]);
-    for (const tool of ["list_orders", "get_sales_summary", "generate_sales_report", "get_report_status"]) expect(named).toContain(tool);
+    for (const tool of ["list_recent_events", "list_orders", "get_sales_summary", "generate_sales_report", "get_report_status"]) expect(named).toContain(tool);
   });
 });

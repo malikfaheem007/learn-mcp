@@ -23,7 +23,7 @@ If the order had been refused or rolled back, neither event would exist.
 
 - **ChatGPT** subscribed with `events/subscribe` and a webhook URL. The server POSTs each event, signed, and ChatGPT brings it into the conversation.
 - **A polling client** calls `events/poll` with its last cursor and gets both events in order.
-- **Claude** has no Events support yet, so it receives neither event on its own.
+- **Claude** has no Events support yet. The user asks "anything new?" and the model calls `list_recent_events`, which lists both events with the same IDs and their `follow_ups`.
 
 ## 3. The model acts on order.created
 

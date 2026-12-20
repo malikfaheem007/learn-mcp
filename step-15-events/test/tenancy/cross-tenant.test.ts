@@ -2,13 +2,14 @@ import { Client, StreamableHTTPClientTransport, type VersionNegotiationOptions }
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { companyForToken } from "../../src/auth";
 import { COMPARISON_NAMES } from "../../src/compare-designs";
 import { forTenant, SHARED_DATABASE } from "../../src/db";
 import { QUESTION_NAMES } from "../../src/questions";
 import { PLAYBOOK_URI } from "../../src/skills";
 import worker from "../../src/index";
+import { EVENT_QUEUE } from "../../src/event-consumer";
 import { IMPORT_DEAD_LETTER_QUEUE, IMPORT_QUEUE } from "../../src/import-consumer";
 import { envelopeOf, resolveTenant, resumeTenant, tenantKey } from "../../src/tenant";
 import { WIDGETS } from "../../src/widgets";
@@ -242,6 +243,13 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
         own: (r) => has(approveArgs.run_id)(r) && !has("no report with this ID")(r),
       },
     ],
+    // Each company's events, from the start of its stream: the fixture's
+    // order.created (Corner Store for A, Zebra Traders for B) is in it, and
+    // so are the orders this suite has made, none of the other company's.
+    list_recent_events: [
+      { args: { cursor: "0", limit: 25 }, own: has(isA ? "Corner Store" : "Zebra Traders") },
+      { args: {}, own: (r) => notError(r) && ((r.structuredContent?.events ?? []) as unknown[]).length > 0 },
+    ],
     // Each company adds a document with the same ID: each must get its own,
     // as a new document, never replacing (or seeing) the other's.
     add_policy_document: [
@@ -265,7 +273,7 @@ const TOOL_NAMES = [
   "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
   "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders", "get_import_status",
-  "start_sales_report", "get_report_status", "approve_report", "generate_sales_report",
+  "start_sales_report", "get_report_status", "approve_report", "generate_sales_report", "list_recent_events",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {
@@ -663,5 +671,115 @@ describe("7. access after removal", () => {
     // Their company A is untouched, and B can no longer go in their token.
     expect(has("SO-1060")(await callWithToken(inA, "list_orders", { page_size: 50 }))).toBe(true);
     expect(await companyForToken(env.DB, both.userId, B.orgId)).toBe(A.orgId);
+  });
+});
+
+// ------------------------------------------------------------- 8. events
+
+describe("8. events: one company never receives another's", () => {
+  type Polled = { events: { eventId: string; data: Record<string, unknown> }[] };
+  const pollFromStart = async (who: Identity) =>
+    (await rpcWithToken(await tokenOf(who), "events/poll", { name: "order.created", cursor: "0", maxEvents: 100 })).result as unknown as Polled;
+
+  it("events/poll from the very start shows each company only its own events, on either tier", { timeout: LONG }, async () => {
+    const a = await pollFromStart(A);
+    const b = await pollFromStart(B);
+    // Positive control: each has its own fixture event.
+    expect(JSON.stringify(a)).toContain("Corner Store");
+    expect(JSON.stringify(b)).toContain("Zebra Traders");
+    expect(leaksB(a), "A's poll leaked B's events").toBe(false);
+    expect(leaksA(b), "B's poll leaked A's events").toBe(false);
+    // The two streams share no event.
+    const ids = new Set(a.events.map((e) => e.eventId));
+    expect(b.events.filter((e) => ids.has(e.eventId))).toEqual([]);
+  });
+
+  it("delivers each company's new order only to its own webhook, and a repeated queue message delivers nothing twice", { timeout: LONG }, async () => {
+    // A fake web for the two receivers only: their DNS answers a public
+    // address, and each receiver echoes the challenge and accepts events.
+    // Every other request goes out as usual.
+    const hits: { host: string; id: string | null; body: string }[] = [];
+    const realFetch = globalThis.fetch;
+    const web = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.hostname === "cloudflare-dns.com" && url.searchParams.get("name")?.endsWith(".receiver.dev")) {
+        const v4 = url.searchParams.get("type") === "A";
+        return Response.json({ Status: 0, Answer: v4 ? [{ type: 1, data: "93.184.216.34" }] : [] });
+      }
+      if (!url.hostname.endsWith(".receiver.dev")) return realFetch(input, init);
+      const body = typeof init?.body === "string" ? init.body : "{}";
+      const parsed = JSON.parse(body) as { type?: string; challenge?: string };
+      if (parsed.type === "verification") return Response.json({ challenge: parsed.challenge });
+      hits.push({ host: url.hostname, id: new Headers(init?.headers).get("webhook-id"), body });
+      return new Response("ok");
+    });
+    // Nothing in the background: the test hands the queue its messages.
+    const sends = vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+    try {
+      const hostA = `a-${crypto.randomUUID().slice(0, 8)}.receiver.dev`;
+      const hostB = `b-${crypto.randomUUID().slice(0, 8)}.receiver.dev`;
+      const secret = () => `whsec_${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}`;
+      const subscribe = async (who: Identity, host: string) => {
+        const answer = await rpcWithToken(await tokenOf(who), "events/subscribe", {
+          name: "order.created",
+          arguments: {},
+          delivery: { mode: "webhook", url: `https://${host}/mcp/events`, secret: secret() },
+        });
+        expect(answer.error, JSON.stringify(answer.error)).toBeUndefined();
+        return answer.result as { id: string };
+      };
+      const subA = await subscribe(A, hostA);
+      const subB = await subscribe(B, hostB);
+
+      // One order in each company: customer 1 and product 1 exist in both.
+      const orderIn = async (who: Identity) => {
+        const made = await callWithToken(await tokenOf(who), "create_order", { customer_id: 1, lines: [{ product_id: 1, quantity: 1 }] });
+        expect(made.isError, textOf(made)).toBeFalsy();
+        return made.structuredContent?.order_no as string;
+      };
+      const orderA = await orderIn(A);
+      const orderB = await orderIn(B);
+
+      // The queue delivers at least once: the same batch twice.
+      const deliver = async () => {
+        const batch = createMessageBatch(
+          EVENT_QUEUE,
+          [{ tenant: envelopeOf(A) }, { tenant: envelopeOf(B) }].map((body, i) => ({ id: `e${i}`, timestamp: new Date(), attempts: 1, body })),
+        );
+        await worker.queue(batch);
+        const { explicitAcks, retryMessages } = await getQueueResult(batch, createExecutionContext());
+        expect(explicitAcks.sort()).toEqual(["e0", "e1"]);
+        expect(retryMessages).toEqual([]);
+      };
+      await deliver();
+      await deliver();
+
+      const atA = hits.filter((h) => h.host === hostA);
+      const atB = hits.filter((h) => h.host === hostB);
+      // Each receiver got its own company's new order, once.
+      expect(atA.map((h) => JSON.parse(h.body).data.order_no)).toEqual([orderA]);
+      expect(atB.map((h) => JSON.parse(h.body).data.order_no)).toEqual([orderB]);
+      expect(atA.some((h) => leaksB(h.body)), "A's webhook got B's data").toBe(false);
+      expect(atB.some((h) => leaksA(h.body)), "B's webhook got A's data").toBe(false);
+      expect(JSON.parse(atB[0]!.body).data.customer).toBe("Zebra Traders");
+
+      // The webhook's ID is the event's ID, the same one list_recent_events
+      // shows: what a client compares to ignore a copy it already has.
+      const listed = await callWithToken(await tokenOf(A), "list_recent_events", { limit: 25 });
+      const listedIds = (listed.structuredContent?.events as { event_id: string }[]).map((e) => e.event_id);
+      expect(listedIds).toContain(atA[0]!.id);
+      expect(JSON.stringify(listed)).not.toContain(atB[0]!.id);
+
+      // Each subscriber can end only its own subscription.
+      const unsubscribe = async (who: Identity, host: string) =>
+        rpcWithToken(await tokenOf(who), "events/unsubscribe", { name: "order.created", arguments: {}, delivery: { url: `https://${host}/mcp/events` } });
+      expect((await unsubscribe(A, hostB)).error).toBeDefined();
+      expect((await unsubscribe(A, hostA)).error).toBeUndefined();
+      expect((await unsubscribe(B, hostB)).error).toBeUndefined();
+      expect([subA.id, subB.id].every(Boolean)).toBe(true);
+    } finally {
+      web.mockRestore();
+      sends.mockRestore();
+    }
   });
 });

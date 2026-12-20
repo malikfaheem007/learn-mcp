@@ -209,6 +209,22 @@ export async function eventsAfter(db: Db, orgId: string, after: number, limit: n
   return rows.map(toStored);
 }
 
+// The company's latest events after the replay floor, at most `limit`,
+// optionally of one type, returned oldest first. For list_recent_events,
+// which a client with no cursor yet calls to ask "what happened lately?".
+export async function latestEvents(db: Db, orgId: string, floor: number, limit: number, name?: EventName): Promise<StoredEvent[]> {
+  const { rows } = await db.query<EventRow>(
+    `SELECT seq, event_id, name, occurred_at, data
+       FROM event_outbox
+      WHERE org_id = $1 AND seq > $2
+        AND ($3::text IS NULL OR name = $3)
+      ORDER BY seq DESC
+      LIMIT $4`,
+    [orgId, floor, name ?? null, limit],
+  );
+  return rows.map(toStored).reverse();
+}
+
 // Whether an event passes a subscription's filter. The same rule as the SQL
 // above, for the webhook consumer, which reads every type at once.
 export function passes(event: EventOccurrence, filter: EventFilter): boolean {
