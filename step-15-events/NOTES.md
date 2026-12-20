@@ -2,6 +2,8 @@
 
 **Live server:** https://learn-mcp-step-15.learn-mcp-cd0.workers.dev/mcp
 
+**Project defence:** (link to add after recording)
+
 Like steps 12 to 14, this step runs in the second Cloudflare account and the
 `learn-mcp-2` Neon project (branch `step-15`), because the first ones are full
 and their servers stay live for grading.
@@ -40,6 +42,19 @@ and their servers stay live for grading.
   (oldest first, at most 25, from the last 30 days) with their follow-ups, and
   a cursor: the next call with it returns only what is new. It reads the same
   outbox as `events/poll`, so an event has the same `event_id` either way.
+
+## Client support
+
+From the [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix)
+and the clients' own documentation, December 2026:
+
+- **ChatGPT** supports the Events extension, by webhook only
+  (`events/subscribe`, no `events/poll`). In my test it used the
+  `list_recent_events` tool when I asked; the webhook path is proven by the
+  tests (`test/event-delivery.test.ts` and cross-tenant section 8).
+- **Claude** (claude.ai and Claude Desktop) doesn't support Events yet. The
+  rest of the server works there, and `list_recent_events` gives Claude the
+  same events as an ordinary read-only tool.
 
 ## Example flow: an event leads the model to a widget or a task
 
@@ -198,6 +213,31 @@ writes none until the target is raised above the month's total.
 | The database | `npm run events:recent:step-15` | The last events per database: time, company, `seq`, name, no customer names |
 | The delivery | `npx cf workers tail learn-mcp-step-15` while making an order | `events.delivery` log lines: delivered, duplicate, or a failure category |
 
+## Test results (live, 20 December 2026)
+
+Two accounts, two companies, both on the shared database: one connected in
+Claude, one in ChatGPT. Each was seeded with the demo sales.
+
+| Check | Result |
+| --- | --- |
+| `order.created` from `create_order` (Claude) | SO-1061, SO-1062 and SO-1063 each wrote one event, seq #1 to #3 |
+| `sales.threshold_reached` (Claude) | Target set to 8,000 PKR at 6,650 PKR; SO-1063 took December to 9,600 PKR and wrote seq #4 in the same transaction |
+| Follow-ups ask first | After the threshold, Claude offered the December report and the best-sellers chart and waited for a yes |
+| `list_recent_events` (Claude) | Listed all four events; asked again, "nothing new" |
+| `list_recent_events` (ChatGPT, the other company) | Before its first order: no events. After its own SO-1061: exactly one event, and none of the first company's; ChatGPT also opened the orders table (`list_orders`) from the follow-up |
+| `npm run events:recent:step-15` | Five events, each under its own company, each company counting `seq` from 1 |
+
+**What went wrong.** The first time I asked Claude to "set our monthly
+target", it read `get_company_settings` (which has a large-sale threshold) and
+said there was no monthly target. Naming the tool (`update_company_playbook`)
+fixed it. With 28 tools, a client may not load every description, so a
+setting that lives in an unexpected tool is easy to miss.
+
+**Signing in.** Chrome 159 reset the connection to `workers.dev` even with
+secure DNS off. Starting Chrome with
+`--disable-features=EncryptedClientHello,UseDnsHttpsSvcb,PostQuantumKyber --disable-quic`
+(after ending every Chrome process) fixed it.
+
 ## Tests
 
 - `test/event-outbox.test.ts` (10 tests): an order writes its event in the
@@ -229,3 +269,9 @@ writes none until the target is raised above the month's total.
   one company can't end the other's subscription.
 - `list_recent_events` is also in the data matrix and the tenant and
   query-plan checks. The full suite: 42 files, 869 tests, all passing.
+
+## Reflection
+
+- Seekha: Order bante hi server ek event likhta hai.
+- Mushkil: ChatGPT mein 0 events aaye, kyunke woh company attach nae thi.
+- Aage: Step 16 mein secrets mehfooz rakhna.
