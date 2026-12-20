@@ -1,0 +1,201 @@
+import { existsSync } from "node:fs";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+// Everything Cloudflare needs to know about this Worker: its name, what it may
+// reach (env) and what starts it (triggers). The Cloudflare CLI reads this file
+// (`npm run dev`, `npm run deploy`), and so do the tests and `cf workers types`,
+// which writes the Worker's Env type from it.
+//
+// No ID in this file is a secret. Never put a connection string or a key here.
+
+const WORKER = "learn-mcp-step-16";
+
+// The Workflow's name at Cloudflare. Names are shared by the whole account, so
+// the step number is in it: a later step's copy must not take over these runs.
+const REPORT_WORKFLOW = `${WORKER}-sales-report`;
+
+// The events queue (step 15) and its dead-letter queue. Queue names are
+// shared by the whole account too, and a queue has one consumer.
+const EVENT_QUEUE = `${WORKER}-events`;
+
+// The connection strings `npm run dev` uses, from the git-ignored .env (written
+// by `npm run db:connector`). Read only in development, so they can never end
+// up in a build or a deploy.
+function localConnectionString(binding: string): { connectionString?: string } {
+  if (existsSync(".env")) process.loadEnvFile(".env");
+  return { connectionString: process.env[`CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_${binding}`] };
+}
+
+// `mode` is "development" for `cf dev`, "production" for `cf build` and
+// `cf deploy`, and "test" for Vitest.
+export default defineConfig(({ mode }) => {
+  const local = mode === "development";
+  return {
+    // The second Cloudflare account, used from step 12 on: the first one is at
+    // the Workers Free limit of 10 Hyperdrive configs, and its servers stay
+    // live for grading. cf needs this because one login reaches both accounts.
+    accountId: "cd0c5884e7dbf6edcc3cb2a66078ee90",
+    worker: {
+      name: WORKER,
+      entrypoint,
+      // The day this step was created. Node.js compatibility is on by default
+      // from 2026-08-04, so no nodejs_compat flag is needed.
+      compatibilityDate: "2026-12-20",
+      observability: { enabled: true },
+      env: {
+        // Business data lives in Neon Postgres, reached ONLY through
+        // Hyperdrive, which keeps warm, pooled connections to the step-16
+        // branch. The Worker holds no connection string. Each config (made by
+        // `npm run hyperdrive -- create`) connects as the least-privilege
+        // stockroom_connector role, to Neon's direct host, with query caching
+        // off.
+        //
+        // One binding per tenant database (TENANCY.md). HYPERDRIVE is the
+        // shared database; HYPERDRIVE_<NAME> is a dedicated company's own Neon
+        // project, made with `npm run hyperdrive -- create <NAME>`. The tenant
+        // router (src/db.ts) picks one per request from the tenants table.
+        HYPERDRIVE: bindings.hyperdrive({
+          id: "f1bceb80bbe14f71bfb28fb7c3f91a72",
+          ...(local && { dev: localConnectionString("HYPERDRIVE") }),
+        }),
+        // The retail company's own project, stockroom-tenant-retail.
+        HYPERDRIVE_RETAIL: bindings.hyperdrive({
+          id: "63f972cb2a084df1bacca0228a38cc6e",
+          ...(local && { dev: localConnectionString("HYPERDRIVE_RETAIL") }),
+        }),
+
+        // A cache, never a source of truth: each company's settings (from Neon)
+        // under org:<orgId>:settings, built with tenantKey(). Entries expire
+        // after five minutes and are deleted when an admin changes the settings.
+        CACHE: bindings.kv({ id: "2d807a86dc714fe89eba5eb48becf0e2" }),
+
+        // Sign-in data only (users, sessions, companies, members, OAuth clients
+        // and tokens), kept by Better Auth. Business data never goes here. Its
+        // tables come from migrations/, applied with `npm run auth:migrate`.
+        DB: bindings.d1({ name: `${WORKER}-auth`, id: "8f8fc2bb-7f4e-4388-b234-f378ab6beb42" }),
+
+        // Background work (step 12): the bulk_import_orders tool sends its
+        // messages here. The consumers are under `triggers` below.
+        ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-16-order-imports" }),
+
+        // Long jobs (step 13): starts and looks up runs of the sales report
+        // Workflow, the class under `exports` below. The tools and the tests
+        // reach it through this binding.
+        SALES_REPORTS: bindings.workflow({ name: REPORT_WORKFLOW, worker: WORKER, exportName: "SalesReportWorkflow" }),
+
+        // Events (step 15): after an order and its events commit, the tool
+        // puts one small message here ("this company has new events"). The
+        // consumer under `triggers` below delivers them to webhook
+        // subscribers, so a slow endpoint never slows a tool call down.
+        EVENTS: bindings.queue({ name: EVENT_QUEUE }),
+
+        // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no
+        // local copy of the models, so `npm run dev` calls Cloudflare too
+        // (which needs `cf auth login` and counts toward the daily free
+        // allowance). The tests never call it: they set EMBEDDINGS to "test"
+        // and turn remote bindings off (vitest.config.ts).
+        AI: bindings.ai({ dev: { remote: true } }),
+
+        // The public address of this Worker. Better Auth uses it as the issuer
+        // and to build its links.
+        BETTER_AUTH_URL: bindings.text(local ? "http://localhost:8787" : `https://${WORKER}.learn-mcp-cd0.workers.dev`),
+
+        // Signs sessions and tokens. Only its name is here. Its value is set at
+        // Cloudflare for the deployed Worker, and in the git-ignored .dev.vars
+        // for local runs.
+        BETTER_AUTH_SECRET: bindings.secret(),
+
+        // Picks the embedder: "workers-ai" (bge-m3, the real model) or "test"
+        // (the test embedder: no network, for the tests).
+        EMBEDDINGS: bindings.text("workers-ai"),
+      },
+      exports: {
+        // Per-user state (step 11, src/user-state.ts): one UserState Durable
+        // Object per signed-in user in each company, named
+        // org:<orgId>:user:<userId>. It holds the user's draft order and
+        // rate-limit count, nothing else. The class lives in this same Worker,
+        // so the code reaches it through `exports`, without a binding in `env`.
+        // Its data is in SQLite, the storage the Workers Free plan allows.
+        UserState: exports.durableObject({ storage: "sqlite" }),
+
+        // The yearly sales report (step 13, src/report-workflow.ts): a job of
+        // saved steps that survives crashes and deploys. Each run's report is
+        // kept in Neon, because Cloudflare forgets a finished run after a few
+        // days.
+        SalesReportWorkflow: exports.workflow({ name: REPORT_WORKFLOW }),
+
+        // Events (step 15, src/company-events.ts): one CompanyEvents Durable
+        // Object per company, named org:<orgId>. It holds the company's
+        // webhook subscriptions, the endpoints that passed verification and
+        // the delivery ledger, so the consumer finds every subscriber of a
+        // company-wide event in one place, and sends each event once.
+        CompanyEvents: exports.durableObject({ storage: "sqlite" }),
+      },
+      triggers: [
+        // Bulk order imports (step 12). This one Worker is both sides of the
+        // queue: the tool sends the messages (ORDER_IMPORTS above) and the
+        // queue() handler in src/index.ts works through them. A queue can have
+        // only one consumer, so the step number is in the names: a later step
+        // that copied this config would otherwise take this step's messages.
+        triggers.queue({
+          name: "learn-mcp-step-16-order-imports",
+          // One message holds up to 50 rows, so one run of the consumer handles
+          // up to 250. Each message is saved and acknowledged on its own.
+          maxBatchSize: 5,
+          // Don't wait longer than this (seconds) for a batch to fill up: the
+          // user is in the chat, waiting for the import.
+          maxBatchTimeout: 2,
+          // Tries after the first one. With the delay below, a message keeps
+          // trying for at least two and a half minutes, long enough for a
+          // database that is waking up or briefly away.
+          maxRetries: 5,
+          // Seconds before a failed message is tried again, so a database in
+          // trouble gets time to recover instead of more calls.
+          retryDelay: 30,
+          // At most this many consumers at once. One company's batches wait for
+          // each other anyway (order numbers are given out one at a time), and
+          // the database has few connections to share with the tools.
+          maxConcurrency: 2,
+          // Where a message goes when its tries run out. Without this it would
+          // be deleted, and its rows would never be accounted for.
+          deadLetterQueue: "learn-mcp-step-16-order-imports-dlq",
+        }),
+        // The dead-letter queue, with a consumer of its own: it marks the
+        // message's rows as failed, so the import still finishes. Nothing is
+        // behind it: a message that fails here too is deleted after its last
+        // try, so it gets more tries, further apart (about 10 minutes).
+        triggers.queue({
+          name: "learn-mcp-step-16-order-imports-dlq",
+          maxBatchSize: 5,
+          maxBatchTimeout: 5,
+          maxRetries: 10,
+          retryDelay: 60,
+          maxConcurrency: 1,
+        }),
+        // Event delivery (step 15, src/event-consumer.ts). A message only
+        // says "this company has new events"; the outbox in Neon is the
+        // record, so a message that is lost or fails for good loses nothing:
+        // the next message for the company picks up where delivery stopped.
+        triggers.queue({
+          name: EVENT_QUEUE,
+          // Messages for the same company in one batch are handled once.
+          maxBatchSize: 10,
+          // Deliver soon after the order: the subscriber is waiting to hear.
+          maxBatchTimeout: 1,
+          // For errors like an unreachable database. A webhook that fails is
+          // retried by the consumer itself, per event (5 tries over about 7
+          // minutes), with a new, delayed message.
+          maxRetries: 5,
+          retryDelay: 30,
+          // One run at a time is enough here, and the ledger would stop two
+          // runs from sending one event twice anyway.
+          maxConcurrency: 1,
+          // Kept for a look in the dashboard; nothing consumes it, because
+          // nothing is lost when a message ends up there.
+          deadLetterQueue: `${EVENT_QUEUE}-dlq`,
+        }),
+      ],
+    },
+  };
+});
