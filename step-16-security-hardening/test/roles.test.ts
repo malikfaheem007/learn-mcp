@@ -50,6 +50,8 @@ describe("the connector role", () => {
     );
     const readWrite = "DELETE,INSERT,SELECT,UPDATE";
     expect(grants).toEqual([
+      // Append only: an audit line is never changed or removed (step 16).
+      { t: "public.audit_log", rights: "INSERT,SELECT" },
       { t: "public.categories", rights: readWrite },
       // No DELETE: a company's playbook and settings are changed, never removed.
       { t: "public.company_playbook", rights: "INSERT,SELECT,UPDATE" },

@@ -42,7 +42,7 @@ const ALL_TIME = { from: null, to: null };
 
 // The tables that hold company rows. A statement that reads or writes one of
 // them must be given the company.
-const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages|imports|import_rows|reports|event_outbox)\b/;
+const COMPANY_TABLE = /\b(customers|categories|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf|company_settings|company_playbook|policy_documents|policy_passages|imports|import_rows|reports|event_outbox|audit_log)\b/;
 
 // Who the writes below are by, for the events they record (the tenant envelope).
 const CAUSE = { userId: "user-query-check", requestId: "query-check" };

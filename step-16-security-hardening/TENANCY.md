@@ -148,7 +148,7 @@ How events are written and delivered (prompt 4):
 - **Positions are per company.** `seq` counts each company's events on its own (1, 2, 3 ...), so a cursor tells a company nothing about how busy another one is, and a cursor from another company's stream is refused.
 - **Subscriptions live in the company's own object.** One `CompanyEvents` Durable Object per company, named `org:<orgId>` with `tenantObjectName(ctx, "company")` from the verified company. A subscription's key is (company, user, URL, event, arguments), so no one can see, refresh or end someone else's. Its ID is a hash of that key, never accepted as input.
 - **Delivery goes only to the same company.** The consumer reads the company's events under RLS and the subscribers from that company's object only. The tests subscribe two companies and check that each endpoint gets only its own company's events.
-- **Membership is checked again before every delivery.** Before each run of the consumer, each subscriber's membership is read from D1. Someone who has left loses their subscriptions, and their endpoint gets a signed `terminated` envelope. Both events may go to any member, so a demotion changes nothing.
+- **Membership is checked again before every delivery.** Before each POST (since step 16; before each run of the consumer in step 15), the subscriber's membership is read from D1. Someone who has left loses their subscriptions, and their endpoint gets a signed `terminated` envelope. Both events may go to any member, so a demotion changes nothing.
 - **Webhook URLs are checked against SSRF.** Only https, the default port and a public host name are allowed. Every address the name resolves to must be public, and this is checked again before every POST. Redirects are never followed. See `src/webhooks.ts` and NOTES.md for the one gap left (DNS rebinding within a single request).
 
 The fallback and the proof (prompts 5 and 6):
@@ -156,6 +156,13 @@ The fallback and the proof (prompts 5 and 6):
 - **`list_recent_events` reads the same outbox, under the same rules.** It runs inside `forTenant`, so it sees only the caller's company, on its own tier's database. It takes no company or user, and a cursor it never gave out (made up, or another company's) is refused with one and the same message.
 - **Follow-ups are built only from the checked payload** (`src/event-follow-ups.ts`). They name a tool and its arguments, never a company, and never copy the customer's name into an argument.
 - **The cross-tenant suite covers events** (section 8 of `test/tenancy/cross-tenant.test.ts`): A on the shared tier and B on its dedicated database each poll from the start of their stream and see only their own events; each subscribes a webhook, an order is made in each, the queue batch is handed over twice, and each endpoint gets exactly its own company's one event, once. `list_recent_events` is in section 1 with every other tool.
+
+## Security hardening (step 16)
+
+- **Confirmations are bound to the company and user** from the verified token (src/confirm.ts), so a confirmation from one company or one user is refused for anyone else. The cross-tenant suite replays company A's form state and token as company B.
+- **Background work with no person behind it runs as a named service** (`SERVICES` in `src/tenant.ts`): it gets one company and that company's database from the tenants table, never a user or a role, and its logs name it (`actor: service:<name>`).
+- **Rate limits are per user per company**, in the user's own `UserState` object (`org:<orgId>:user:<userId>`), for writes, reads, searches and polls, so one busy company never slows another.
+- **The audit log is a company table.** `audit_log` (migration 0016) has `org_id` on every row, forced row-level security with the same policy, and lives in the company's own database. Each queue message carries the tenant envelope (`orgId`, `userId`, `requestId`), and the `audit-writer` service looks up the company's database itself before saving. The connector may only insert and read. The data matrix, the roles test and the cross-tenant suite include it.
 
 ## Where the server touches company data, and how each gets the tenant context
 
@@ -177,7 +184,7 @@ The fallback and the proof (prompts 5 and 6):
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
 | **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-16` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
 | **Events** (step 15) | None. | The outbox row and the queue message carry the envelope. Subscriptions are in the company's `CompanyEvents` object (`org:<orgId>`). The consumer re-checks each subscriber in D1 before it delivers (see Events above). |
-| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). Queue messages use the envelope since step 12 (see Bulk imports above), and Workflow runs since step 13 (see Sales reports). |
+| **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). Queue messages use the envelope since step 12 (see Bulk imports above), and Workflow runs since step 13 (see Sales reports). Audit lines since step 16: the consumer saves them as service `audit-writer`, in each company's own database (see Security hardening above). |
 
 ## Cross-tenant test results
 

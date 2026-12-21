@@ -87,6 +87,15 @@ async function seedEvent(db: Client, org: string, userId: string, customer: stri
   );
 }
 
+// One audit line (step 16): a tool call by the company's user.
+async function seedAudit(db: Client, org: string, userId: string): Promise<void> {
+  await db.query(
+    `INSERT INTO audit_log (org_id, id, at, user_id, request_id, client_id, action, result, duration_ms)
+     VALUES ($1, gen_random_uuid(), now(), $2, 'fixture', 'fixture-client', 'list_orders', 'ok', 12)`,
+    [org, userId],
+  );
+}
+
 // Company a's rows, in the database `db` is connected to (inside the
 // caller's transaction).
 export async function seedCompanyA(db: Client, a: string): Promise<void> {
@@ -106,6 +115,7 @@ export async function seedCompanyA(db: Client, a: string): Promise<void> {
   await seedImport(db, a, "fixture", "The product isn't in your catalog.");
   await seedReport(db, a, "fixture", "Mango juice 1L");
   await seedEvent(db, a, "fixture", "Corner Store");
+  await seedAudit(db, a, "fixture");
 }
 
 // Company b's "Zebra" rows, in the database `db` is connected to (inside the
@@ -137,6 +147,7 @@ export async function seedCompanyB(db: Client, b: string): Promise<void> {
   await seedImport(db, b, "Zebra-importer", "Zebra reason");
   await seedReport(db, b, "Zebra-reporter", "Zebra Pen");
   await seedEvent(db, b, "Zebra-seller", "Zebra Traders");
+  await seedAudit(db, b, "Zebra-seller");
   await db.query(
     `INSERT INTO customers (org_id, customer_id, name, email, city)
      VALUES ($1, 1, 'Zebra Traders', 'buy@zebra.example', 'Zebracity'), ($1, 77, 'Zebra Two', 'two@zebra.example', 'Zebracity')`,

@@ -87,7 +87,7 @@ describe("UserState: one object per user per company", () => {
         .toArray()
         .map((t) => t.name),
     );
-    expect(tables).toEqual(["draft", "draft_lines", "used_confirmations", "write_calls"]);
+    expect(tables).toEqual(["draft", "draft_lines", "read_calls", "used_confirmations", "write_calls"]);
   });
 });
 

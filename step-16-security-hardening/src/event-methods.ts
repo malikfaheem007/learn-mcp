@@ -6,7 +6,7 @@ import { announceEvents, cursorOf, eventsAfter, parseCursor, streamPosition, typ
 import { EVENT_TYPES, isEventName, type EventName } from "./events";
 import { envelopeOf, type TenantContext } from "./tenant";
 import { logFailure } from "./tool-result";
-import { userStateOf } from "./user-state";
+import { checkReadLimit, userStateOf } from "./user-state";
 import { checkCallbackUrl, checkHostAddresses, decodeSecret, verifyEndpoint, type AddressCheck } from "./webhooks";
 
 // The Events extension's delivery methods (step 15), for the caller's company
@@ -154,6 +154,10 @@ export function registerEventDelivery(server: McpServer, ctx: TenantContext): vo
   // events/poll: the company's events of one type after the client's cursor.
   // The server keeps nothing per client: each poll carries everything.
   server.server.setRequestHandler("events/poll", { params: PollParams }, async (params) => {
+    // Clients poll on a timer, so polls have their own per-user limit (step
+    // 16): a client stuck in a fast loop can't load the database for everyone.
+    const refused = await checkReadLimit(ctx, "poll", "events/poll");
+    if (refused) throw new ProtocolError(EVENT_ERRORS.ResourceExhausted, refused, { limit: "requests_per_minute" });
     const name = eventTypeOf(params.name);
     const { filter } = argumentsOf(name, params.arguments);
     const limit = Math.min(params.maxEvents ?? DEFAULT_POLL_EVENTS, MAX_POLL_EVENTS);

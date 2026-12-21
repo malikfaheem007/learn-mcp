@@ -118,7 +118,8 @@ describe("every write tool checks the limit first", () => {
     await userStateOf(me).setDraft({ customer_id: 5 });
     await useUpLimit(me);
     expect(textOf(await callTool(me, "clear_draft"))).toContain("Rate limit reached");
-    // The draft is still there, and view_draft (a read) is not limited.
+    // The draft is still there, and view_draft still works: reads are counted
+    // on their own (60 a minute, test/audit.test.ts), apart from writes.
     const seen = await callTool(me, "view_draft");
     expect(seen.isError).toBeFalsy();
     expect(seen.structuredContent).toMatchObject({ customer_id: 5 });

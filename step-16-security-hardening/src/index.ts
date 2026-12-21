@@ -3,7 +3,9 @@ import { McpServer, type AuthInfo, type McpRequestContext } from "@modelcontextp
 import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { AUDIT_QUEUE, consumeAuditQueue } from "./audit";
 import { createAuth } from "./auth";
+import { guardCalls } from "./call-guard";
 import { registerCompanyTools } from "./company-tools";
 import { verifyRequestState, withToolCall } from "./confirm";
 import { registerDraftTools } from "./draft-tools";
@@ -71,6 +73,10 @@ function buildServer(request: McpRequestContext): McpServer {
   // checks the token's scopes before the tool runs, and answers 403
   // insufficient_scope if one is missing.
   requireToolScopes(server);
+  // Every tool call then takes a slot from the user's rate limit (reads
+  // here, writes in the tool itself) and leaves a line in the audit log
+  // (src/call-guard.ts, src/audit.ts).
+  guardCalls(server, ctx);
 
   // ---------------------------------------------------------------- tools
 
@@ -323,6 +329,7 @@ export default {
   // is, and the consumer checks rights again before it acts.
   async queue(batch) {
     if (batch.queue === EVENT_QUEUE) return consumeEventQueue(batch);
+    if (batch.queue === AUDIT_QUEUE) return consumeAuditQueue(batch);
     await consumeImportQueues(batch);
   },
 } satisfies ExportedHandler<Env>;

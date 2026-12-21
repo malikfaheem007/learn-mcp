@@ -173,6 +173,7 @@ export const SERVICES = {
   "report-stop": "write down that a report was stopped, and why",
   "event-delivery": "read a company's new events and post them to the webhooks of people who are still members, checked before each post",
   "event-reminder": "put a company's pending event delivery back on the queue",
+  "audit-writer": "append the lines of the company's audit log; reads and changes nothing else",
 } as const;
 export type ServiceName = keyof typeof SERVICES;
 export type ServiceActor = `service:${ServiceName}`;

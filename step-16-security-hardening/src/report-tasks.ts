@@ -22,7 +22,7 @@ import {
 import { envelopeOf, type TenantContext } from "./tenant";
 import { logFailure, toolError } from "./tool-result";
 import { WIDGETS } from "./widgets";
-import { checkWriteLimit } from "./user-state";
+import { checkReadLimit, checkWriteLimit } from "./user-state";
 
 // generate_sales_report as an MCP task (step 14): the Tasks extension,
 // io.modelcontextprotocol/tasks (https://modelcontextprotocol.io/extensions/tasks/overview).
@@ -370,6 +370,9 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
   // and for the caller's own user; Cloudflare is asked about the run only for
   // a report that should still be working.
   server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: TaskId }) }, async ({ taskId }) => {
+    // Polled on a timer like events/poll, and counted with it (step 16).
+    const refused = await checkReadLimit(ctx, "poll", "tasks/get");
+    if (refused) throw new ProtocolError(ProtocolErrorCode.InvalidRequest, refused);
     const row = await readTask(ctx, taskId);
     return taskOf(row, isWorking(row) ? await runState(row.report_id) : "alive");
   });

@@ -30,13 +30,13 @@ const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 
 // The tables the connector can reach, and the five it may write.
 const READABLE = [
-  "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
+  "public.audit_log", "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
   "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports",
   "staging.flat_sales",
 ];
 // The connector may never delete from these (nor update import_rows), so
 // they have their own write checks below.
-const NO_DELETE_TABLES = ["public.company_settings", "public.company_playbook", "public.event_outbox", "public.imports", "public.import_rows", "public.reports"];
+const NO_DELETE_TABLES = ["public.audit_log", "public.company_settings", "public.company_playbook", "public.event_outbox", "public.imports", "public.import_rows", "public.reports"];
 const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && !NO_DELETE_TABLES.includes(t));
 // The policy every company table must have, as Postgres prints it.
 const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
@@ -69,7 +69,7 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
+      "public.audit_log", "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
       "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
@@ -270,6 +270,20 @@ describe("matrix 3f: event_outbox as company A", () => {
   });
 });
 
+describe("matrix 3g: audit_log as company A", () => {
+  const line = "INSERT INTO audit_log (org_id, id, at, user_id, request_id, client_id, action, result, duration_ms) VALUES ($1, gen_random_uuid(), now(), 'x', 'matrix', '', 'list_orders', 'ok', 1)";
+  it("refuses a line for B, and A can add its own", async () => {
+    expect((await asAThenUndo(line, [B.orgId])).error).toContain("row-level security policy");
+    // Positive control.
+    expect((await asAThenUndo(line, [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("is append only: the connector can't change or delete a line, even its own", async () => {
+    expect((await asAThenUndo("UPDATE audit_log SET result = 'ok' WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+    expect((await asAThenUndo("DELETE FROM audit_log WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+  });
+});
+
 // --------------------------------------------------------------- 4. tools
 
 // before: a call to make first (submit_draft needs a draft to submit).
@@ -428,7 +442,7 @@ describe("matrix 4: every tool as company A", () => {
       // Confirmed tools make two write calls, so the matrix would run into
       // the rate limit (20 a minute, tested in test/rate-limit.test.ts):
       // each tool starts with an empty count.
-      await runInDurableObject(userStateOf(A), (_instance, state) => void state.storage.sql.exec("DELETE FROM write_calls"));
+      await runInDurableObject(userStateOf(A), (_instance, state) => void (state.storage.sql.exec("DELETE FROM write_calls"), state.storage.sql.exec("DELETE FROM read_calls")));
     for (const call of CALLS[tool]!) {
       await call.before?.();
       // A destructive tool asks for a confirmation first (step 16): given,

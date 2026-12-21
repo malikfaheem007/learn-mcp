@@ -19,6 +19,9 @@ const REPORT_WORKFLOW = `${WORKER}-sales-report`;
 // shared by the whole account too, and a queue has one consumer.
 const EVENT_QUEUE = `${WORKER}-events`;
 
+// The audit log (step 16): one message per tool call, saved to Neon in batches.
+const AUDIT_QUEUE = `${WORKER}-audit`;
+
 // The connection strings `npm run dev` uses, from the git-ignored .env (written
 // by `npm run db:connector`). Read only in development, so they can never end
 // up in a build or a deploy.
@@ -89,6 +92,12 @@ export default defineConfig(({ mode }) => {
         // consumer under `triggers` below delivers them to webhook
         // subscribers, so a slow endpoint never slows a tool call down.
         EVENTS: bindings.queue({ name: EVENT_QUEUE }),
+
+        // The audit log (step 16, src/audit.ts): after every tool call, one
+        // small message (who, which tool, when, how it ended) goes here, and
+        // the consumer under `triggers` saves it in the company's audit_log
+        // table. The tool never waits for the database to write it.
+        AUDIT: bindings.queue({ name: AUDIT_QUEUE }),
 
         // Workers AI, for embeddings (bge-m3, src/embeddings.ts). There is no
         // local copy of the models, so `npm run dev` calls Cloudflare too
@@ -200,6 +209,21 @@ export default defineConfig(({ mode }) => {
           // Kept for a look in the dashboard; nothing consumes it, because
           // nothing is lost when a message ends up there.
           deadLetterQueue: `${EVENT_QUEUE}-dlq`,
+        }),
+        // The audit log (step 16, src/audit.ts). Lines wait up to 5 seconds
+        // to share a batch, so a company's lines are saved in one insert.
+        triggers.queue({
+          name: AUDIT_QUEUE,
+          maxBatchSize: 100,
+          maxBatchTimeout: 5,
+          // A database waking up or briefly away: try again for a while.
+          maxRetries: 10,
+          retryDelay: 60,
+          maxConcurrency: 1,
+          // A line that still can't be saved is kept here, never dropped:
+          // an audit log with holes is worth much less. Nothing consumes it;
+          // an operator looks at it in the dashboard.
+          deadLetterQueue: `${AUDIT_QUEUE}-dlq`,
         }),
       ],
     },

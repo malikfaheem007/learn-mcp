@@ -289,7 +289,7 @@ describe("1. every tool, as each company, finds nothing of the other", () => {
   it.each(TOOL_NAMES)("as A (shared), %s finds nothing of B's, which is in B's own database", { timeout: LONG }, async (tool) => {
     // Confirmed tools make two write calls; each tool starts with an empty
     // rate-limit count (the limit is tested in test/rate-limit.test.ts).
-    await runInDurableObject(userStateOf(A), (_instance, state) => void state.storage.sql.exec("DELETE FROM write_calls"));
+    await runInDurableObject(userStateOf(A), (_instance, state) => void (state.storage.sql.exec("DELETE FROM write_calls"), state.storage.sql.exec("DELETE FROM read_calls")));
     for (const call of callsFor("A")[tool]!) {
       await call.before?.();
       // Destructive tools are confirmed first (step 16), as a model does once the user agrees.
@@ -302,7 +302,7 @@ describe("1. every tool, as each company, finds nothing of the other", () => {
   it.each(TOOL_NAMES)("as B (dedicated), %s finds nothing of A's, which is in the shared database", { timeout: LONG }, async (tool) => {
     // Confirmed tools make two write calls; each tool starts with an empty
     // rate-limit count (the limit is tested in test/rate-limit.test.ts).
-    await runInDurableObject(userStateOf(B), (_instance, state) => void state.storage.sql.exec("DELETE FROM write_calls"));
+    await runInDurableObject(userStateOf(B), (_instance, state) => void (state.storage.sql.exec("DELETE FROM write_calls"), state.storage.sql.exec("DELETE FROM read_calls")));
     for (const call of callsFor("B")[tool]!) {
       await call.before?.();
       const result = await callWithTokenConfirmed(await tokenOf(B), tool, call.args);
@@ -577,7 +577,7 @@ describe("4b. Durable Objects: a draft belongs to one user in one company", () =
 // ------------------------------------- a query with its WHERE removed
 
 describe("5. a query with its WHERE clause removed: row-level security still blocks it", () => {
-  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "company_playbook", "policy_documents", "policy_passages", "imports", "import_rows", "reports", "event_outbox", "staging.flat_sales"];
+  const TABLES = ["orders", "order_items", "customers", "products", "categories", "company_settings", "company_playbook", "policy_documents", "policy_passages", "imports", "import_rows", "reports", "event_outbox", "audit_log", "staging.flat_sales"];
   const companiesIn = (ctx: { orgId: string; database: string }, table: string) =>
     forTenant(ctx, async (db) => (await db.query<{ org_id: string }>(`SELECT DISTINCT org_id FROM ${table}`)).rows.map((r) => r.org_id));
 

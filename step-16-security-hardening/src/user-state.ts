@@ -79,6 +79,17 @@ export const WRITE_WINDOW_MS = 60_000;
 
 export type WriteSlot = { allowed: true; remaining: number } | { allowed: false; retryAfterSeconds: number };
 
+// Step 16: limits on reading too, per user, in the same sliding window. A
+// read is cheap one at a time, but a script calling in a loop can spend the
+// whole free allowance (Workers AI, Neon, Hyperdrive) for every company.
+// Three kinds, each counted on its own:
+// - read: every read-only tool (list_orders, get_sales_summary and the rest);
+// - search: the two tools that call Workers AI for an embedding
+//   (search_sales_policy, find_products), the most costly reads;
+// - poll: events/poll and tasks/get, which clients call on a timer.
+export const READ_LIMITS = { read: 60, search: 20, poll: 60 } as const;
+export type ReadKind = keyof typeof READ_LIMITS;
+
 export class UserState extends DurableObject<Env> {
   // True once the alarm has emptied this object's storage (deleteAll also
   // drops the tables), so the next call makes them again first.
@@ -117,6 +128,8 @@ export class UserState extends DurableObject<Env> {
     // When this user's recent write-tool calls happened (milliseconds since
     // 1970), for the per-user rate limit.
     sql.exec(`CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL)`);
+    // The same for reads (step 16), one row per call, with its kind.
+    sql.exec(`CREATE TABLE IF NOT EXISTS read_calls (kind TEXT NOT NULL, at INTEGER NOT NULL)`);
     // Confirmations this user has already used (step 16, src/confirm.ts), kept
     // until they would have expired anyway, so none can act twice.
     sql.exec(`CREATE TABLE IF NOT EXISTS used_confirmations (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`);
@@ -238,6 +251,26 @@ export class UserState extends DurableObject<Env> {
     return { allowed: true, remaining: WRITE_LIMIT - n - 1 };
   }
 
+  // The same sliding window for a read of one kind (step 16). Each kind has
+  // its own count, so a client polling for events never uses up the
+  // user's searches, and a burst of searches doesn't stop the polling.
+  async takeReadSlot(kind: ReadKind): Promise<WriteSlot> {
+    const now = Date.now();
+    const limit = READ_LIMITS[kind];
+    const sql = this.sql;
+    sql.exec("DELETE FROM read_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
+    const { n, oldest } = sql
+      .exec<{ n: number; oldest: number | null }>("SELECT count(*) AS n, min(at) AS oldest FROM read_calls WHERE kind = ?", kind)
+      .one();
+    if (n >= limit) {
+      const waitMs = (oldest ?? now) + WRITE_WINDOW_MS - now;
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) };
+    }
+    sql.exec("INSERT INTO read_calls (kind, at) VALUES (?, ?)", kind, now);
+    await this.scheduleCleanup();
+    return { allowed: true, remaining: limit - n - 1 };
+  }
+
   // Marks a confirmation (src/confirm.ts) as used. True the first time, false
   // for every later try: the check and the insert are one atomic step, so two
   // calls with the same confirmation at the same moment can't both pass.
@@ -270,6 +303,7 @@ export class UserState extends DurableObject<Env> {
     // submit decides what happens to it. The next alarm looks again.
     if (draft && now - draft.updated_at >= DRAFT_TTL_MS && !this.isSubmitting(now)) this.deleteDraft();
     sql.exec("DELETE FROM write_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
+    sql.exec("DELETE FROM read_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
     sql.exec("DELETE FROM used_confirmations WHERE expires_at <= ?", now);
 
     if (this.nextCleanupAt() !== null) {
@@ -298,7 +332,9 @@ export class UserState extends DurableObject<Env> {
       const expires = draft.updated_at + DRAFT_TTL_MS;
       return draft.since === null ? expires : Math.max(expires, draft.since + SUBMIT_LOCK_MS);
     }
-    const { newest } = sql.exec<{ newest: number | null }>("SELECT max(at) AS newest FROM write_calls").one();
+    const { newest } = sql
+      .exec<{ newest: number | null }>("SELECT max(at) AS newest FROM (SELECT at FROM write_calls UNION ALL SELECT at FROM read_calls)")
+      .one();
     const { used } = sql.exec<{ used: number | null }>("SELECT max(expires_at) AS used FROM used_confirmations").one();
     const times = [newest === null ? null : newest + WRITE_WINDOW_MS, used].filter((t): t is number => t !== null);
     return times.length === 0 ? null : Math.max(...times);
@@ -377,5 +413,31 @@ export async function checkWriteLimit(ctx: Pick<TenantContext, "orgId" | "userId
   return toolError(
     `Rate limit reached: you have made ${WRITE_LIMIT} changes in the last minute, the most one user may make. Nothing was changed by this call. ` +
       `Wait ${s} second${s === 1 ? "" : "s"}, then make the same call again; don't retry before then. Reading tools (list_orders, view_draft and the others) still work.`,
+  );
+}
+
+// The words every rate-limit refusal starts with, so the audit log
+// (src/audit.ts) can tell a refusal from another error without guessing.
+export const RATE_LIMITED = "Rate limit reached";
+
+// The same check for reads (step 16), or the message to refuse with. Called
+// for every read-only tool by guardCalls (src/call-guard.ts), so a new read
+// tool can't forget it, and by events/poll and tasks/get. If the object can't
+// be reached, the read still goes ahead: refusing every read because a counter
+// is briefly away would hurt more than a short burst can.
+export async function checkReadLimit(ctx: Pick<TenantContext, "orgId" | "userId">, kind: ReadKind, what: string): Promise<string | null> {
+  let slot: WriteSlot;
+  try {
+    slot = await userStateOf(ctx).takeReadSlot(kind);
+  } catch (error) {
+    logFailure(`${what} read limit`, error);
+    return null;
+  }
+  if (slot.allowed) return null;
+  const s = slot.retryAfterSeconds;
+  const which = { read: "reads", search: "searches", poll: "polls for events and tasks" }[kind];
+  return (
+    `${RATE_LIMITED}: you have made ${READ_LIMITS[kind]} ${which} in the last minute, the most one user may make. ` +
+    `Wait ${s} second${s === 1 ? "" : "s"}, then make the same call again; don't retry before then.`
   );
 }

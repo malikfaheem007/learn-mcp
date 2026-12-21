@@ -237,3 +237,68 @@ in `test/report-workflow.test.ts`.
 `test/report-workflow.test.ts` then ran on its own: 30 of 30. Every test
 has passed in at least one run. The full suite runs again before the deploy
 (prompt 7).
+
+## Rate limits, audit log and secrets (prompt 6)
+
+**Per-user rate limits.** Writes already had a limit (step 11). Reads had
+none, so one stolen token or one looping model could read the member list or
+search the policies without end. The `UserState` Durable Object now also
+counts reads in a sliding minute (`READ_LIMITS` in `src/user-state.ts`):
+
+| Kind | Limit a minute | What counts |
+| --- | --- | --- |
+| read | 60 | every read-only tool |
+| search | 20 | `search_sales_policy`, `find_products` (they call Workers AI) |
+| poll | 60 | `events/poll` and `tasks/get` |
+
+The limit is per user in one company (the object is named
+`org:<orgId>:user:<userId>`), so a busy colleague never uses up mine. Over the
+limit, the answer is a clear error that says how many seconds to wait. If the
+object can't be reached, a read goes ahead (fail open) and a write is
+refused (fail closed): a lost read limit costs a little load, a lost write
+limit could cost data.
+
+**Audit log.** `guardCalls` (`src/call-guard.ts`) wraps every tool, plus
+`events/subscribe`, `events/unsubscribe`, `tasks/update` and `tasks/cancel`,
+so no tool can forget it. Each call writes one line: company, user, request
+ID, client app, tool or method, time, result (`ok`, `error`,
+`rate_limited`, `confirmation_needed`, `input_required`, `task_created`) and
+milliseconds. Never the arguments, the result, a token, a name or an email.
+The line goes to the Worker's log at once and onto the `AUDIT` queue; the
+consumer saves each company's lines in one insert into `audit_log`
+(migration `0016_audit_log.sql`) as the service `audit-writer`. The table is
+under forced row-level security like every company table, the connector may
+only insert and read it (append only), and a dedicated company's lines go to
+its own database. A queue, not an awaited insert, so a slow or unreachable
+Neon never slows or fails a tool; a second delivery of a line is ignored
+(its ID is unique).
+
+**Secrets.** `test/secrets.test.ts` scans every committed source, script,
+widget, migration and config file for secret shapes (Neon connection strings
+with a password, Neon and Cloudflare keys, webhook and Stripe secrets,
+private keys, long
+values given to a secret name) and checks that it catches real shapes and
+lets placeholders through. Then it calls the real server (tools, a bad
+`events/subscribe`, `tasks/get`, missing and wrong tokens, a database that
+can't be reached) and checks that no log line, error or result holds
+`BETTER_AUTH_SECRET`, `CONFIRMATION_HMAC_KEY`, a Hyperdrive password or a
+bearer token. Nothing was found. How to rotate each secret is in
+`SECURITY.md` section 8. What I learned: Better Auth encrypts its JWT
+signing key with `BETTER_AUTH_SECRET`, so a new secret alone breaks sign-in
+("Failed to decrypt private key"); the runbook also deletes the old signing
+key, and the test proves sign-in works again with a new key while old tokens
+get 401.
+
+Test results (21 December 2026): the six new or changed files (`audit`,
+`secrets`, `user-state`, `rate-limit`, `roles`, `query-check`) passed 163 of
+165. The two failures were real and are fixed: a confirmation with a token
+was logged as `ok` instead of `confirmation_needed`, and the secret scan
+flagged the placeholder in `src/auth.cli.ts`. `audit` and `secrets` then
+passed 37 of 37. The other 43 files passed 808 of 815; all 7 failures were
+dropped Neon connections ("This socket has been closed"). Those five files ran again: 101
+of 103, two more dropped connections in `test/report-tools.test.ts`, which
+then passed 15 of 15 on its own. Every test has passed in at least one run.
+
+Before the deploy (prompt 7): run migration `0016` on both `step-16`
+branches, and create the `learn-mcp-step-16-audit` queue and its dead-letter
+queue.
