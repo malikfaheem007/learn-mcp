@@ -20,7 +20,7 @@ import {
   type PageTotals,
   type StoppedStatus,
 } from "./sales-report";
-import { isAdmin, resumeCompany, resumeTenant, TenantEnvelope, type TenantContext } from "./tenant";
+import { isAdmin, resumeAsService, resumeTenant, TenantEnvelope, type TenantContext } from "./tenant";
 import { logFailure } from "./tool-result";
 
 // The sales report Workflow (step 13): builds one company's sales report for a
@@ -333,8 +333,10 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
   private async stop(params: ReportParams, step: WorkflowStep, name: string, why: Stopped): Promise<void> {
     await step.do(name, TRIES, () =>
       this.safely(name, async () => {
-        const company = await resumeCompany(params.tenant);
+        // A service identity (src/tenant.ts): it acts for nobody.
+        const company = await resumeAsService("report-stop", params.tenant);
         if (company) await forTenant(company, (db) => stopReport(db, company.orgId, params.reportId, why.status, why.reason), { write: true });
+        console.log(JSON.stringify({ event: "report.stopped", actor: company?.actor, org: company?.orgId, report: params.reportId, status: why.status }));
         return null;
       }),
     );

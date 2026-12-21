@@ -4,6 +4,13 @@ import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
 import { STOCKROOM_SCOPES } from "./scopes";
+import { dataText } from "./tool-result";
+
+// A person's display name as stored (step 16): one line of plain text, at
+// most 80 characters, never empty. See dataText in src/tool-result.ts.
+export function cleanName(name: unknown): string {
+  return dataText(name, 80) || "Stockroom user";
+}
 
 // Everything this file needs from the Worker's environment.
 export interface AuthEnv {
@@ -99,6 +106,11 @@ export function createAuth(env: AuthEnv) {
     databaseHooks: {
       user: {
         create: {
+          // A display name is chosen by the person, even before they join a
+          // company (an invitee signs up first), and admins later see it in
+          // tool results. So it is stored as one short line of plain text
+          // (step 16, cleanName below).
+          before: async (user) => ({ data: { ...user, name: cleanName(user.name) } }),
           // Every user belongs to a company. On first sign-up, create a
           // personal company with the new user as its admin.
           after: async (user) => {
@@ -110,6 +122,10 @@ export function createAuth(env: AuthEnv) {
               },
             });
           },
+        },
+        // The same when someone changes their name later.
+        update: {
+          before: async (user) => ({ data: typeof user.name === "string" ? { ...user, name: cleanName(user.name) } : user }),
         },
       },
       session: {

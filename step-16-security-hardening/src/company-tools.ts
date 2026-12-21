@@ -27,7 +27,7 @@ import {
 import { PLAYBOOK_URI } from "./skills";
 import { tenantKey, type TenantContext } from "./tenant";
 import { checkWriteLimit } from "./user-state";
-import { logFailure, toolError } from "./tool-result";
+import { DATA_NOTE, dataText, logFailure, toolError } from "./tool-result";
 
 // The company tools (step 7): which companies you belong to, your company's
 // settings, and its members. Like every tool, each one works only on the
@@ -90,9 +90,9 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
           companies.length > 1
             ? `To work in another company, disconnect this app in Claude or ChatGPT and connect again: after you sign in, pick the company you want. This connection stays in ${current}.`
             : "You belong to one company, so there is nothing to switch to.";
-        const lines = companies.map((c) => `- ${c.name} (${c.role})${c.current ? " <- this connection" : ""}`);
+        const lines = companies.map((c) => `- ${dataText(c.name)} (${c.role})${c.current ? " <- this connection" : ""}`);
         return {
-          content: [{ type: "text", text: `You belong to ${companies.length} compan${companies.length === 1 ? "y" : "ies"}:\n${lines.join("\n")}\n\n${howToSwitch}` }],
+          content: [{ type: "text", text: `You belong to ${companies.length} compan${companies.length === 1 ? "y" : "ies"}:\n${lines.join("\n")}\n\n${howToSwitch}\n\n${DATA_NOTE}` }],
           structuredContent: { companies, how_to_switch: howToSwitch },
         };
       } catch (error) {
@@ -298,13 +298,13 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
         const target = await removeMember(ctx, email, false);
         const gate = await confirmFirst(extra, ctx, confirmation, {
           tool: "remove_member",
-          what: `Remove ${target.name} <${target.email}> (${target.role}) from your company. They lose access on their next call and need a new invitation to come back.`,
+          what: `Remove ${dataText(target.name, 80)} <${target.email}> (${target.role}) from your company. They lose access on their next call and need a new invitation to come back.`,
           word: target.email,
           preview: { ...target },
         });
         if (!gate.go) return gate.result;
         const removal = await removeMember(ctx, email, true);
-        const text = `Removed ${removal.name} <${removal.email}> (${removal.role}) from your company. Their next call is refused.`;
+        const text = `Removed ${dataText(removal.name, 80)} <${removal.email}> (${removal.role}) from your company. Their next call is refused.`;
         return { content: [{ type: "text", text }], structuredContent: { ...removal } };
       } catch (error) {
         if (error instanceof MemberError) return toolError(error.message);

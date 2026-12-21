@@ -1,4 +1,5 @@
 import type { Db } from "./db";
+import { DATA_NOTE, dataText } from "./tool-result";
 import { periodLabel, type Period, type ReportSummary } from "./sales-report";
 
 // How a sales report is going (steps 13 and 14), for get_report_status and
@@ -204,11 +205,12 @@ export function describeReport(r: ReportStatus): string {
 export function summaryLines(s: NonNullable<ReportStatus["summary"]>): string[] {
   const t = s.totals;
   const list = (items: { name: string; revenue: string; share_percent: number }[]) =>
-    items.map((i) => `${i.name} ${i.revenue} (${i.share_percent}%)`).join("; ");
+    items.map((i) => `${dataText(i.name)} ${i.revenue} (${i.share_percent}%)`).join("; ");
   return [
     `Totals: ${t.orders} orders, ${t.units} units, revenue ${t.revenue}, from ${t.customers} customers buying ${t.products} products.`,
     ...(s.best_month ? [`Best month: ${s.best_month.month} (${s.best_month.revenue}).`] : []),
     `Top products: ${list(s.top_products.map((p) => ({ name: p.product, ...p })))}.`,
     `Top customers: ${list(s.top_customers.map((c) => ({ name: c.customer, ...c })))}.`,
+    DATA_NOTE,
   ];
 }

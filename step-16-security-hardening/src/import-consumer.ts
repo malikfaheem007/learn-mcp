@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { forTenant } from "./db";
 import { announceEvents } from "./event-outbox";
 import { giveUpRows, ImportMessage, saveRows, stopImport, type BatchResult } from "./order-imports";
-import { isAdmin, resumeCompany, resumeTenant } from "./tenant";
+import { isAdmin, resumeAsService, resumeTenant, serviceActor, type ServiceName } from "./tenant";
 import { logFailure } from "./tool-result";
 
 // The queue CONSUMER for bulk order imports (step 12). src/index.ts passes it
@@ -63,10 +63,11 @@ async function importMessage(body: unknown): Promise<void> {
       ? "The person who started this import is no longer an admin of your company, so the rows not yet saved were not imported."
       : "The person who started this import is no longer a member of your company, so the rows not yet saved were not imported.";
     // Nobody's authority is needed to write this down: it is the server's own
-    // record, and no order is saved.
-    const company = await resumeCompany(tenant);
+    // record, and no order is saved. So it is written by a service identity
+    // (src/tenant.ts), and the log says so.
+    const company = await resumeAsService("import-refusal", tenant);
     if (company) await forTenant(company, (db) => stopImport(db, company.orgId, importId, tenant.userId, "refused", reason), { write: true });
-    return logOutcome("refused", tenant, importId);
+    return logOutcome("refused", tenant, importId, undefined, "import-refusal");
   }
 
   const result = await forTenant(ctx, (db) => saveRows(db, ctx.orgId, ctx.userId, importId, rows, ctx.requestId), { write: true });
@@ -85,15 +86,18 @@ async function giveUpOnMessage(body: unknown): Promise<void> {
   const parsed = ImportMessage.safeParse(body);
   if (!parsed.success) return logOutcome("malformed");
   const { tenant, importId, rows } = parsed.data;
-  const company = await resumeCompany(tenant);
+  const company = await resumeAsService("import-dead-letter", tenant);
   if (!company) return logOutcome("malformed");
   const result = await forTenant(company, (db) => giveUpRows(db, company.orgId, tenant.userId, importId, rows), { write: true });
-  logOutcome(result.ignored ? "ignored" : "gave up", tenant, importId, result);
+  logOutcome(result.ignored ? "ignored" : "gave up", tenant, importId, result, "import-dead-letter");
 }
 
-// One line per message: what became of it, for which company and import, and
-// the request that started it. Counts only, never a row.
-function logOutcome(outcome: string, tenant?: ImportMessage["tenant"], importId?: string, result?: BatchResult): void {
+// One line per message: what became of it, for which company and import, the
+// request that started it, and who acted: the user (checked again just now)
+// or a service identity, for work done with no person behind it. Counts
+// only, never a row.
+function logOutcome(outcome: string, tenant?: ImportMessage["tenant"], importId?: string, result?: BatchResult, service?: ServiceName): void {
   const { saved, failed, skipped } = result ?? {};
-  console.log(JSON.stringify({ event: "import.batch", outcome, org: tenant?.orgId, request: tenant?.requestId, import: importId, saved, failed, skipped }));
+  const actor = service ? serviceActor(service) : tenant ? `user:${tenant.userId}` : undefined;
+  console.log(JSON.stringify({ event: "import.batch", outcome, actor, org: tenant?.orgId, request: tenant?.requestId, import: importId, saved, failed, skipped }));
 }

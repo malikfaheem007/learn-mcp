@@ -383,3 +383,31 @@ describe("the binding", () => {
     expect(() => bindingOf({ mcpReq: { method: "tools/call" } } as unknown as ServerContext)).toThrow();
   });
 });
+
+// --------------------------------------- authority at run time (step 16)
+
+describe("between the form and the answer, the role is read again", () => {
+  // Through the real /mcp route, which reads membership and role from the
+  // database on every request: the answer is a new request.
+  const viaRoute = async (who: Identity, args: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    rpcWithToken(await tokenOf(who), "tools/call", { name: "remove_member", arguments: args, ...extra }, { elicitation: "form" });
+
+  it("an admin demoted before answering is refused, and nobody is removed", async () => {
+    const { admin, email, memberId } = await adminWithMember();
+    const asked = askedOf(await viaRoute(admin, { email }));
+    await env.DB.prepare("UPDATE member SET role = 'member' WHERE organizationId = ? AND userId = ?").bind(admin.orgId, admin.userId).run();
+    const done = toolResult(await viaRoute(admin, { email }, { ...typed(email), requestState: asked.requestState }));
+    expect(done.isError).toBe(true);
+    expect(textOf(done)).toContain("Not allowed (403)");
+    expect(await isMember(admin.orgId, memberId)).toBe(true);
+  });
+
+  it("an admin removed before answering is refused at the door, and nobody is removed", async () => {
+    const { admin, email, memberId } = await adminWithMember();
+    const asked = askedOf(await viaRoute(admin, { email }));
+    await env.DB.prepare("DELETE FROM member WHERE organizationId = ? AND userId = ?").bind(admin.orgId, admin.userId).run();
+    const answer = await viaRoute(admin, { email }, { ...typed(email), requestState: asked.requestState });
+    expect(answer.result).toBeUndefined();
+    expect(await isMember(admin.orgId, memberId)).toBe(true);
+  });
+});

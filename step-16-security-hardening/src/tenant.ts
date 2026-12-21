@@ -158,14 +158,34 @@ export async function resumeTenant(db: D1Database, envelope: unknown): Promise<T
   return Object.freeze({ orgId, userId, role, tier, database, requestId });
 }
 
-// The company an envelope belongs to, with no user behind it: for the
-// server's own bookkeeping about background work, such as marking an import
-// as refused after the person who started it has left. It gives no role, so
-// it can't be used to act for anyone; saving business data needs resumeTenant.
-export async function resumeCompany(envelope: unknown): Promise<Pick<TenantContext, "orgId" | "database"> | null> {
+// ----------------------------------------------- work with no person behind it
+
+// Some background work acts for nobody (step 16, "authority at run time"):
+// writing down that an import was refused, marking rows failed after too
+// many tries, posting events to webhooks, re-queuing a delivery. It runs
+// under the server's own service identity, one per job, each allowed only
+// the one thing written next to it. A service context has a company but no
+// user and no role, so it can never pass requireAdmin or save business data
+// for anyone (that needs resumeTenant), and logs name it as the actor.
+export const SERVICES = {
+  "import-refusal": "write down that an import was refused, and why; saves no order",
+  "import-dead-letter": "mark the rows of a message that failed too often as failed; saves no order",
+  "report-stop": "write down that a report was stopped, and why",
+  "event-delivery": "read a company's new events and post them to the webhooks of people who are still members, checked before each post",
+  "event-reminder": "put a company's pending event delivery back on the queue",
+} as const;
+export type ServiceName = keyof typeof SERVICES;
+export type ServiceActor = `service:${ServiceName}`;
+
+export const serviceActor = (service: ServiceName): ServiceActor => `service:${service}`;
+
+export type ServiceContext = Readonly<Pick<TenantContext, "orgId" | "database"> & { actor: ServiceActor }>;
+
+// The company an envelope belongs to, for one named service.
+export async function resumeAsService(service: ServiceName, envelope: unknown): Promise<ServiceContext | null> {
   const parsed = TenantEnvelope.safeParse(envelope);
   if (!parsed.success) return null;
   const { orgId } = parsed.data;
   const { database } = await placementOf(orgId);
-  return Object.freeze({ orgId, database });
+  return Object.freeze({ orgId, database, actor: serviceActor(service) });
 }

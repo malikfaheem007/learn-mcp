@@ -433,6 +433,29 @@ describe("webhook delivery", () => {
     expect((await companyEventsOf(admin).forDelivery(admin.orgId)).map((s) => s.id)).not.toContain(sub.id);
   });
 
+  it("checks each subscriber again before every POST: removed during a run, the rest of the run sends them nothing (step 16)", async () => {
+    const { admin } = await newCompany();
+    const leaver = await signedUp("member", admin.orgId);
+    const url = hookUrl();
+    const secret = newSecret();
+    await subscribe(leaver, url, secret);
+    await order(admin);
+    await order(admin);
+    // The first delivery reaches the endpoint; while it is being answered,
+    // the subscriber is removed from the company.
+    // (The fake web awaits what a receiver returns, so the removal is done
+    // before the consumer moves on.)
+    const removeThenAnswer = async (body: Record<string, unknown>) => {
+      if (!("type" in body)) await env.DB.prepare("DELETE FROM member WHERE userId = ? AND organizationId = ?").bind(leaver.userId, leaver.orgId).run();
+      return echo(body);
+    };
+    answers.set(hostOf(url), removeThenAnswer as unknown as (body: Record<string, unknown>) => Response);
+    const summary = await publishEvents(envelopeOf(admin));
+    expect(summary).toMatchObject({ delivered: 1, removedUsers: 1 });
+    expect(eventsAt(url)).toHaveLength(1);
+    expect(controlsAt(url).filter((h) => JSON.parse(h.body).type === "terminated")).toHaveLength(1);
+  });
+
   it("stops at once after events/unsubscribe, which only the subscriber can do", async () => {
     const { admin } = await newCompany();
     const url = hookUrl();

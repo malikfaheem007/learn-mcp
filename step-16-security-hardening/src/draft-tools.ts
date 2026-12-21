@@ -7,7 +7,7 @@ import { draftDetails, draftIdsProblem, type DraftDetails } from "./draft-detail
 import { announceEvents } from "./event-outbox";
 import { markdownTable } from "./sales-tools";
 import { envelopeOf, type TenantContext } from "./tenant";
-import { AMOUNTS_RULE, logFailure, toolError } from "./tool-result";
+import { AMOUNTS_RULE, dataText, logFailure, toolError } from "./tool-result";
 import { checkWriteLimit, MAX_DRAFT_LINES, userStateOf, type DraftRefusal } from "./user-state";
 
 // The draft order tools (step 11): add_to_draft, view_draft, clear_draft and
@@ -56,7 +56,7 @@ const REFUSED: Record<DraftRefusal, string> = {
 // structuredContent.
 function describeDraft(view: DraftDetails): string {
   if (view.lines.length === 0 && view.customer_id === null) return "Your draft order is empty.";
-  const who = view.customer ? `${view.customer} (${view.city})` : view.customer_id === null ? "no customer yet" : `customer ${view.customer_id} (not found)`;
+  const who = view.customer ? `${dataText(view.customer)} (${dataText(view.city)})` : view.customer_id === null ? "no customer yet" : `customer ${view.customer_id} (not found)`;
   const when = view.order_date ?? "the day it is submitted";
   const parts = [`Draft order for ${who}, dated ${when}: ${view.lines.length} line(s)` + (view.estimated_total ? `, about ${view.estimated_total} at today's list prices.` : ".")];
   if (view.lines.length > 0) {
@@ -270,7 +270,7 @@ export function registerDraftTools(server: McpServer, ctx: TenantContext): void 
         ? "The draft is cleared."
         : `The draft could NOT be cleared. Don't submit it again (order ${order.order_no} is saved); call clear_draft.`;
       const text =
-        `Created order ${order.order_no} for ${order.customer} (${order.city}) on ${order.order_date}: ` +
+        `Created order ${order.order_no} for ${dataText(order.customer)} (${dataText(order.city)}) on ${order.order_date}: ` +
         `${order.lines.length} line(s), ${order.units} units, total ${order.order_total}. ${after}\n\n` +
         markdownTable(["product", "quantity", "unit_price", "line_total"], order.lines);
       return { content: [{ type: "text", text }], structuredContent: { ...order, draft_cleared: cleared } };

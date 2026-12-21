@@ -12,7 +12,7 @@ import { BadCursorError, listOrders } from "./orders";
 import { QUESTION_NAMES, QUESTIONS, runQuestion, type Row } from "./questions";
 import { GROUP_BYS, salesSummary } from "./sales-summary";
 import { describeSchema } from "./schema-info";
-import { AMOUNTS_RULE, logFailure, SCREEN_ROWS_RULE, toolError } from "./tool-result";
+import { AMOUNTS_RULE, DATA_NOTE, dataText, logFailure, SCREEN_ROWS_RULE, toolError } from "./tool-result";
 import { WIDGETS } from "./widgets";
 
 // Stockroom's sales tools: describe_schema, answer_business_question and
@@ -208,8 +208,8 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         } else {
           const lines = result.differences
             .slice(0, MAX_ROWS)
-            .map((d) => `- ${d.label}: flat sheet says ${show(d.flat)}; normalized says ${show(d.normalized)}`);
-          text = `${question} (${comparison.label} -> ${comparison.value}): ${result.differences.length} difference(s).\n${lines.join("\n")}\n\nWhy: ${comparison.explanation}`;
+            .map((d) => `- ${dataText(d.label)}: flat sheet says ${dataText(show(d.flat))}; normalized says ${dataText(show(d.normalized))}`);
+          text = `${question} (${comparison.label} -> ${comparison.value}): ${result.differences.length} difference(s).\n${lines.join("\n")}\n\nWhy: ${comparison.explanation}\n\n${DATA_NOTE}`;
         }
         return {
           content: [{ type: "text", text }],
@@ -284,7 +284,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
       try {
         const page = await forTenant(ctx, (db) => listOrders(db, ctx.orgId, filters, page_size, cursor, ctx.userId));
         const lines = page.orders.map(
-          (o) => `- ${o.order_no} | ${o.order_date} | ${o.customer} (${o.city}) | ${o.lines} line(s), ${o.units} units | ${o.order_total}`,
+          (o) => `- ${o.order_no} | ${o.order_date} | ${dataText(o.customer)} (${dataText(o.city)}) | ${o.lines} line(s), ${o.units} units | ${o.order_total}`,
         );
         const heading =
           page.total_matching === null
@@ -293,7 +293,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         const more = page.next_cursor
           ? `\n\nMore orders: call list_orders again with the same filters and cursor "${page.next_cursor}".`
           : "\n\nThat is the last page.";
-        const text = page.orders.length === 0 ? "No orders match those filters." : `${heading}\n${lines.join("\n")}${more}`;
+        const text = page.orders.length === 0 ? "No orders match those filters." : `${heading}\n${lines.join("\n")}${more}\n\n${DATA_NOTE}`;
         // filters and page_size let the widget ask for the next page itself
         // (its Load more button) without relying on the host to pass it the
         // tool's arguments.
@@ -491,7 +491,7 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
         // Committed: now tell the event queue (never fails the call).
         await announceEvents(envelopeOf(ctx));
         const text =
-          `Created order ${order.order_no} for ${order.customer} (${order.city}) on ${order.order_date}: ` +
+          `Created order ${order.order_no} for ${dataText(order.customer)} (${dataText(order.city)}) on ${order.order_date}: ` +
           `${order.lines.length} line(s), ${order.units} units, total ${order.order_total}.\n\n` +
           markdownTable(["product", "quantity", "unit_price", "line_total"], order.lines);
         return { content: [{ type: "text", text }], structuredContent: { ...order } };
@@ -507,12 +507,16 @@ export function registerSalesTools(server: McpServer, ctx: TenantContext): void 
 }
 
 // A small Markdown table for the text part of a result, which every client
-// shows even if it ignores structuredContent.
+// shows even if it ignores structuredContent. Its cells hold stored data
+// (customer and product names), so each is one line of plain text with "|"
+// escaped, and the table ends with DATA_NOTE (step 16, src/tool-result.ts).
 export function markdownTable(columns: string[], rows: Row[]): string {
-  const cell = (value: unknown) => String(value ?? "").replace(/\|/g, "\\|");
+  const cell = (value: unknown) => dataText(value).replace(/\|/g, "\\|");
   return [
     `| ${columns.join(" | ")} |`,
     `| ${columns.map(() => "---").join(" | ")} |`,
     ...rows.map((row) => `| ${columns.map((c) => cell(row[c])).join(" | ")} |`),
+    "",
+    DATA_NOTE,
   ].join("\n");
 }

@@ -42,9 +42,13 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
         csv: z
           .string()
           .min(1)
-          // The file's real limit is checked below, where the answer can say
-          // what to do about it. This only stops something absurd.
-          .max(MAX_IMPORT_BYTES * 10)
+          // The real limit is in bytes and is checked again below. A file of more
+          // characters than that is over it in bytes too, so the schema can
+          // refuse it before anything reads it (step 16).
+          .max(
+            MAX_IMPORT_BYTES,
+            `The file is over ${MAX_IMPORT_BYTES / 1000} KB, the most one import can take. Split it into smaller files, each with the header row, and import them one at a time.`,
+          )
           .describe("The whole CSV file as text, header row first."),
         confirmation: confirmationArg,
       }),

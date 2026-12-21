@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { envelopeOf, isAdmin, resolveTenant, resumeCompany, resumeTenant, TenantEnvelope, tenantKey, tenantObjectName } from "../src/tenant";
+import { envelopeOf, isAdmin, resolveTenant, resumeAsService, resumeTenant, SERVICES, TenantEnvelope, tenantKey, tenantObjectName } from "../src/tenant";
 import { callTool, callWithToken, connectAs, newIdentity, signedUp, textOf, tokenFor, tokenOf } from "./helpers";
 
 // The tenant module (src/tenant.ts): one tenant context per request, built
@@ -231,10 +231,16 @@ describe("TenantEnvelope", () => {
     expect(await resumeTenant(env.DB, { orgId: "x" })).toBeNull();
   });
 
-  it("still names the company for the server's own bookkeeping, but with no user and no role", async () => {
+  it("still names the company for the server's own bookkeeping, as a named service with no user and no role", async () => {
     const left = newIdentity("admin");
     expect(await resumeTenant(env.DB, envelopeOf(left))).toBeNull();
-    expect(await resumeCompany(envelopeOf(left))).toEqual({ orgId: left.orgId, database: "HYPERDRIVE" });
-    expect(await resumeCompany({ ...envelopeOf(left), role: "admin" })).toBeNull();
+    const service = await resumeAsService("import-dead-letter", envelopeOf(left));
+    expect(service).toEqual({ orgId: left.orgId, database: "HYPERDRIVE", actor: "service:import-dead-letter" });
+    // No user and no role: it can never pass an admin check.
+    expect(isAdmin(service as never)).toBe(false);
+    expect(Object.isFrozen(service)).toBe(true);
+    expect(await resumeAsService("import-dead-letter", { ...envelopeOf(left), role: "admin" })).toBeNull();
+    // Each service says what it may do.
+    for (const what of Object.values(SERVICES)) expect(what.length).toBeGreaterThan(10);
   });
 });

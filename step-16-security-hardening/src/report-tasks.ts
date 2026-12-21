@@ -191,6 +191,10 @@ export function taskOf(row: ReportRow, run: RunState): DetailedTask {
 // The current month, "YYYY-MM", checked per request so a new month needs no deploy.
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
+// A task ID: bounded (step 16), but not checked as a UUID here, so a
+// malformed ID gets the same "Task not found" as an unknown one.
+const TaskId = z.string().max(64);
+
 // One answer for every task this caller can't reach: unknown, another
 // company's, a colleague's. The extension asks for -32602 here.
 const notFound = () => new ProtocolError(ProtocolErrorCode.InvalidParams, "Task not found");
@@ -365,7 +369,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
   // Only reads. The task is looked up in Neon first, in the caller's company
   // and for the caller's own user; Cloudflare is asked about the run only for
   // a report that should still be working.
-  server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) => {
+  server.server.setRequestHandler("tasks/get", { params: z.object({ taskId: TaskId }) }, async ({ taskId }) => {
     const row = await readTask(ctx, taskId);
     return taskOf(row, isWorking(row) ? await runState(row.report_id) : "alive");
   });
@@ -376,7 +380,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
   // a member, when the answer reaches it.
   server.server.setRequestHandler(
     "tasks/update",
-    { params: z.object({ taskId: z.string() }) },
+    { params: z.object({ taskId: TaskId }) },
     async ({ taskId }, extra) => {
       // The SDK lifts inputResponses off the params (the spec reserves the
       // name on every request) and hands the well-formed entries over here.
@@ -399,7 +403,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
 
   // tasks/cancel: cancels a report that is still being built or waiting for
   // its starter, and terminates its run. A finished task stays as it is.
-  server.server.setRequestHandler("tasks/cancel", { params: z.object({ taskId: z.string() }) }, async ({ taskId }) => {
+  server.server.setRequestHandler("tasks/cancel", { params: z.object({ taskId: TaskId }) }, async ({ taskId }) => {
     const row = await readTask(ctx, taskId);
     if (!isWorking(row)) return {};
     await checkTaskWriteLimit(ctx, "tasks/cancel");

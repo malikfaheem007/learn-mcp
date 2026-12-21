@@ -1,5 +1,5 @@
 import { DurableObject, exports } from "cloudflare:workers";
-import { tenantObjectName, type TenantContext, type TenantEnvelope } from "./tenant";
+import { serviceActor, tenantObjectName, type TenantContext, type TenantEnvelope } from "./tenant";
 
 // One CompanyEvents Durable Object per company, named "org:<orgId>" from the
 // verified company (tenantObjectName(ctx, "company")). It holds the company's
@@ -427,8 +427,13 @@ export class CompanyEvents extends DurableObject<Env> {
     const now = Date.now();
     const reminder = sql.exec<{ envelope: string }>("SELECT envelope FROM reminder WHERE id = 1").toArray()[0];
     if (reminder) {
-      await this.env.EVENTS.send({ tenant: JSON.parse(reminder.envelope) });
+      // Re-queued by the "event-reminder" service identity (src/tenant.ts):
+      // nobody's rights are used here, and the consumer checks each
+      // subscriber again before every post.
+      const tenant = JSON.parse(reminder.envelope) as TenantEnvelope;
+      await this.env.EVENTS.send({ tenant });
       sql.exec("DELETE FROM reminder WHERE id = 1");
+      console.log(JSON.stringify({ event: "events.reminder", actor: serviceActor("event-reminder"), org: tenant.orgId }));
     }
     for (const { id } of sql.exec<{ id: string }>("SELECT id FROM subscriptions WHERE expires_at <= ?", now).toArray()) {
       this.deleteSubscription(id);

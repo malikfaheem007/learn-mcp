@@ -4,7 +4,7 @@ import { companyEventsOf, type Subscription } from "./company-events";
 import { forTenant } from "./db";
 import { cursorOf, eventsAfter, passes, type EventFilter, type StoredEvent } from "./event-outbox";
 import { isEventName } from "./events";
-import { currentRole, resumeCompany, TenantEnvelope } from "./tenant";
+import { currentRole, resumeAsService, serviceActor, TenantEnvelope } from "./tenant";
 import { logFailure } from "./tool-result";
 import { controlMessageId, postSigned, type AddressCheck } from "./webhooks";
 
@@ -95,7 +95,7 @@ export async function publishEvents(tenant: TenantEnvelope, fetcher: typeof fetc
   // The events after each subscription's watermark, all read in one
   // transaction as the company (row-level security on), and only from this
   // company's outbox.
-  const company = await resumeCompany(tenant);
+  const company = await resumeAsService("event-delivery", tenant);
   if (!company) throw new Error("The event message's envelope is not valid");
   const watermarks = [...new Set(subscriptions.map((s) => s.watermark))];
   const pages = await forTenant(company, async (db) => {
@@ -110,7 +110,10 @@ export async function publishEvents(tenant: TenantEnvelope, fetcher: typeof fetc
   let retryAt: number | null = null;
   const later = (at: number) => (retryAt = retryAt === null ? at : Math.min(retryAt, at));
 
+  // Users found gone during this run, so each is removed and told once.
+  const gone = new Set<string>();
   for (const subscription of subscriptions) {
+    if (gone.has(subscription.userId)) continue;
     const page = pages.get(subscription.watermark) ?? [];
     const filter = filterOf(subscription);
     // The watermark moves only over events that are all settled, one after
@@ -125,6 +128,18 @@ export async function publishEvents(tenant: TenantEnvelope, fetcher: typeof fetc
       } else if (posts >= POSTS_PER_RUN) {
         settled = false;
         outOfPosts = true;
+      } else if (!(await currentRole(env.DB, tenant.orgId, subscription.userId))) {
+        // Step 16, authority at run time: each POST sends the company's data
+        // out for this subscriber, so their membership is read again right
+        // before it, not only once at the start of the run (a run can make
+        // up to POSTS_PER_RUN posts). Removed since: stop, end their
+        // subscriptions and tell their endpoints, as at the start.
+        gone.add(subscription.userId);
+        const removed = await store.removeUser(subscription.userId);
+        summary.removedUsers++;
+        log(tenant, { outcome: "subscriber removed", subscriptions: removed.length });
+        for (const s of removed) await tellTerminated(s, fetcher, checks);
+        break;
       } else {
         const claim = await store.claim(subscription.id, event.occurrence.eventId, event.seq);
         if (claim.go === "done") {
@@ -174,6 +189,7 @@ export async function publishEvents(tenant: TenantEnvelope, fetcher: typeof fetc
       if (!settled) unbroken = false;
       else if (unbroken) through = event.seq;
     }
+    if (gone.has(subscription.userId)) continue;
     if (through > subscription.watermark) await store.advance(subscription.id, through);
     // A full page, all settled: there may be more right behind it.
     if (page.length === EVENTS_PER_RUN && unbroken) moreNow = true;
@@ -223,6 +239,9 @@ async function tellTerminated(subscription: Subscription, fetcher: typeof fetch,
 // One line per delivery or change: which company, the request that caused
 // the events, the subscription and event IDs, and what happened. Never a
 // URL, a secret or a payload.
+// actor: who is acting. Delivery runs with no person behind it, as the
+// server's own service identity (src/tenant.ts, SERVICES); `request` is
+// only the request that caused the events, not someone acting now.
 function log(tenant: TenantEnvelope, fields: Record<string, unknown>): void {
-  console.log(JSON.stringify({ event: "events.delivery", org: tenant.orgId, request: tenant.requestId, ...fields }));
+  console.log(JSON.stringify({ event: "events.delivery", actor: serviceActor("event-delivery"), org: tenant.orgId, request: tenant.requestId, ...fields }));
 }

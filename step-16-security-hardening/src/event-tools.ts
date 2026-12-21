@@ -5,7 +5,7 @@ import { followUpsFor } from "./event-follow-ups";
 import { cursorOf, eventsAfter, latestEvents, parseCursor, RETENTION_DAYS, streamPosition, type StoredEvent } from "./event-outbox";
 import { EVENT_NAMES, OrderCreatedData, ThresholdReachedData, type EventName, type EventOccurrence } from "./events";
 import type { TenantContext } from "./tenant";
-import { AMOUNTS_RULE, logFailure, toolError } from "./tool-result";
+import { AMOUNTS_RULE, DATA_NOTE, dataText, logFailure, toolError } from "./tool-result";
 
 // list_recent_events (step 15, prompt 6): the fallback for clients that
 // don't receive MCP events. Claude (web, Desktop and Code) has no Events
@@ -50,7 +50,7 @@ function lineFor(event: EventOccurrence): string {
     const order = OrderCreatedData.safeParse(event.data);
     if (order.success) {
       const o = order.data;
-      return `New order ${o.order_no} (${o.order_date}): ${o.customer}, ${o.units} units, ${o.order_total}${o.currency ? ` ${o.currency}` : ""}.`;
+      return `New order ${o.order_no} (${o.order_date}): ${dataText(o.customer)}, ${o.units} units, ${o.order_total}${o.currency ? ` ${o.currency}` : ""}.`;
     }
   }
   if (event.name === "sales.threshold_reached") {
@@ -131,6 +131,7 @@ export function registerEventTools(server: McpServer, ctx: TenantContext): void 
               `${events.length} event(s)${page.has_more ? ", more after these" : ""}:`,
               ...page.events.map((e) => `- ${lineFor(e.occurrence)}`),
               "Each event's follow_ups say what to show or offer next.",
+              DATA_NOTE,
             ].join("\n");
       return {
         content: [{ type: "text", text }],

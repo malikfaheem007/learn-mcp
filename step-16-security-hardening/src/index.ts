@@ -21,7 +21,7 @@ import { FIRST_SCOPES, methodScopeChallenge, requireToolScopes, SCOPE, STOCKROOM
 import { registerSearchTools } from "./search-tools";
 import { stockroomSkills } from "./skills";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
-import { logFailure, toolError } from "./tool-result";
+import { DATA_NOTE, dataText, logFailure, toolError } from "./tool-result";
 import { registerWidgets } from "./widgets";
 
 // The per-user Durable Object class (step 11). Cloudflare looks for a Durable
@@ -110,9 +110,11 @@ function buildServer(request: McpRequestContext): McpServer {
       )
         .bind(ctx.orgId)
         .all<z.infer<typeof Member>>();
-      const lines = results.map((m) => `- ${m.name} <${m.email}> (${m.role})`);
+      // Display names are chosen by each person, including an invitee before
+      // they join: data, kept to one line (step 16).
+      const lines = results.map((m) => `- ${dataText(m.name, 80)} <${m.email}> (${m.role})`);
       return {
-        content: [{ type: "text", text: `${results.length} member(s) in your company:\n${lines.join("\n")}` }],
+        content: [{ type: "text", text: `${results.length} member(s) in your company:\n${lines.join("\n")}\n\n${DATA_NOTE}` }],
         structuredContent: { members: results },
       };
     },

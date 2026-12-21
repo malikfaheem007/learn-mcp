@@ -117,7 +117,11 @@ function unavailable(method: string, error: unknown): ProtocolError {
 
 // Not strict: a client may add _meta and the routing fields the transport
 // defines. Every field we read is checked.
-const Arguments = z.record(z.string(), z.unknown()).optional();
+// Bounded (step 16): a few short keys and a small value, whatever the event.
+const Arguments = z
+  .record(z.string().max(40), z.unknown())
+  .refine((args) => Object.keys(args).length <= 10 && JSON.stringify(args).length <= 1000, "arguments must have at most 10 fields and 1000 characters.")
+  .optional();
 const Cursor = z.string().max(40).nullable().optional();
 const MaxAge = z.int().min(0).max(Number.MAX_SAFE_INTEGER).optional();
 
