@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { confirmationArg, ConfirmationNeeded, confirmFirst } from "./confirm";
 import { createOrder, MAX_BACKDATE_DAYS, MAX_QUANTITY, OrderInputError, orderDateProblem, todayUtc } from "./create-order";
 import { forTenant } from "./db";
 import { draftDetails, draftIdsProblem, type DraftDetails } from "./draft-details";
@@ -160,17 +161,29 @@ export function registerDraftTools(server: McpServer, ctx: TenantContext): void 
     {
       title: "Clear the draft order",
       description:
-        "Deletes your draft order: its customer, date and every product. Nothing that is already an order is touched. Use it when the user wants to throw the draft away or start again; confirm with them first, because the draft can't be brought back.",
-      inputSchema: z.strictObject({}),
-      outputSchema: z.object({ cleared: z.boolean() }),
+        "Deletes your draft order: its customer, date and every product. Nothing that is already an order is touched. Use it when the user wants to throw the draft away or start again. The draft can't be brought back, so the user confirms it themselves: their app shows a form asking them to type CLEAR, or, if it can't show forms, the first call returns a confirmation token and clears nothing until you call again with it. An empty draft needs no confirmation.",
+      inputSchema: z.strictObject({ confirmation: confirmationArg }),
+      outputSchema: z.object({ cleared: z.boolean(), confirmation: ConfirmationNeeded }),
       // Deletes the draft (destructive), and clearing twice ends the same way.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async () => {
+    async ({ confirmation }, extra) => {
       // Rate limit first (step 11): a refused call changes nothing.
       const limited = await checkWriteLimit(ctx, "clear_draft");
       if (limited) return limited;
       try {
+        // Only a draft with something in it is worth asking about (step 16).
+        const draft = await userStateOf(ctx).getDraft();
+        if (draft.customer_id !== null || draft.order_date !== null || draft.lines.length > 0) {
+          const products = draft.lines.length === 1 ? "1 product" : `${draft.lines.length} products`;
+          const gate = await confirmFirst(extra, ctx, confirmation, {
+            tool: "clear_draft",
+            what: `Delete your draft order (${products}${draft.order_date ? `, dated ${draft.order_date}` : ""}).`,
+            word: "CLEAR",
+            preview: { cleared: false },
+          });
+          if (!gate.go) return gate.result;
+        }
         const result = await userStateOf(ctx).clearDraft();
         if (!result.ok) return toolError(REFUSED[result.reason]);
         return { content: [{ type: "text", text: "Your draft order is cleared." }], structuredContent: { cleared: true } };

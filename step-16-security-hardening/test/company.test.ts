@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { companyForToken, needsCompanyPicker } from "../src/auth";
 import { tenantKey } from "../src/tenant";
-import { addMember, callTool, callWithToken, newIdentity, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity } from "./helpers";
+import { addMember, callConfirmed, callTool, callWithToken, newIdentity, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity } from "./helpers";
 import { withOwner } from "./owner-db";
 
 // The company tools (src/company-tools.ts): list_my_companies, the
@@ -162,7 +162,8 @@ describe("invite_member", () => {
     expect(first.isError, textOf(first)).toBeFalsy();
     expect(first.structuredContent).toMatchObject({ email: email.toLowerCase(), role: "member", status: "invited", accept_link: "http://localhost/invitations" });
 
-    const again = await callTool(admin, "invite_member", { email, role: "admin" });
+    // Making someone an admin is confirmed first (step 16, test/confirm.test.ts).
+    const again = await callConfirmed(admin, "invite_member", { email, role: "admin" });
     expect(again.structuredContent).toMatchObject({ role: "admin", status: "invitation renewed" });
 
     const { results } = await openInvitation(admin.orgId, email.toLowerCase());
@@ -211,13 +212,14 @@ describe("an invitation, from invite to removal", () => {
     expect(companies.isError, textOf(companies)).toBeFalsy();
     expect(companies.structuredContent?.companies).toHaveLength(2);
 
-    // remove_member: first only a preview, which changes nothing.
+    // remove_member: first only a preview and a confirmation token (a client
+    // without forms, step 16), which changes nothing.
     const preview = await callTool(admin, "remove_member", { email });
     expect(preview.structuredContent).toMatchObject({ email, removed: false });
     expect((await callWithToken(token, "list_my_companies")).isError).toBeFalsy();
 
     // Then, confirmed: removed, and their very next call is refused.
-    const removed = await callTool(admin, "remove_member", { email, confirm: true });
+    const removed = await callConfirmed(admin, "remove_member", { email });
     expect(removed.structuredContent).toMatchObject({ email, role: "member", removed: true });
     expect((await postMcp(token)).status).toBe(403);
     // No session of theirs still points at the company.
@@ -236,16 +238,16 @@ describe("remove_member", () => {
 
   it("won't remove the caller, an owner (unless the caller is one), or anyone outside the company", async () => {
     const admin = await signedUp("admin");
-    expect(textOf(await callTool(admin, "remove_member", { email: `${admin.userId}@example.com`, confirm: true }))).toContain("can't remove yourself");
+    expect(textOf(await callTool(admin, "remove_member", { email: `${admin.userId}@example.com` }))).toContain("can't remove yourself");
 
     const owner = newIdentity("owner", admin.orgId);
     await addMember(owner, "The Owner", `owner-${owner.userId}@example.com`);
-    expect(textOf(await callTool(admin, "remove_member", { email: `owner-${owner.userId}@example.com`, confirm: true }))).toContain(
+    expect(textOf(await callTool(admin, "remove_member", { email: `owner-${owner.userId}@example.com` }))).toContain(
       "only an owner can remove an owner",
     );
 
     const outsider = await signedUp("admin");
-    expect(textOf(await callTool(admin, "remove_member", { email: `${outsider.userId}@example.com`, confirm: true }))).toContain(
+    expect(textOf(await callTool(admin, "remove_member", { email: `${outsider.userId}@example.com` }))).toContain(
       "isn't a member of your company",
     );
     // All three are still where they were.

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { confirmationArg, ConfirmationNeeded, confirmFirst } from "./confirm";
 import { forTenant } from "./db";
 import { describeImport, importStatus } from "./import-status";
 import { MemberError, requireAdmin } from "./members";
@@ -35,7 +36,7 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
       description:
         `Admins only. Imports many past orders at once from CSV text. It answers straight away with an import_id, while the orders are saved in the background: when it returns, they are NOT saved yet, so don't say they are. Use get_import_status with the import_id to see how many rows were saved and why any failed. ` +
         `The first row must be the header: ${IMPORT_COLUMNS.join(",")}. Each row under it becomes ONE order for ONE product: order_date as YYYY-MM-DD, customer_email of a customer your company already has, product by its exact catalog name, quantity as a whole number, and unit_price as charged on that order, in your company's currency. Customers and products are never created: a row that names an unknown one fails, and the others still import. ` +
-        `Pass the user's file exactly as they gave it: don't correct, reorder, shorten or invent rows. At most ${MAX_IMPORT_ROWS} orders and ${MAX_IMPORT_BYTES / 1000} KB per call. Before calling, tell the user how many orders the file has and get their go-ahead, because imported orders can't be undone here. ` +
+        `Pass the user's file exactly as they gave it: don't correct, reorder, shorten or invent rows. At most ${MAX_IMPORT_ROWS} orders and ${MAX_IMPORT_BYTES / 1000} KB per call. Imported orders can't be undone here, so the user confirms the import themselves: their app shows a form asking them to type the number of orders in the file, or, if it can't show forms, the first call returns a confirmation token and imports nothing until you call again with it. ` +
         `Sending the same file again is safe: it continues the same import and never saves an order twice. For one or a few orders typed in the chat, use create_order instead.`,
       inputSchema: z.strictObject({
         csv: z
@@ -45,20 +46,22 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
           // what to do about it. This only stops something absurd.
           .max(MAX_IMPORT_BYTES * 10)
           .describe("The whole CSV file as text, header row first."),
+        confirmation: confirmationArg,
       }),
       outputSchema: z.object({
-        import_id: z.string().describe("Pass this to get_import_status."),
+        import_id: z.string().optional().describe("Pass this to get_import_status. Missing while the import waits for confirmation."),
         status: z
-          .enum(["started", "resumed", "already_imported"])
-          .describe("started: a new import. resumed: this file's unfinished import was picked up again. already_imported: this file was imported before, so nothing was sent."),
+          .enum(["started", "resumed", "already_imported", "confirmation_needed"])
+          .describe("started: a new import. resumed: this file's unfinished import was picked up again. already_imported: this file was imported before, so nothing was sent. confirmation_needed: nothing was sent; the user must confirm first."),
         total_rows: z.number().describe("Orders in the file, not counting the header."),
         batches: z.number().describe("How many batches were sent to the background queue."),
+        confirmation: ConfirmationNeeded,
       }),
       // It adds orders and changes or removes none: not destructive. The same
       // file again leads to the same import: idempotent.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ csv }) => {
+    async ({ csv, confirmation }, extra) => {
       // Rate limit first (step 11): a refused call changes nothing.
       const limited = await checkWriteLimit(ctx, "bulk_import_orders");
       if (limited) return limited;
@@ -66,6 +69,17 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
         requireAdmin(ctx, "import orders in bulk");
         const rows = readImportFile(csv);
         const sha = await fingerprint(rows);
+
+        // The file is checked; now the user confirms it themselves (step 16),
+        // by typing how many orders it has, which shows they saw the count.
+        const count = rows.length === 1 ? "1 order" : `${rows.length} orders`;
+        const gate = await confirmFirst(extra, ctx, confirmation, {
+          tool: "bulk_import_orders",
+          what: `Import ${count} from this file into your company's sales data. Imported orders can't be removed here.`,
+          word: String(rows.length),
+          preview: { status: "confirmation_needed", total_rows: rows.length, batches: 0 },
+        });
+        if (!gate.go) return gate.result;
 
         // The import is recorded, and committed, BEFORE anything is sent, so
         // the consumer always finds the import a message belongs to.

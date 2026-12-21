@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { confirmationArg, ConfirmationNeeded, confirmFirst } from "./confirm";
 import { forTenant } from "./db";
 import { MemberError, requireAdmin } from "./members";
 import { describeReport, findReport, isWorking, periodOf, RUN_REASONS, statusOf, type RunState } from "./report-status";
@@ -209,19 +210,24 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
       description:
         "Admins only. Approves a finished sales report that is waiting for approval, so it is published to everyone in the company. Use it only when an admin of the company clearly asks to approve that report; show them its summary with get_report_status first. " +
         "It answers at once: the report is published a few seconds later, after the server checks again that the approver is still an admin and the person who started it is still a member. Call get_report_status with the run_id to confirm it was published; if it says refused, tell the user why. " +
+        "Publishing can't be undone, so the user confirms it themselves: their app shows a form asking them to type PUBLISH, or, if it can't show forms, the first call returns a confirmation token and sends nothing until you call again with it. " +
         "Approving twice is safe. A report that is still being built can't be approved yet.",
       inputSchema: z.strictObject({
         run_id: z.uuid().describe("The run_id of the report, from start_sales_report or get_report_status."),
+        confirmation: confirmationArg,
       }),
       outputSchema: z.object({
         run_id: z.string(),
-        status: z.enum(["approval_sent", "already_published"]).describe("approval_sent: the report will be published in a moment. already_published: it was published before; nothing was sent."),
+        status: z
+          .enum(["approval_sent", "already_published", "confirmation_needed"])
+          .describe("approval_sent: the report will be published in a moment. already_published: it was published before; nothing was sent. confirmation_needed: nothing was sent; the user must confirm first."),
+        confirmation: ConfirmationNeeded,
       }),
       // Publishing shows the report to more people and removes nothing: not
       // destructive. A second approval is ignored by the run: idempotent.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ run_id }) => {
+    async ({ run_id, confirmation }, extra) => {
       const limited = await checkWriteLimit(ctx, "approve_report");
       if (limited) return limited;
       try {
@@ -255,6 +261,15 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
           await forTenant(ctx, (db) => stopReport(db, ctx.orgId, run_id, "failed", RUN_REASONS.ended), { write: true });
           return toolError(RUN_REASONS.ended);
         }
+
+        // Everything checks out: the user confirms the publication (step 16).
+        const gate = await confirmFirst(extra, ctx, confirmation, {
+          tool: "approve_report",
+          what: `Publish the ${label} sales report ${run_id} to everyone in your company.`,
+          word: "PUBLISH",
+          preview: { run_id, status: "confirmation_needed" },
+        });
+        if (!gate.go) return gate.result;
 
         const approval: ApprovalEvent = { approver: envelopeOf(ctx) };
         await (await env.SALES_REPORTS.get(run_id)).sendEvent({ type: APPROVAL_EVENT, payload: approval });

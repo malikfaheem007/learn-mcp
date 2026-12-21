@@ -5,7 +5,7 @@ import { forTenant } from "../src/db";
 import { describeReport, RUN_REASONS, statusOf, type ReportRow, type ReportStatus } from "../src/report-status";
 import { beginReport, yearPeriod } from "../src/sales-report";
 import { envelopeOf } from "../src/tenant";
-import { callTool, connectAs, newIdentity, signedUp, textOf, type Identity } from "./helpers";
+import { callConfirmed, callTool, connectAs, newIdentity, signedUp, textOf, type Identity } from "./helpers";
 import { withOwner } from "./owner-db";
 import { seedOrders } from "./report-seed";
 
@@ -66,7 +66,7 @@ describe("the tools as listed", () => {
     expect(Object.keys(statusTool.inputSchema.properties ?? {})).toEqual(["run_id"]);
     const approveTool = tools.find((t) => t.name === "approve_report")!;
     expect(approveTool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-    expect(Object.keys(approveTool.inputSchema.properties ?? {})).toEqual(["run_id"]);
+    expect(Object.keys(approveTool.inputSchema.properties ?? {})).toEqual(["run_id", "confirmation"]);
 
     const someone = newIdentity("member");
     for (const year of [1999, new Date().getUTCFullYear() + 1, "2025", 2025.5]) {
@@ -230,7 +230,8 @@ describe("whose report it is", () => {
 // ------------------------------------------------------------ approval
 
 describe("approve_report", () => {
-  const approve = (who: Identity, run_id: string) => callTool(who, "approve_report", { run_id });
+  // Publishing is confirmed first (step 16): given, as a model does once the user agrees.
+  const approve = (who: Identity, run_id: string) => callConfirmed(who, "approve_report", { run_id });
 
   it("publishes a colleague's report when an admin approves, and only then shows it to the company", async () => {
     const starter = await withOrders();

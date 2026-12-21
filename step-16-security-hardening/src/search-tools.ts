@@ -1,10 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { confirmationArg, ConfirmationNeeded, confirmFirst } from "./confirm";
 import { forTenant } from "./db";
 import { embed, type Embeddings } from "./embeddings";
 import { MemberError, requireAdmin } from "./members";
-import { MAX_DOCUMENT_CHARS, MAX_RULES, PolicyInputError, replaceDocument, splitPolicy } from "./policies";
+import { MAX_DOCUMENT_CHARS, MAX_RULES, PolicyInputError, replaceDocument, splitPolicy, storedRules } from "./policies";
 import { searchPolicies, searchProducts, type Empty } from "./search";
 import type { TenantContext } from "./tenant";
 import { checkWriteLimit } from "./user-state";
@@ -173,7 +174,7 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
     "add_policy_document",
     {
       title: "Add or replace a policy document",
-      description: `Admins only. Adds one of your company's policy documents (for example its discount rules or returns policy) so search_sales_policy can find and cite it, or replaces the previous version of a document with the same document_id. The previous version's rules are deleted, so check with the user before replacing one. Send the whole document as Markdown: a title line such as "# Discount rules", then one rule per numbered line ("1. A new customer may get at most 10% off."). Each numbered line becomes one passage, cited by its line number counted from the title; other lines are kept out of the search. At most ${MAX_RULES} rules and ${MAX_DOCUMENT_CHARS} characters; split anything larger into several documents.`,
+      description: `Admins only. Adds one of your company's policy documents (for example its discount rules or returns policy) so search_sales_policy can find and cite it, or replaces the previous version of a document with the same document_id. Replacing one deletes the previous version's rules, so the user confirms it themselves: their app shows a form asking them to type the document_id, or, if it can't show forms, the first call returns a confirmation token and replaces nothing until you call again with it. Send the whole document as Markdown: a title line such as "# Discount rules", then one rule per numbered line ("1. A new customer may get at most 10% off."). Each numbered line becomes one passage, cited by its line number counted from the title; other lines are kept out of the search. At most ${MAX_RULES} rules and ${MAX_DOCUMENT_CHARS} characters; split anything larger into several documents.`,
       inputSchema: z.strictObject({
         document_id: z
           .string()
@@ -181,6 +182,7 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
           .describe("A short ID for the document, such as discounts or credit-terms: lower-case letters, digits and dashes. The same ID replaces that document."),
         text: z.string().min(1).max(MAX_TEXT_CHARS).describe("The whole document in Markdown: a # title line, then numbered rules."),
         title: z.string().trim().min(1).max(100).optional().describe("The title to cite. Leave out to use the document's # title line."),
+        confirmation: confirmationArg,
       }),
       outputSchema: z.object({
         document_id: z.string(),
@@ -189,11 +191,12 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
         replaced: z.boolean().describe("True if an earlier version of this document was replaced."),
         previous_passages: z.number().describe("How many rules the earlier version had (0 for a new document)."),
         lines: z.array(z.number()).describe("The line number of each stored rule, for citations."),
-        model: z.string(),
+        model: z.string().optional().describe("The embedding model; missing while a replacement waits for confirmation."),
+        confirmation: ConfirmationNeeded,
       }),
       annotations: REPLACES,
     },
-    async ({ document_id, text, title }) => {
+    async ({ document_id, text, title, confirmation }, extra) => {
       // Rate limit first (step 11): a refused call changes nothing.
       const limited = await checkWriteLimit(ctx, "add_policy_document");
       if (limited) return limited;
@@ -201,6 +204,27 @@ export function registerSearchTools(server: McpServer, ctx: TenantContext): void
         // Checked before anything else, so a member's call costs no embedding.
         requireAdmin(ctx, "add or replace policy documents");
         const doc = splitPolicy(document_id, text, title);
+        // Replacing a document deletes its old rules: the user confirms that
+        // themselves (step 16), by typing the document's ID. A new document
+        // needs no confirmation. Asked before embedding, so a "no" costs nothing.
+        const previous = await forTenant(ctx, (db) => storedRules(db, ctx.orgId, doc.documentId));
+        if (previous > 0) {
+          const rules = (n: number) => (n === 1 ? "1 rule" : `${n} rules`);
+          const gate = await confirmFirst(extra, ctx, confirmation, {
+            tool: "add_policy_document",
+            what: `Replace your policy document "${doc.documentId}": its ${rules(previous)} are deleted, and the new version's ${rules(doc.passages.length)} take their place.`,
+            word: doc.documentId,
+            preview: {
+              document_id: doc.documentId,
+              title: doc.title,
+              passages: 0,
+              replaced: false,
+              previous_passages: previous,
+              lines: [],
+            },
+          });
+          if (!gate.go) return gate.result;
+        }
         const embedded = await embedTexts("add_policy_document", doc.passages.map((p) => p.content));
         if (!embedded) return toolError(EMBEDDING_ERROR);
         // One write transaction: the document row, the old passages out and

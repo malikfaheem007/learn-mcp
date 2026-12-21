@@ -83,3 +83,87 @@ Tests: `test/scopes.test.ts` (17 tests). The full suite (43 files, 887 tests)
 ran once; ten files stopped on a dropped Neon connection ("proxy request
 failed", "Connection terminated unexpectedly") and all ten passed on a rerun
 (331 of 331).
+
+## Confirmations for destructive tools (prompt 4)
+
+Before a destructive or irreversible tool acts, the user confirms it
+themselves, and the server checks that they did (`src/confirm.ts`). Each tool
+first runs its own checks (role, input, the target exists), so nobody is
+asked to confirm something that would fail anyway.
+
+| Tool | When it asks | What the user types |
+| --- | --- | --- |
+| `remove_member` | always | the member's email |
+| `clear_draft` | when the draft has something in it | `CLEAR` |
+| `add_policy_document` | when it replaces an existing document | the document_id |
+| `bulk_import_orders` | always | the number of orders in the file |
+| `approve_report` | when the report is ready to publish | `PUBLISH` |
+| `invite_member` | only with role admin | the email |
+
+There is no "cancel order" tool in this server. `remove_member`'s old
+`confirm: true` argument is gone: the model could set it by itself.
+
+**With forms (elicitation).** The tool returns `input_required` with a form
+that says exactly what will happen ("Remove Sara Khan <sara@...> (member)
+from your company. ... To confirm, type sara@... below.") and one text
+field. Never a password, token or payment detail. The client sends the
+answer back with the `requestState`, and only then does the tool act. A
+decline or cancel changes nothing.
+
+**Without forms (fallback).** A client that doesn't declare form
+elicitation (including every 2025-era client) gets two calls: the first
+only describes the action and returns a confirmation token; the second must
+send the same arguments plus `confirmation: <token>`.
+
+**What our bind function puts in.** The SDK's `createRequestStateCodec`
+signs the state with `CONFIRMATION_HMAC_KEY` (a Worker secret of 32 bytes,
+separate from `BETTER_AUTH_SECRET`), checks the 5-minute expiry and compares
+in constant time. It binds the state only to what `bindingOf` returns,
+which is exactly these six values joined by NUL bytes:
+
+1. `stockroom-confirm-v1` (a label, so this HMAC means nothing elsewhere)
+2. the MCP method, `tools/call`
+3. the company (`orgId`) from the verified token
+4. the user (`userId`) from the verified token
+5. the tool's name
+6. a SHA-256 of the tool's arguments in a fixed key order, without `confirmation`
+
+The codec doesn't see tool arguments itself, so the `/mcp` route reads the
+tool name and argument digest from the JSON-RPC body and puts them in
+`authInfo.extra` beside the tenant (`withToolCall`). The state is signed, not
+encrypted: its payload holds only the mode (`elicit` or `token`), the tool,
+the word to type and a random nonce. The binding is stored only as an HMAC
+tag, so no company or user ID is readable in it.
+
+**What is refused**, and nothing changes:
+
+- an answer with no state (missing);
+- a state for other arguments or another tool (changed): `-32602`;
+- a tampered or garbage state: `-32602`;
+- an expired state: `-32602`;
+- another user's state, in the same company or another one: `-32602`;
+- a wrong word typed;
+- a confirmation used a second time (the user's Durable Object remembers
+  each nonce until it would have expired);
+- a form's state sent as a fallback token (that would skip typing the word).
+
+The fallback token gets the same checks, with a tool error that says why.
+
+**Tests.** `test/confirm.test.ts` (21 tests), and two in
+`test/tenancy/cross-tenant.test.ts` (A's state and A's token replayed by
+company B). Tests that are about something else now confirm the way a model
+does once the user agrees (`callConfirmed` in `test/helpers.ts`).
+
+Test results (20 December 2026): `test/confirm.test.ts` 21 of 21. The 17
+files this change touches ran together: 531 of 536. Two failures were real
+and are fixed: the UserState table list now includes `used_confirmations`,
+and the data matrices now start each tool with an empty rate-limit count,
+because a confirmed tool makes two write calls and company A ran into the
+limit of 20 a minute (the limit itself is still tested in
+`test/rate-limit.test.ts`). The other failures were a dropped Neon
+connection ("couldn't answer just now", "can't reach your company's data",
+30-second timeouts). On reruns `test/user-state.test.ts` and
+`test/data-matrix.test.ts` passed. `test/tenancy/cross-tenant.test.ts` had
+5 and then 9 network failures, each in a different test, and every one of
+those tests passed in another run. The two new replay tests passed every
+time. The full suite runs again before the deploy (prompt 7).

@@ -6,6 +6,11 @@
 # Use a different value for the deployed Worker (`npx cf workers secrets update BETTER_AUTH_SECRET`).
 BETTER_AUTH_SECRET=replace-with-a-long-random-string
 
+# Seals the confirmations of destructive tools (src/confirm.ts). At least 32
+# bytes, made the same way, and different from BETTER_AUTH_SECRET. The deployed
+# Worker gets its own value (`npx cf workers secrets update CONFIRMATION_HMAC_KEY`).
+CONFIRMATION_HMAC_KEY=replace-with-another-long-random-string
+
 # The Worker's local address is in cloudflare.config.ts, for development only.
 
 # No database connection string here, on purpose: the Worker reaches Neon only

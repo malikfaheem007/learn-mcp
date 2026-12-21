@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../scripts/seed-my-company";
 import { SUBMIT_LOCK_MS, userStateOf } from "../src/user-state";
-import { callTool, connectAs, newIdentity, textOf, type Identity, type ToolResult } from "./helpers";
+import { callConfirmed, callTool, connectAs, newIdentity, textOf, type Identity, type ToolResult } from "./helpers";
 import { withOwner } from "./owner-db";
 
 // The draft order tools (src/draft-tools.ts), called through the MCP server
@@ -210,7 +210,7 @@ describe("submitting safely", () => {
     expect((await stub.beginSubmit()).ok).toBe(true);
 
     expect(textOf(await callTool(me, "add_to_draft", { lines: [{ product_id: oil, quantity: 1 }] }))).toContain("being submitted");
-    expect(textOf(await callTool(me, "clear_draft"))).toContain("being submitted");
+    expect(textOf(await callConfirmed(me, "clear_draft"))).toContain("being submitted");
 
     // A submit whose Worker died halfway: after the lock time, the draft is free.
     await runInDurableObject(stub, (_instance, state) => {

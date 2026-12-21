@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { createAuth } from "./auth";
 import { registerCompanyTools } from "./company-tools";
+import { verifyRequestState, withToolCall } from "./confirm";
 import { registerDraftTools } from "./draft-tools";
 import { consumeEventQueue, EVENT_QUEUE } from "./event-consumer";
 import { registerEventDelivery } from "./event-methods";
@@ -61,7 +62,11 @@ function tenantOf(request: McpRequestContext): TenantContext {
 // which are the same for every user and hold no company data.
 function buildServer(request: McpRequestContext): McpServer {
   const ctx = tenantOf(request);
-  const server = new McpServer({ name: "learn-mcp-step-16", version: "1.0.0" });
+  // requestState.verify: every request that carries a requestState (a
+  // destructive tool's confirmation form coming back, src/confirm.ts) is
+  // checked against our HMAC key and its binding BEFORE the tool runs. A bad,
+  // changed, expired or someone else's state never reaches a tool.
+  const server = new McpServer({ name: "learn-mcp-step-16", version: "1.0.0" }, { requestState: { verify: verifyRequestState } });
   // Every tool below must name its OAuth scope (src/scopes.ts). The SDK then
   // checks the token's scopes before the tool runs, and answers 403
   // insufficient_scope if one is missing.
@@ -151,9 +156,9 @@ const handler = createMcpHandler(buildServer, { route: "/mcp" });
 // /mcp route below, which verifies the token and builds the context first.
 // The token's scopes default to all four, so tests that aren't about scopes
 // test the role and the data; test/scopes.test.ts passes fewer.
-export function callMcpAs(tenant: TenantContext, request: Request, scopes: string[] = STOCKROOM_SCOPES): Promise<Response> {
+export async function callMcpAs(tenant: TenantContext, request: Request, scopes: string[] = STOCKROOM_SCOPES): Promise<Response> {
   return handler.fetch(request, {
-    authInfo: { token: "test", clientId: "test", scopes, extra: { tenant } },
+    authInfo: await withToolCall(request, { token: "test", clientId: "test", scopes, extra: { tenant } }),
   });
 }
 
@@ -290,7 +295,9 @@ export default {
           // whether a client asked for skills at all (skills/list, skills/get,
           // resources/read of skill://...).
           console.log(JSON.stringify({ event: "mcp.request", org: result.ctx.orgId, client: authInfo.clientId, ...(await mcpCallOf(req)) }));
-          return handler.fetch(req, { authInfo });
+          // The tool and a digest of its arguments ride along with the tenant,
+          // so a confirmation can be bound to them (src/confirm.ts).
+          return handler.fetch(req, { authInfo: await withToolCall(req, authInfo) });
         },
         {
           resource: `${env.BETTER_AUTH_URL}/mcp`,

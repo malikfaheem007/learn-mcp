@@ -9,7 +9,7 @@ import worker from "../src/index";
 import { beginImport, checkRow, ImportMessage, messagesFor, ROW_PROBLEMS, saveRows } from "../src/order-imports";
 import { envelopeOf } from "../src/tenant";
 import configText from "../cloudflare.config.ts?raw";
-import { callTool, signedUp, textOf, type Identity } from "./helpers";
+import { callConfirmed, callTool, signedUp, textOf, type Identity } from "./helpers";
 import { placeCompany, withOwner } from "./owner-db";
 
 // The queue consumer (src/import-consumer.ts): what it saves, what it refuses,
@@ -464,7 +464,7 @@ describe("from the tool to the orders, through the real local queue", () => {
     const me = await admin();
     const lines = Array.from({ length: 55 }, (_, i) => `2025-03-01,buy@corner.example,Mango Juice,${i + 1},250.00`);
     const csv = ["order_date,customer_email,product,quantity,unit_price", ...lines, "2025-03-01,buy@corner.example,Unknown Thing,1,1.00"].join("\n");
-    const result = await callTool(me, "bulk_import_orders", { csv });
+    const result = await callConfirmed(me, "bulk_import_orders", { csv });
     expect(result.structuredContent).toMatchObject({ status: "started", total_rows: 56, batches: 2 });
     await vi.waitFor(async () => expect((await stateOf(me)).rows).toHaveLength(56), { timeout: 25_000, interval: 1_000 });
     // Read again now that the import is over. stateOf reads the orders first and

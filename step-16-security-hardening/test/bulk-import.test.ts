@@ -13,7 +13,7 @@ import {
   readImportFile,
   ROWS_PER_MESSAGE,
 } from "../src/order-imports";
-import { callTool, connectAs, newIdentity, textOf, type Identity } from "./helpers";
+import { callConfirmed, callTool, connectAs, newIdentity, textOf, type Identity } from "./helpers";
 import { placeCompany } from "./owner-db";
 
 // bulk_import_orders (src/import-tools.ts), the producer: what it refuses,
@@ -158,7 +158,7 @@ describe("bulk_import_orders", () => {
 
   it("records the import, sends the rows in batches of 50 and answers with the import ID", async () => {
     const me = newIdentity("admin");
-    const result = await callTool(me, "bulk_import_orders", { csv: fileOf(120) });
+    const result = await callConfirmed(me, "bulk_import_orders", { csv: fileOf(120) });
     expect(result.isError, textOf(result)).toBeFalsy();
     expect(result.structuredContent).toEqual({ import_id: expect.any(String), status: "started", total_rows: 120, batches: 3 });
     expect(textOf(result)).toContain("not all saved yet");
@@ -170,9 +170,19 @@ describe("bulk_import_orders", () => {
     for (const m of sent) expect(m).toMatchObject({ importId, tenant: { orgId: me.orgId, userId: me.userId, requestId: me.requestId } });
   });
 
+  it("imports nothing until the user confirms: the first call only counts the orders (step 16)", async () => {
+    const me = newIdentity("admin");
+    const first = await callTool(me, "bulk_import_orders", { csv: fileOf(3) });
+    expect(first.isError, textOf(first)).toBeFalsy();
+    expect(first.structuredContent).toMatchObject({ status: "confirmation_needed", total_rows: 3, batches: 0, confirmation: { token: expect.any(String) } });
+    expect(textOf(first)).toContain("Import 3 orders");
+    expect(await importsOf(me)).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("refuses a member, and records and sends nothing", async () => {
     const me = newIdentity("member");
-    const result = await callTool(me, "bulk_import_orders", { csv: fileOf(1) });
+    const result = await callConfirmed(me, "bulk_import_orders", { csv: fileOf(1) });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("Not allowed (403)");
     expect(await importsOf(me)).toEqual([]);
@@ -181,7 +191,7 @@ describe("bulk_import_orders", () => {
 
   it("refuses a bad file with what to fix, and records and sends nothing", async () => {
     const me = newIdentity("admin");
-    const result = await callTool(me, "bulk_import_orders", { csv: "date,email\n1,2" });
+    const result = await callConfirmed(me, "bulk_import_orders", { csv: "date,email\n1,2" });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("order_date, customer_email, product, quantity, unit_price");
     expect(await importsOf(me)).toEqual([]);
@@ -191,14 +201,14 @@ describe("bulk_import_orders", () => {
   it("records a dedicated company's import in its own database only", async () => {
     const me = { ...newIdentity("admin"), tier: "dedicated" as const, database: "HYPERDRIVE_RETAIL" };
     await placeCompany(me.orgId, "HYPERDRIVE_RETAIL");
-    expect((await callTool(me, "bulk_import_orders", { csv: fileOf(1) })).isError).toBeFalsy();
+    expect((await callConfirmed(me, "bulk_import_orders", { csv: fileOf(1) })).isError).toBeFalsy();
     expect(await importsOf(me)).toHaveLength(1);
     expect(await importsOf({ ...me, database: "HYPERDRIVE" })).toEqual([]);
   });
 });
 
 describe("the same file again", () => {
-  const idOf = async (who: Identity, csv: string) => (await callTool(who, "bulk_import_orders", { csv })).structuredContent as { import_id: string; status: string; batches: number };
+  const idOf = async (who: Identity, csv: string) => (await callConfirmed(who, "bulk_import_orders", { csv })).structuredContent as { import_id: string; status: string; batches: number };
 
   it("continues the unfinished import instead of starting a second one", async () => {
     const me = newIdentity("admin");
@@ -238,7 +248,7 @@ describe("the same file again", () => {
     const ali = newIdentity("admin", sara.orgId);
     const { import_id } = await idOf(sara, fileOf(2));
     send.mockClear();
-    const refused = await callTool(ali, "bulk_import_orders", { csv: fileOf(2) });
+    const refused = await callConfirmed(ali, "bulk_import_orders", { csv: fileOf(2) });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain("Another admin of your company");
     expect(textOf(refused)).not.toContain(import_id);
@@ -262,13 +272,13 @@ describe("when the queue doesn't take the rows", () => {
     const me = newIdentity("admin");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     send.mockRejectedValueOnce(new Error("Too Many Requests"));
-    const failed = await callTool(me, "bulk_import_orders", { csv: fileOf(2) });
+    const failed = await callConfirmed(me, "bulk_import_orders", { csv: fileOf(2) });
     expect(failed.isError).toBe(true);
     expect(textOf(failed)).toContain("Send the same file again");
     const [stopped] = await importsOf(me);
     expect(stopped).toMatchObject({ status: "failed", reason: expect.stringContaining("background queue") });
 
-    const again = await callTool(me, "bulk_import_orders", { csv: fileOf(2) });
+    const again = await callConfirmed(me, "bulk_import_orders", { csv: fileOf(2) });
     expect(again.structuredContent).toMatchObject({ import_id: stopped!.import_id, status: "resumed" });
     expect(await importsOf(me)).toMatchObject([{ status: "running", reason: null }]);
   });

@@ -1,11 +1,13 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CONNECTOR_ROLE } from "../scripts/set-connector-password";
 import { forTenant } from "../src/db";
 import { logFailure } from "../src/tool-result";
+import { userStateOf } from "../src/user-state";
 import { B_SETTINGS, LEAK, seedTwoCompanies } from "./fixtures";
-import { addMember, callTool, connectAs, newIdentity, type ToolResult } from "./helpers";
+import { addMember, callConfirmed, callTool, connectAs, newIdentity, type ToolResult } from "./helpers";
 import { withOwner } from "./owner-db";
 
 // The data matrix (book lesson 19.12): act as one company, A, against every
@@ -369,7 +371,7 @@ const CALLS: Record<string, Call[]> = {
   get_import_status: [
     {
       args: {},
-      before: () => callTool(A, "bulk_import_orders", { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-02,someone@example.com,Mango juice 1L,1,10" }),
+      before: () => callConfirmed(A, "bulk_import_orders", { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-02,someone@example.com,Mango juice 1L,1,10" }),
       own: (r) => notError(r) && r.structuredContent?.total_rows === 1,
     },
     // An ID that isn't one of theirs; B's real ID is tried in test/tenancy/.
@@ -423,9 +425,15 @@ describe("matrix 4: every tool as company A", () => {
   });
 
   it.each(Object.keys(CALLS))("%s returns A's data and nothing of B's", { timeout: LONG }, async (tool) => {
+      // Confirmed tools make two write calls, so the matrix would run into
+      // the rate limit (20 a minute, tested in test/rate-limit.test.ts):
+      // each tool starts with an empty count.
+      await runInDurableObject(userStateOf(A), (_instance, state) => void state.storage.sql.exec("DELETE FROM write_calls"));
     for (const call of CALLS[tool]!) {
       await call.before?.();
-      const result = await callTool(A, tool, call.args);
+      // A destructive tool asks for a confirmation first (step 16): given,
+      // as a model does once the user agrees, so the matrix sees what it did.
+      const result = await callConfirmed(A, tool, call.args);
       const shown = JSON.stringify(result);
       expect(shown, `${tool} ${JSON.stringify(call.args)} leaked B's rows`).not.toMatch(LEAK);
       expect(call.own(result), `${tool} ${JSON.stringify(call.args)}: A's own data missing (positive control): ${shown.slice(0, 300)}`).toBe(true);

@@ -117,6 +117,9 @@ export class UserState extends DurableObject<Env> {
     // When this user's recent write-tool calls happened (milliseconds since
     // 1970), for the per-user rate limit.
     sql.exec(`CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL)`);
+    // Confirmations this user has already used (step 16, src/confirm.ts), kept
+    // until they would have expired anyway, so none can act twice.
+    sql.exec(`CREATE TABLE IF NOT EXISTS used_confirmations (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`);
   }
 
   // This object's SQLite database, with its tables in place.
@@ -235,6 +238,19 @@ export class UserState extends DurableObject<Env> {
     return { allowed: true, remaining: WRITE_LIMIT - n - 1 };
   }
 
+  // Marks a confirmation (src/confirm.ts) as used. True the first time, false
+  // for every later try: the check and the insert are one atomic step, so two
+  // calls with the same confirmation at the same moment can't both pass.
+  async redeemConfirmation(nonce: string, expiresAt: number): Promise<boolean> {
+    const sql = this.sql;
+    sql.exec("DELETE FROM used_confirmations WHERE expires_at <= ?", Date.now());
+    const seen = sql.exec<{ n: number }>("SELECT count(*) AS n FROM used_confirmations WHERE nonce = ?", nonce).one();
+    if (seen.n > 0) return false;
+    sql.exec("INSERT INTO used_confirmations (nonce, expires_at) VALUES (?, ?)", nonce, expiresAt);
+    await this.scheduleCleanup();
+    return true;
+  }
+
   // ------------------------------------------------------------ the alarm
 
   // Runs when the object's alarm goes off, whether or not any request has
@@ -254,6 +270,7 @@ export class UserState extends DurableObject<Env> {
     // submit decides what happens to it. The next alarm looks again.
     if (draft && now - draft.updated_at >= DRAFT_TTL_MS && !this.isSubmitting(now)) this.deleteDraft();
     sql.exec("DELETE FROM write_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
+    sql.exec("DELETE FROM used_confirmations WHERE expires_at <= ?", now);
 
     if (this.nextCleanupAt() !== null) {
       // Something is still here (a newer draft, recent calls): wake up again
@@ -270,7 +287,8 @@ export class UserState extends DurableObject<Env> {
   // When this object next has something to clean up, or null if never:
   // a draft 24 hours after its last change (or, while a submit holds it,
   // once that lock has opened), otherwise the newest write call once it
-  // has left the rate-limit window.
+  // has left the rate-limit window, or the last used confirmation once it
+  // has expired, whichever is later.
   private nextCleanupAt(): number | null {
     const sql = this.sql;
     const draft = sql
@@ -281,7 +299,9 @@ export class UserState extends DurableObject<Env> {
       return draft.since === null ? expires : Math.max(expires, draft.since + SUBMIT_LOCK_MS);
     }
     const { newest } = sql.exec<{ newest: number | null }>("SELECT max(at) AS newest FROM write_calls").one();
-    return newest === null ? null : newest + WRITE_WINDOW_MS;
+    const { used } = sql.exec<{ used: number | null }>("SELECT max(expires_at) AS used FROM used_confirmations").one();
+    const times = [newest === null ? null : newest + WRITE_WINDOW_MS, used].filter((t): t is number => t !== null);
+    return times.length === 0 ? null : Math.max(...times);
   }
 
   // Sets the object's one alarm to the next clean-up, replacing any earlier

@@ -58,6 +58,21 @@ export async function callTool(identity: Identity, name: string, args: Record<st
 
 export const textOf = (result: ToolResult): string => result.content.map((c) => c.text ?? "").join("\n");
 
+// The confirmation token a destructive tool's first call hands out to a
+// client without forms (step 16, src/confirm.ts), if it handed one out.
+export const confirmationTokenOf = (result: ToolResult): string | undefined =>
+  (result.structuredContent?.confirmation as { token?: string } | undefined)?.token;
+
+// A destructive tool, called the way a model does once the user has agreed:
+// the first call returns a confirmation token, the second sends it back.
+// Tests that are about something else (the data, the role, the tenant) use
+// this; test/confirm.test.ts tests the confirmation itself.
+export async function callConfirmed(identity: Identity, name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  const first = await callTool(identity, name, args);
+  const token = confirmationTokenOf(first);
+  return token ? callTool(identity, name, { ...args, confirmation: token }) : first;
+}
+
 // ------------------------------------------- raw requests, as a Tasks client
 
 // The SDK's test client doesn't know the Tasks extension: it refuses a
@@ -72,14 +87,19 @@ export async function rpcAs(
   identity: Identity,
   method: string,
   params: Record<string, unknown>,
-  { tasks = true, events = false }: { tasks?: boolean; events?: boolean } = {},
+  { tasks = true, events = false, elicitation }: { tasks?: boolean; events?: boolean; elicitation?: Elicitation } = {},
 ): Promise<RpcAnswer> {
-  return rpcVia((request) => callMcpAs(identity, request), method, params, { tasks, events });
+  return rpcVia((request) => callMcpAs(identity, request), method, params, { tasks, events, elicitation });
 }
 
 // The same, with a real bearer token through the Worker's own sign-in check,
 // as the cross-tenant suite calls.
-export async function rpcWithToken(token: string, method: string, params: Record<string, unknown>): Promise<RpcAnswer> {
+export async function rpcWithToken(
+  token: string,
+  method: string,
+  params: Record<string, unknown>,
+  { elicitation }: { elicitation?: Elicitation } = {},
+): Promise<RpcAnswer> {
   return rpcVia(
     (request) => {
       request.headers.set("Authorization", `Bearer ${token}`);
@@ -87,25 +107,32 @@ export async function rpcWithToken(token: string, method: string, params: Record
     },
     method,
     params,
-    { tasks: true, events: true },
+    { tasks: true, events: true, elicitation },
   );
 }
 
+// Which elicitation the test client says it can show (step 16): forms, only
+// URLs, or (undefined) none at all.
+export type Elicitation = "form" | "url" | undefined;
+
 // The extensions the test client says it supports: Tasks (step 14) and
-// Events (step 15).
-type ClientExtensions = { tasks: boolean; events: boolean };
+// Events (step 15), and its elicitation.
+type ClientExtensions = { tasks: boolean; events: boolean; elicitation?: Elicitation };
 
 async function rpcVia(
   send: (request: Request) => Promise<Response>,
   method: string,
   params: Record<string, unknown>,
-  { tasks, events }: ClientExtensions,
+  { tasks, events, elicitation }: ClientExtensions,
 ): Promise<RpcAnswer> {
   const extensions = {
     ...(tasks ? { "io.modelcontextprotocol/tasks": {} } : {}),
     ...(events ? { "io.modelcontextprotocol/events": {} } : {}),
   };
-  const capabilities = tasks || events ? { extensions } : {};
+  const capabilities = {
+    ...(tasks || events ? { extensions } : {}),
+    ...(elicitation ? { elicitation: { [elicitation]: {} } } : {}),
+  };
   const body = {
     jsonrpc: "2.0",
     id: 1,
@@ -210,6 +237,13 @@ export async function callWithToken(token: string, name: string, args: Record<st
   } catch (error) {
     return { isError: true, content: [{ type: "text", text: String(error) }] };
   }
+}
+
+// callConfirmed, with a real bearer token through /mcp.
+export async function callWithTokenConfirmed(token: string, name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  const first = await callWithToken(token, name, args);
+  const confirmation = confirmationTokenOf(first);
+  return confirmation ? callWithToken(token, name, { ...args, confirmation }) : first;
 }
 
 // ------------------------------------------------- a browser on the pages

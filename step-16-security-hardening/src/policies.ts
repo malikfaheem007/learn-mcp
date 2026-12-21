@@ -67,6 +67,14 @@ export function splitPolicy(documentId: string, text: string, title?: string): P
   return { documentId, title: finalTitle, passages };
 }
 
+// How many rules the company's current version of a document has (0 if it
+// has none), so add_policy_document can ask before replacing it (step 16).
+// Runs inside the caller's transaction with the company set.
+export async function storedRules(db: Client, orgId: string, documentId: string): Promise<number> {
+  const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM policy_passages WHERE org_id = $1 AND document_id = $2", [orgId, documentId]);
+  return rows[0]?.n ?? 0;
+}
+
 // Stores a company's version of a document, replacing the previous one: the
 // document row, then its passages, deleted and inserted again. Runs inside
 // the caller's transaction with the company set (forTenant in the Worker, or

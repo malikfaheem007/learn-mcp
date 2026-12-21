@@ -6,7 +6,7 @@ import retailDiscounts from "../policies/retail/discounts.md?raw";
 import wholesaleDiscounts from "../policies/wholesale/discounts.md?raw";
 import wholesaleReturns from "../policies/wholesale/returns.md?raw";
 import { seedCompanyA } from "./fixtures";
-import { callTool, newIdentity, textOf, type Identity, type ToolResult } from "./helpers";
+import { callTool, confirmationTokenOf, newIdentity, textOf, type Identity, type ToolResult } from "./helpers";
 import { withOwner } from "./owner-db";
 
 // search_sales_policy and find_products, with the test embedder (no network).
@@ -199,8 +199,13 @@ describe("add_policy_document (admins only)", () => {
     expect(passagesOf(found)[0]).toMatchObject({ citation: "Delivery rules, line 6" });
   });
 
-  it("replaces the previous version in one go: the old rules are gone", async () => {
-    const result = await callTool(admin, "add_policy_document", { document_id: "delivery", text: v2 });
+  it("replaces the previous version in one go, once the user confirms: the old rules are gone", async () => {
+    // Step 16: the first call replaces nothing and asks for a confirmation.
+    const asked = await callTool(admin, "add_policy_document", { document_id: "delivery", text: v2 });
+    expect(asked.structuredContent).toMatchObject({ replaced: false, previous_passages: 3, confirmation: { token: expect.any(String) } });
+    expect(textOf(asked)).toContain('Replace your policy document "delivery"');
+    expect((await stored()).map((r) => r.line)).toEqual([5, 6, 7]);
+    const result = await callTool(admin, "add_policy_document", { document_id: "delivery", text: v2, confirmation: confirmationTokenOf(asked) });
     expect(result.structuredContent).toMatchObject({ passages: 1, replaced: true, previous_passages: 3, lines: [3] });
     expect(await stored()).toEqual([{ line: 3, content: "Orders confirmed before 3 pm ship the same day." }]);
   });

@@ -106,6 +106,12 @@ export default defineConfig(({ mode }) => {
         // for local runs.
         BETTER_AUTH_SECRET: bindings.secret(),
 
+        // Seals the confirmations of destructive tools (step 16,
+        // src/confirm.ts): an HMAC key of at least 32 bytes, kept apart from
+        // BETTER_AUTH_SECRET so either can be rotated alone. Rotating it
+        // only voids confirmations that are open at that moment.
+        CONFIRMATION_HMAC_KEY: bindings.secret(),
+
         // Picks the embedder: "workers-ai" (bge-m3, the real model) or "test"
         // (the test embedder: no network, for the tests).
         EMBEDDINGS: bindings.text("workers-ai"),

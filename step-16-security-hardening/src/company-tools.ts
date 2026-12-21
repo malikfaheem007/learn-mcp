@@ -2,7 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { forTenant } from "./db";
-import { EMAIL, inviteMember, MemberError, myCompanies, removeMember, requireAdmin, INVITATION_DAYS } from "./members";
+import { confirmationArg, ConfirmationNeeded, confirmFirst } from "./confirm";
+import { checkInvitation, EMAIL, inviteMember, MemberError, myCompanies, removeMember, requireAdmin, INVITATION_DAYS } from "./members";
 import {
   CURRENCY,
   FISCAL_YEAR_START_MONTH,
@@ -216,25 +217,41 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
     "invite_member",
     {
       title: "Invite someone to your company (admins only)",
-      description: `Invites a person, by email address, to join your company as a member or an admin. This server sends no email: tell the user to give the invitee the acceptance link in the result. The invitee opens it, signs in (or creates an account) with exactly that email address, and accepts. The invitation lasts ${INVITATION_DAYS} days; inviting the same address again renews it. Only company admins may use this.`,
+      description: `Invites a person, by email address, to join your company as a member or an admin. This server sends no email: tell the user to give the invitee the acceptance link in the result. The invitee opens it, signs in (or creates an account) with exactly that email address, and accepts. The invitation lasts ${INVITATION_DAYS} days; inviting the same address again renews it. Only company admins may use this. An admin invitation must be confirmed by the user: their app shows a form asking them to type the email address, or, if it can't show forms, the first call returns a confirmation token instead of inviting anyone.`,
       inputSchema: z.strictObject({
         email: z.string().max(254).regex(EMAIL, "Give one email address, such as sara@example.com.").describe("The invitee's email address."),
         role: z.enum(["member", "admin"]).default("member").describe("member (the default) or admin. Admins can change settings and manage members."),
+        confirmation: confirmationArg,
       }),
       outputSchema: z.object({
         email: z.string(),
         role: z.enum(["member", "admin"]),
-        expires_at: z.string(),
-        status: z.enum(["invited", "invitation renewed"]),
-        accept_link: z.string(),
+        expires_at: z.string().optional().describe("When the invitation ends; missing while it waits for confirmation."),
+        status: z.enum(["invited", "invitation renewed", "confirmation_needed"]),
+        accept_link: z.string().optional().describe("The link to give the invitee; missing while it waits for confirmation."),
+        confirmation: ConfirmationNeeded,
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ email, role }) => {
+    async ({ email, role, confirmation }, extra) => {
       // Rate limit first (step 11): a refused call changes nothing.
       const limited = await checkWriteLimit(ctx, "invite_member");
       if (limited) return limited;
       try {
+        // Making someone an admin hands them the company's members, settings
+        // and data: the user confirms it themselves (step 16). The checks
+        // run first, so the user is never asked about an invitation that
+        // would fail anyway. A member invitation needs no confirmation.
+        if (role === "admin") {
+          const address = await checkInvitation(ctx, email);
+          const gate = await confirmFirst(extra, ctx, confirmation, {
+            tool: "invite_member",
+            what: `Invite ${address} to your company as an ADMIN: once they accept, they can manage members and settings and see all of the company's data.`,
+            word: address,
+            preview: { email: address, role, status: "confirmation_needed" },
+          });
+          if (!gate.go) return gate.result;
+        }
         const invitation = await inviteMember(ctx, email, role);
         const acceptLink = `${env.BETTER_AUTH_URL}/invitations`;
         return {
@@ -260,25 +277,34 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
     {
       title: "Remove someone from your company (admins only)",
       description:
-        "Removes a member from your company, by email address. They lose access on their very next call. First call it without confirm to see who would be removed and check with the user; then call again with confirm: true. You can't remove yourself, and only an owner can remove an owner. Only company admins may use this.",
+        "Removes a member from your company, by email address. They lose access on their very next call. The user must confirm it themselves: their app shows a form asking them to type the member's email address, or, if it can't show forms, the first call only says who would be removed and returns a confirmation token, and nothing happens until you call again with it. You can't remove yourself, and only an owner can remove an owner. Only company admins may use this.",
       inputSchema: z.strictObject({
         email: z.string().max(254).regex(EMAIL, "Give one email address, such as sara@example.com.").describe("The member's email address, as list_company_members shows it."),
-        confirm: z.boolean().default(false).describe("false (the default) only shows who would be removed; true removes them."),
+        confirmation: confirmationArg,
       }),
-      outputSchema: z.object({ email: z.string(), name: z.string(), role: z.string(), removed: z.boolean() }),
+      outputSchema: z.object({ email: z.string(), name: z.string(), role: z.string(), removed: z.boolean(), confirmation: ConfirmationNeeded }),
       // Removing someone can't be undone by calling again (they would need a
       // new invitation), so clients should ask before it runs.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ email, confirm }) => {
+    async ({ email, confirmation }, extra) => {
       // Rate limit first (step 11): a refused call changes nothing.
       const limited = await checkWriteLimit(ctx, "remove_member");
       if (limited) return limited;
       try {
-        const removal = await removeMember(ctx, email, confirm);
-        const text = removal.removed
-          ? `Removed ${removal.name} <${removal.email}> (${removal.role}) from your company. Their next call is refused.`
-          : `This would remove ${removal.name} <${removal.email}> (${removal.role}) from your company. Nothing has changed yet. If the user confirms, call remove_member again with confirm: true.`;
+        // Every check first (admin, a member of this company, not yourself,
+        // owner rules), changing nothing, so the user is only asked about a
+        // removal that can happen.
+        const target = await removeMember(ctx, email, false);
+        const gate = await confirmFirst(extra, ctx, confirmation, {
+          tool: "remove_member",
+          what: `Remove ${target.name} <${target.email}> (${target.role}) from your company. They lose access on their next call and need a new invitation to come back.`,
+          word: target.email,
+          preview: { ...target },
+        });
+        if (!gate.go) return gate.result;
+        const removal = await removeMember(ctx, email, true);
+        const text = `Removed ${removal.name} <${removal.email}> (${removal.role}) from your company. Their next call is refused.`;
         return { content: [{ type: "text", text }], structuredContent: { ...removal } };
       } catch (error) {
         if (error instanceof MemberError) return toolError(error.message);

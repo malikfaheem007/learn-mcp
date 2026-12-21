@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport, type VersionNegotiationOptions } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
-import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import { createExecutionContext, createMessageBatch, getQueueResult, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { companyForToken } from "../../src/auth";
@@ -12,9 +12,10 @@ import worker from "../../src/index";
 import { EVENT_QUEUE } from "../../src/event-consumer";
 import { IMPORT_DEAD_LETTER_QUEUE, IMPORT_QUEUE } from "../../src/import-consumer";
 import { envelopeOf, resolveTenant, resumeTenant, tenantKey } from "../../src/tenant";
+import { userStateOf } from "../../src/user-state";
 import { WIDGETS } from "../../src/widgets";
 import { B_SETTINGS, LEAK, seedCompanyA, seedCompanyB } from "../fixtures";
-import { addMember, callWithToken, newIdentity, rpcWithToken, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity, type ToolResult } from "../helpers";
+import { addMember, callWithToken, callWithTokenConfirmed, newIdentity, rpcWithToken, signedUp, signUpInBrowser, textOf, tokenFor, tokenOf, type Identity, type ToolResult } from "../helpers";
 import { placeCompany, withOwner } from "../owner-db";
 
 // The cross-tenant suite (TENANCY.md, "Cross-tenant test results").
@@ -217,7 +218,7 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       {
         args: {},
         before: async () =>
-          callWithToken(await tokenOf(isA ? A : B), "bulk_import_orders", { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-02,buy@zebra.example,Zebra Pen,1,10" }),
+          callWithTokenConfirmed(await tokenOf(isA ? A : B), "bulk_import_orders", { csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-02,buy@zebra.example,Zebra Pen,1,10" }),
         own: (r) => notError(r) && r.structuredContent?.total_rows === 1,
       },
     ],
@@ -286,18 +287,25 @@ describe("1. every tool, as each company, finds nothing of the other", () => {
   // One test per tool and company, so each has its own time limit and a
   // failure names the tool.
   it.each(TOOL_NAMES)("as A (shared), %s finds nothing of B's, which is in B's own database", { timeout: LONG }, async (tool) => {
+    // Confirmed tools make two write calls; each tool starts with an empty
+    // rate-limit count (the limit is tested in test/rate-limit.test.ts).
+    await runInDurableObject(userStateOf(A), (_instance, state) => void state.storage.sql.exec("DELETE FROM write_calls"));
     for (const call of callsFor("A")[tool]!) {
       await call.before?.();
-      const result = await callWithToken(await tokenOf(A), tool, call.args);
+      // Destructive tools are confirmed first (step 16), as a model does once the user agrees.
+      const result = await callWithTokenConfirmed(await tokenOf(A), tool, call.args);
       expect(leaksB(result), `${tool} ${JSON.stringify(call.args)} leaked B's data`).toBe(false);
       expect(call.own(result), `${tool} ${JSON.stringify(call.args)}: A's own data missing: ${JSON.stringify(result).slice(0, 300)}`).toBe(true);
     }
   });
 
   it.each(TOOL_NAMES)("as B (dedicated), %s finds nothing of A's, which is in the shared database", { timeout: LONG }, async (tool) => {
+    // Confirmed tools make two write calls; each tool starts with an empty
+    // rate-limit count (the limit is tested in test/rate-limit.test.ts).
+    await runInDurableObject(userStateOf(B), (_instance, state) => void state.storage.sql.exec("DELETE FROM write_calls"));
     for (const call of callsFor("B")[tool]!) {
       await call.before?.();
-      const result = await callWithToken(await tokenOf(B), tool, call.args);
+      const result = await callWithTokenConfirmed(await tokenOf(B), tool, call.args);
       expect(leaksA(result), `${tool} ${JSON.stringify(call.args)} leaked A's data`).toBe(false);
       expect(call.own(result), `${tool} ${JSON.stringify(call.args)}: B's own data missing: ${JSON.stringify(result).slice(0, 300)}`).toBe(true);
     }
@@ -331,7 +339,7 @@ describe("2. guessed IDs and cursors", () => {
   });
 
   it("answers B's real import ID exactly as an ID nobody has, though B can read it", async () => {
-    const { import_id } = (await callWithToken(await tokenOf(B), "bulk_import_orders", {
+    const { import_id } = (await callWithTokenConfirmed(await tokenOf(B), "bulk_import_orders", {
       csv: "order_date,customer_email,product,quantity,unit_price\n2025-03-03,buy@zebra.example,Zebra Pen,1,10",
     })).structuredContent as { import_id: string };
     expect((await callWithToken(await tokenOf(B), "get_import_status", { import_id })).structuredContent).toMatchObject({ import_id });
@@ -536,8 +544,8 @@ describe("4b. Durable Objects: a draft belongs to one user in one company", () =
   it("keeps the draft of a person who is in both companies apart, one per company", { timeout: LONG }, async () => {
     const inA = await tokenFor({ sub: both.userId, org_id: A.orgId });
     const inB = await tokenFor({ sub: both.userId, org_id: B.orgId });
-    await callWithToken(inA, "clear_draft", {});
-    await callWithToken(inB, "clear_draft", {});
+    await callWithTokenConfirmed(inA, "clear_draft", {});
+    await callWithTokenConfirmed(inB, "clear_draft", {});
 
     // Product 1 exists in both companies: the same IDs, two different drafts.
     const builtInA = await callWithToken(inA, "add_to_draft", { customer_id: 1, lines: [{ product_id: 1, quantity: 3 }] });
@@ -552,9 +560,9 @@ describe("4b. Durable Objects: a draft belongs to one user in one company", () =
     expect(seenInB.structuredContent).toMatchObject({ customer: "Zebra Two", lines: [{ product: "Zebra Ink", quantity: 5 }] });
 
     // Clearing one leaves the other.
-    await callWithToken(inB, "clear_draft", {});
+    await callWithTokenConfirmed(inB, "clear_draft", {});
     expect((await callWithToken(inA, "view_draft", {})).structuredContent).toMatchObject({ lines: [{ product_id: 1, quantity: 3 }] });
-    await callWithToken(inA, "clear_draft", {});
+    await callWithTokenConfirmed(inA, "clear_draft", {});
   });
 
   it("never shows one company's draft to another company's admin", { timeout: LONG }, async () => {
@@ -562,7 +570,7 @@ describe("4b. Durable Objects: a draft belongs to one user in one company", () =
     const seenByB = await callWithToken(await tokenOf(B), "view_draft", {});
     expect(leaksA(seenByB)).toBe(false);
     expect(JSON.stringify(seenByB.structuredContent)).not.toContain('"quantity":4');
-    await callWithToken(await tokenOf(A), "clear_draft", {});
+    await callWithTokenConfirmed(await tokenOf(A), "clear_draft", {});
   });
 });
 
@@ -660,7 +668,7 @@ describe("7. access after removal", () => {
     expect(has("Zebra Traders")(await callWithToken(inB, "list_orders", {}))).toBe(true);
     expect(has("SO-1060")(await callWithToken(inA, "list_orders", { page_size: 50 }))).toBe(true);
 
-    const removal = await callWithToken(await tokenOf(B), "remove_member", { email: `${both.userId}@example.com`, confirm: true });
+    const removal = await callWithTokenConfirmed(await tokenOf(B), "remove_member", { email: `${both.userId}@example.com` });
     expect(removal.structuredContent).toMatchObject({ removed: true });
 
     // The token for B is still unexpired, but the next call is refused.
@@ -781,5 +789,43 @@ describe("8. events: one company never receives another's", () => {
       web.mockRestore();
       sends.mockRestore();
     }
+  });
+});
+
+// ------------------------------------------- confirmations (step 16)
+
+describe("a confirmation made in one company is refused in another", () => {
+  // invite_member as admin needs a confirmation, and the same arguments make
+  // sense in both companies, so only the confirmation's binding to the
+  // company and user can stop the replay (src/confirm.ts).
+  const invitesIn = async (orgId: string, email: string) =>
+    (await env.DB.prepare("SELECT count(*) AS n FROM invitation WHERE organizationId = ? AND email = ?").bind(orgId, email).first<{ n: number }>())!.n;
+
+  it("A's form state, replayed by B with the same arguments and the right answer: -32602, nothing done in either company", async () => {
+    const args = { email: `cross-${crypto.randomUUID()}@example.com`, role: "admin" };
+    const asked = await rpcWithToken(await tokenOf(A), "tools/call", { name: "invite_member", arguments: args }, { elicitation: "form" });
+    const requestState = (asked.result as { requestState?: string } | undefined)?.requestState;
+    expect(requestState, JSON.stringify(asked)).toBeTruthy();
+    const replay = await rpcWithToken(
+      await tokenOf(B),
+      "tools/call",
+      { name: "invite_member", arguments: args, inputResponses: { confirm: { action: "accept", content: { confirm_text: args.email } } }, requestState },
+      { elicitation: "form" },
+    );
+    expect(replay.error?.code).toBe(-32602);
+    expect(await invitesIn(A.orgId, args.email)).toBe(0);
+    expect(await invitesIn(B.orgId, args.email)).toBe(0);
+  });
+
+  it("A's fallback token, replayed by B: refused, nothing done in either company", async () => {
+    const args = { email: `cross-${crypto.randomUUID()}@example.com`, role: "admin" };
+    const first = await callWithToken(await tokenOf(A), "invite_member", args);
+    const token = (first.structuredContent?.confirmation as { token?: string } | undefined)?.token;
+    expect(token, textOf(first)).toBeTruthy();
+    const replay = await callWithToken(await tokenOf(B), "invite_member", { ...args, confirmation: token });
+    expect(replay.isError).toBe(true);
+    expect(textOf(replay)).toContain("made for a different call");
+    expect(await invitesIn(A.orgId, args.email)).toBe(0);
+    expect(await invitesIn(B.orgId, args.email)).toBe(0);
   });
 });

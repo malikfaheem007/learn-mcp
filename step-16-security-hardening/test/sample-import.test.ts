@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { seedCompany } from "../scripts/seed-my-company";
 import { ROW_PROBLEMS } from "../src/order-imports";
 import sample from "../samples/past-orders.csv?raw";
-import { callTool, signedUp, textOf } from "./helpers";
+import { callConfirmed, callTool, signedUp, textOf } from "./helpers";
 import { withOwner } from "./owner-db";
 
 // samples/past-orders.csv is the file to try in Claude and ChatGPT: 54 orders
@@ -21,7 +21,7 @@ it("imports the sample file: 54 orders saved, 6 rows failed, each for its own re
     await db.query("COMMIT");
   });
 
-  const started = await callTool(me, "bulk_import_orders", { csv: sample });
+  const started = await callConfirmed(me, "bulk_import_orders", { csv: sample });
   expect(started.structuredContent).toMatchObject({ status: "started", total_rows: 60, batches: 2 });
   const { import_id } = started.structuredContent as { import_id: string };
 

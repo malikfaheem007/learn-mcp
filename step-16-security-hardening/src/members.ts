@@ -74,10 +74,12 @@ export interface Invitation {
   status: "invited" | "invitation renewed";
 }
 
-// Invites an email address into the caller's company. Inviting the same
-// address again renews the open invitation (new role, new expiry) instead of
-// making a second one, so a retried call does no harm.
-export async function inviteMember(ctx: TenantContext, rawEmail: string, role: "member" | "admin"): Promise<Invitation> {
+// The checks an invitation must pass, without inviting anyone: the caller is
+// an admin, the address looks like one, and it isn't a member yet. Returns
+// the address as it will be stored. invite_member runs this before asking
+// the user to confirm an admin invitation (step 16), and inviteMember runs
+// it again right before writing.
+export async function checkInvitation(ctx: TenantContext, rawEmail: string): Promise<string> {
   requireAdmin(ctx, "invite people");
   const email = normalize(rawEmail);
   if (!EMAIL.test(email)) throw new MemberError(`"${rawEmail}" doesn't look like an email address. Check it with the user.`);
@@ -89,6 +91,14 @@ export async function inviteMember(ctx: TenantContext, rawEmail: string, role: "
     .bind(ctx.orgId, email)
     .first();
   if (already) throw new MemberError(`${email} is already a member of your company. Nothing to do.`);
+  return email;
+}
+
+// Invites an email address into the caller's company. Inviting the same
+// address again renews the open invitation (new role, new expiry) instead of
+// making a second one, so a retried call does no harm.
+export async function inviteMember(ctx: TenantContext, rawEmail: string, role: "member" | "admin"): Promise<Invitation> {
+  const email = await checkInvitation(ctx, rawEmail);
 
   const auth = await createAuth(env).$context;
   const expiresAt = new Date(Date.now() + INVITATION_DAYS * 24 * 60 * 60 * 1000);
@@ -136,7 +146,9 @@ export interface Removal {
 }
 
 // Removes a member from the caller's company. Without `confirm` it changes
-// nothing and says who would be removed, so the user can check first.
+// nothing and says who would be removed: remove_member uses that to run
+// every check before it asks the user to confirm (step 16, src/confirm.ts),
+// then calls again with confirm, which runs the checks once more.
 //
 // Once removed, the person's next call to this server is refused (403):
 // src/tenant.ts reads membership from this table on every request, so their

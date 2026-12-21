@@ -114,6 +114,7 @@ export default defineConfig(async () => {
             // Test-only values, not real secrets: the test Worker never
             // leaves this machine, and the branch is deleted after the run.
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
+            CONFIRMATION_HMAC_KEY: "test-only-confirmation-key-not-used-anywhere-else-0123456789",
             BETTER_AUTH_URL: "http://localhost",
             // The test embedder (src/test-embedder.ts), not bge-m3.
             EMBEDDINGS: "test",
