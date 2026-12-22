@@ -1,6 +1,6 @@
 # Step 16 notes: Security hardening
 
-**Live server:** not deployed yet.
+**Live server:** https://learn-mcp-step-16.learn-mcp-cd0.workers.dev/mcp
 
 **Project defence:** not needed for this step (the next milestone is step 18).
 
@@ -302,3 +302,59 @@ then passed 15 of 15 on its own. Every test has passed in at least one run.
 Before the deploy (prompt 7): run migration `0016` on both `step-16`
 branches, and create the `learn-mcp-step-16-audit` queue and its dead-letter
 queue.
+
+## Tests for each risk, deploy and manual check (prompt 7)
+
+**New tests.** `test/event-delivery.test.ts` gains two webhook tests for
+risk 4: after a company changes its webhook secret, events are signed with
+both secrets for one hour and then only with the new one; and subscribing
+and unsubscribing are written to the audit log without the URL or the
+secret. `test/security-register.test.ts` reads `SECURITY.md` itself: every
+risk ranked in section 6 must have a fix in section 7 and a test file that
+really exists, and no test file named anywhere in it may be missing. So the
+register can't quietly fall out of step with the tests. `SECURITY.md` now
+has a "What is left" row where a risk is only partly fixed, and a new
+section 9 with each risk, its status and the tests that prove it.
+
+Test results (21 December 2026): `security-register` passed 15 of 15 (its
+first run failed one test, because Vite's `import.meta.glob` leaves out the
+file that calls it; the file is now added by hand). `event-delivery` passed
+with the new tests. The 13 files named in section 9 passed 393 of 401; all
+8 failures were dropped Neon connections ("temporarily_unavailable",
+"proxy request failed"). `tenant` and `cross-tenant` ran again: 162 of 164,
+two different dedicated-tier tests failing the same way. Every test has
+passed in at least one run. On 22 December `test/injection.test.ts` passed
+5 of 5 again.
+
+**Deploy.** Created the `learn-mcp-step-16-audit` queue and its dead-letter
+queue, ran migration `0016_audit_log.sql` on both `step-16` branches
+(shared and retail), and deployed with `BETTER_AUTH_SECRET` and
+`CONFIRMATION_HMAC_KEY` from a secrets file that was deleted straight
+after. A quick check: `/mcp` with no token, and with a wrong token, gives
+`401` with a `WWW-Authenticate` header naming the resource metadata and the
+scopes; the resource metadata loads.
+
+**Manual check in Claude** (`claude.png`). Signed up a test user, seeded and
+embedded its company. The sales summary works (54 orders this year). Listing
+the company's members was refused, because Claude's token didn't have
+`stockroom:admin` (risk 3); that refusal happens before any tool runs, so
+it is in the Worker's log, not in `audit_log`. Adding to the draft worked,
+and `clear_draft` showed a form ("To confirm, type CLEAR below"). The first
+form timed out in Claude; the second was confirmed. The audit log shows
+`clear_draft` as `input_required`, then `ok`.
+
+**Manual check in ChatGPT** (`chatgpt.png`). The first time, ChatGPT was
+signed in as a second test user, whose own company was empty: it showed 0
+orders and couldn't find any products. The other company's sales never
+appeared, which is tenant isolation working in a real client. After seeding
+that company, the sales summary showed its data, and `clear_draft` used the
+two-call fallback: ChatGPT showed a "Confirm clear draft" button, and only
+after I confirmed was the draft cleared. The audit log shows `clear_draft`
+as `confirmation_needed`, then `ok`, under ChatGPT's client ID.
+`get_company_settings` was logged as `error` because that company had no
+settings yet, which is the clear, recoverable error it should give.
+
+**Screenshots.** `claude.png` (the confirmation form in Claude),
+`chatgpt.png` (the sales summary and the two-call confirmation in ChatGPT),
+`refused.png` (the live `/mcp` refusing a wrong token with `401`) and
+`injection-test.png` (`test/injection.test.ts` passing 5 of 5).

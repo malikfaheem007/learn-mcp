@@ -3,9 +3,11 @@
 This is the threat model for the `learn-mcp-step-16` server: what we protect,
 from whom, where an attack can come in, and the risks ranked. It was written
 from a review of the whole server (tools, resources, widgets, skills, the
-Tasks and Events methods, Durable Objects, queues and the Workflow). It
-changes no code. Each risk names the prompt of this step that fixes it, and
-later prompts add the fix and the test that proves it.
+Tasks and Events methods, Durable Objects, queues and the Workflow).
+Section 6 ranks the risks; section 7 gives each one's fix as built and the
+test that proves it; section 9 sums up where each risk stands.
+`test/security-register.test.ts` keeps this file honest: every ranked risk
+must have a row in section 7, and every test file named here must exist.
 
 Sources:
 
@@ -58,7 +60,7 @@ reports run on a Workflow, and Tasks track them.
 | Entry point | Reached by | Checked today |
 | --- | --- | --- |
 | `POST /mcp`: `tools/call`, `resources/*`, `skills/*` | Any client with a token | JWT signature, issuer, audience `<url>/mcp`, expiry (`requireMcpAuth`, `src/index.ts:227-272`); company and role re-read from D1 per request |
-| `/mcp` custom methods: `events/poll`, `events/subscribe`, `events/unsubscribe`, `tasks/get`, `tasks/update`, `tasks/cancel` | Same | Same token check. Subscribe, unsubscribe, update and cancel take a write slot; poll and get don't |
+| `/mcp` custom methods: `events/poll`, `events/subscribe`, `events/unsubscribe`, `tasks/get`, `tasks/update`, `tasks/cancel` | Same | Same token check. Subscribe, unsubscribe, update and cancel take a write slot and are audited; poll and get take a read slot (step 16) |
 | `/api/auth/*` and `/.well-known/*` | Anyone | Better Auth: sign-up, sign-in, OAuth (CIMD clients only, PKCE S256, exact redirect URIs, single-use refresh tokens) |
 | `/sign-in`, `/select-company`, `/consent`, `/invitations` | Anyone | Static pages with a nonce CSP and `frame-ancestors 'none'`; values shown with `textContent` |
 | Widgets (`ui://stockroom/*.html`) | The host, in a sandboxed iframe | They call tools through the host with the user's token; React escapes all text |
@@ -73,7 +75,7 @@ reports run on a Workflow, and Tasks track them.
 - **No token passthrough.** The user's token stays in `authInfo` and is never sent to Neon, Workers AI or a webhook. Those use their own credentials.
 - **Not a proxy, so no confused deputy.** The server is its own authorization server and doesn't forward consent to a third party.
 - **Errors leak no data.** `logFailure` logs only Postgres error codes and names, and webhook failures are reported as categories.
-- **A write limit** of 20 writes a minute per user per company (`UserState`) covers every write tool.
+- **A write limit** of 20 writes a minute per user per company (`UserState`) covers every write tool. Step 16 adds a read limit beside it (risk 5).
 
 ## 6. Top risks, ranked
 
@@ -103,8 +105,9 @@ because of the KV cache.
 
 ## 7. Fixes and the tests that prove them
 
-Each prompt of step 16 adds its rows here: the risk, the fix as built, and
-the test that proves it.
+Each risk, the fix as built (prompts 3 to 6 of step 16), and the test that
+proves it. A row whose risk ends "What is left" says what isn't fixed, and
+why that is accepted for now.
 
 | Risk | Fix | Proved by |
 | --- | --- | --- |
@@ -123,6 +126,10 @@ the test that proves it.
 | 5. Unmetered calls | Every read is now limited per user in a sliding minute, in the user's own `UserState` Durable Object, as writes have been since step 11: 60 read-only tool calls, 20 searches (`search_sales_policy` and `find_products`, which call Workers AI) and 60 polls (`events/poll` and `tasks/get` together). Each kind is counted on its own, so polling never uses up searches. The read limit is applied to every read-only tool in one place (`guardCalls`, `src/call-guard.ts`), so a new read tool can't forget it. A refusal says how long to wait. If the counter can't be reached, a read still goes ahead (a write does not) | `test/audit.test.ts`: the 61st read, the 21st search and the 61st poll (events and tasks) are refused with the wait, a read goes through again a minute later, each kind and each user is counted alone. `test/rate-limit.test.ts`: the write limit, unchanged |
 | 6. No audit trail | One line for every tool call and for `events/subscribe`, `events/unsubscribe`, `tasks/update` and `tasks/cancel`: company, user (an opaque ID), client app, tool or method, time, result (`ok`, `error`, `rate_limited`, `confirmation_needed`, `input_required`, `task_created`) and duration. Never arguments, results, tokens, names or emails. Written by `guardCalls` for every tool, so none is missed. The line goes to the Worker's logs at once and to the `learn-mcp-step-16-audit` queue, whose consumer (the `audit-writer` service) saves each company's lines in one insert into `audit_log` in that company's own database (`db/migrations/0016_audit_log.sql`): row-level security forced, the connector may insert and read but never change or delete, a line delivered twice is saved once, and a line that can't be saved ends in a dead-letter queue, not in the bin | `test/audit.test.ts`: one line per call with exactly those fields; arguments never in it; each result recorded right; methods audited, polls not; the consumer saves two companies' lines under each company, a dedicated company's in its own database, a repeat once, and drops a malformed message. `test/data-matrix.test.ts`: A can't write B's line, nobody can change or delete one. `test/roles.test.ts`: INSERT and SELECT only. `test/tenancy/cross-tenant.test.ts`: A sees only A's lines, even with its WHERE removed |
 | 10. Secrets handling | No secret is in the code: the Worker's two secrets are Cloudflare secrets (`.dev.vars` locally), the database passwords live only in the Hyperdrive configs and in git-ignored files the scripts read, and the Worker holds no connection string. Logs carry kinds of errors and schema names, never a query, a value or a password (`logFailure`); the request log and the audit carry IDs and names of tools only. Every secret and how to rotate it is in section 8 | `test/secrets.test.ts`: no file the server is built or deployed from holds a password, key, token or webhook secret (with a check that each pattern does catch one); through the real route with real tokens, tools that work, refuse, fail and ask for confirmation, a bad token and a database failure leave no secret value and no bearer token in any log line, error or result; rotating `BETTER_AUTH_SECRET` as section 8 says works, and tokens signed with the old key are refused |
+| 4. Webhooks as a way out for company data | Subscribing needs its own scope, `stockroom:events` (above). Every `events/subscribe` and `events/unsubscribe` is in the audit log, without its URL or secret, so an admin can see who sends company events out. A subscriber rotates its secret by subscribing again with a new one: for an hour each delivery carries both signatures, so nothing in flight is lost, then only the new one. The step 15 checks stay: https only, a host name (not an IP, `localhost` or an internal name), no port or credentials in the URL, every resolved address public (IPv4-mapped IPv6 included), checked again before each POST, no redirect followed, a signed challenge the endpoint must echo before the first delivery, at most 10 subscriptions a person, and the subscriber's membership re-checked before every POST (risk 8) | `test/event-delivery.test.ts`: after a new secret both sign for an hour, then only the new one; subscribe and unsubscribe are audited with neither the URL nor the secret; `http`, IP, `localhost`, internal, port, credential, private, mapped-loopback and unresolvable URLs are refused before any POST; a redirect is never followed; an endpoint that fails the challenge is refused; the 11th subscription is refused. `test/scopes.test.ts`: `events/subscribe` without `stockroom:events` gets 403 |
+| 4. What is left | Subscribers' `whsec_` secrets are stored in plain text in the company's `CompanyEvents` object (only this Worker can reach it). A DNS rebinding between our address check and the POST is narrowed by checking again before each POST, and otherwise left to Cloudflare's outbound network. Any member may still subscribe: an admin-only rule would be a product decision for Stockroom | — |
+| 5. What is left | The sign-in and OAuth endpoints (`/api/auth/*`) still use Better Auth's built-in limiter, which is on only when it runs in production mode and keeps its counts in the memory of each Worker instance, so it is not a firm limit. A shared limit (Better Auth's database storage in D1, or a Cloudflare rate-limiting rule on `/api/auth/*`) is still to do. Every `/mcp` call is limited per user, as above | — |
+| 11. A cross-tenant leak comes back | Nothing new can skip the tenant: every tool, resource, skill, Task and Event method takes the company from the verified token, every query goes through `forTenant` with row-level security forced, and every key is built by the tenant helpers. Step 16's new table (`audit_log`) and state (`read_calls`) were added to every list at once | `test/tenancy/cross-tenant.test.ts`: every tool the server lists, as each company, finds nothing of the other (a new tool fails until it is added); guessed IDs, cursors, URIs, task and run IDs answer as for IDs nobody has; every company table, `audit_log` included, shows only the company's own rows even with its WHERE removed; a confirmation from one company is refused in the other. `test/data-matrix.test.ts`: any table with an `org_id` column shows up by itself and fails until it has forced row-level security |
 
 ## 8. Secrets, and how to rotate each one
 
@@ -158,3 +165,22 @@ queue IDs in `cloudflare.config.ts`, and the Worker's URL.
 Object (risk 4). Better Auth 1.7 also has versioned secrets
 (`BETTER_AUTH_SECRETS`), which would let `BETTER_AUTH_SECRET` change without
 signing anyone out; this step doesn't use or test them.
+
+## 9. Where each risk stands
+
+| Rank | Risk | Status | Proved by |
+| --- | --- | --- | --- |
+| 1 | Indirect prompt injection leads to a write | Fixed: stored text marked as data, writes confirmed by the user | `test/injection.test.ts`, `test/widget-escaping.test.ts` |
+| 2 | Destructive actions with no enforced confirmation | Fixed. `tasks/cancel` is not confirmed, by choice (section 7) | `test/confirm.test.ts`, `test/tenancy/cross-tenant.test.ts` |
+| 3 | No scopes | Fixed | `test/scopes.test.ts` |
+| 4 | Webhooks as a way out for company data | Mostly fixed. Left: secrets in plain text in their object, DNS rebinding narrowed but not closed | `test/event-delivery.test.ts`, `test/scopes.test.ts` |
+| 5 | Abuse of unmetered calls | Fixed for `/mcp`. Left: a shared limit on the sign-in endpoints | `test/audit.test.ts`, `test/rate-limit.test.ts` |
+| 6 | No audit trail | Fixed | `test/audit.test.ts`, `test/data-matrix.test.ts`, `test/roles.test.ts` |
+| 7 | Loose inputs | Fixed | `test/input-schemas.test.ts` |
+| 8 | Authority at run time drifts | Fixed | `test/confirm.test.ts`, `test/event-delivery.test.ts`, `test/tenant.test.ts` |
+| 9 | Widget trust | Fixed | `test/widget-escaping.test.ts` |
+| 10 | Secrets handling | Fixed. Left: versioned Better Auth secrets, not used | `test/secrets.test.ts` |
+| 11 | A cross-tenant leak comes back | Holds, and every new table and tool is in the suite | `test/tenancy/cross-tenant.test.ts`, `test/data-matrix.test.ts` |
+| 12 | OAuth weaknesses | Holds, now tested | `test/scopes.test.ts` |
+
+Checked by hand on the deployed server (22 December 2026): a wrong token gets `401`; in Claude, a tool needing `stockroom:admin` was refused and `clear_draft` asked through a form; in ChatGPT, `clear_draft` asked through the two-call fallback, and a second user saw only their own empty company. Both clients appear in `audit_log` under their own client ID.

@@ -1,6 +1,7 @@
-import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import { createExecutionContext, createMessageBatch, getQueueResult, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuditMessage } from "../src/audit";
 import { companyEventsOf } from "../src/company-events";
 import { EVENT_QUEUE, publishEvents } from "../src/event-consumer";
 import { EVENT_ERRORS } from "../src/event-methods";
@@ -485,6 +486,56 @@ describe("webhook delivery", () => {
     expect(result.explicitAcks.sort()).toEqual(["m0", "m1", "m2"]);
     expect(result.retryMessages).toEqual([]);
     expect(eventsAt(url)).toHaveLength(1);
+  });
+});
+
+// ============================================= webhook security (step 16)
+
+describe("webhook security (SECURITY.md, risk 4)", () => {
+  it("signs with both secrets for an hour after the secret changes, then only with the new one", async () => {
+    const { admin } = await newCompany();
+    const url = hookUrl();
+    const [oldSecret, newer] = [newSecret(), newSecret()];
+    const first = await subscribe(admin, url, oldSecret);
+    // The subscriber sends the same subscription with a new secret: the same
+    // subscription, no second challenge.
+    expect((await subscribe(admin, url, newer)).id).toBe(first.id);
+    expect(controlsAt(url)).toHaveLength(1);
+
+    await order(admin);
+    await publishEvents(envelopeOf(admin));
+    const [during] = eventsAt(url);
+    // A receiver still on the old secret, and one already on the new, both accept it.
+    expect(await signedWith(newer, during!)).toBe(true);
+    expect(await signedWith(oldSecret, during!)).toBe(true);
+
+    // An hour later (moved on in the object, not waited for): the old secret is gone.
+    await runInDurableObject(companyEventsOf(envelopeOf(admin)), (_instance, state) => {
+      state.storage.sql.exec("UPDATE subscriptions SET old_secret_until = ?", Date.now() - 1);
+    });
+    await order(admin);
+    await publishEvents(envelopeOf(admin));
+    const after = eventsAt(url)[1];
+    expect(await signedWith(newer, after!)).toBe(true);
+    expect(await signedWith(oldSecret, after!)).toBe(false);
+  });
+
+  it("writes each subscription to the audit log, without its URL or secret", async () => {
+    const audit = vi.spyOn(env.AUDIT, "send").mockResolvedValue(undefined as never);
+    const { admin } = await newCompany();
+    const url = hookUrl();
+    const secret = newSecret();
+    await subscribe(admin, url, secret);
+    expect((await rpc(admin, "events/unsubscribe", { name: "order.created", arguments: {}, delivery: { url } })).error).toBeUndefined();
+
+    const lines = audit.mock.calls
+      .map(([message]) => message as AuditMessage)
+      .filter((line) => line.tenant.userId === admin.userId && line.action.startsWith("events/"));
+    expect(lines.map((l) => [l.action, l.result])).toEqual([["events/subscribe", "ok"], ["events/unsubscribe", "ok"]]);
+    expect(lines.every((l) => l.tenant.orgId === admin.orgId)).toBe(true);
+    const text = JSON.stringify(audit.mock.calls);
+    expect(text).not.toContain(hostOf(url));
+    expect(text).not.toContain(secret.slice("whsec_".length, 20));
   });
 });
 
