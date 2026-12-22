@@ -82,3 +82,25 @@ The first version of the token test failed: Bob's replay of Alice's token came b
 **One retry for network errors.** `vitest.config.ts` now has `retry: 1`: a run of about 90 minutes against Neon in Singapore sees a dropped connection now and then. Vitest marks a test that passed only on the retry (`retry x1`), so a flaky test is still visible; the unit suite has no retry.
 
 Checks: `npm run typecheck` passed, `npm run test:unit` 142 of 142, and `test/tenancy/cross-user.test.ts` with `test/audit.test.ts` against a Neon test branch passed. The full suite runs again before the deploy in prompt 7.
+
+## Eval set (prompt 4)
+
+**Why there is no automated run.** I have no Claude API credits, so `npm run evals` never ran. As the submission checklist allows ([The Quratulain Zero-Cost AI Workflow](../docs/quratulain-zero-cost-ai-workflow.md)), the script is still written, and the same 30 requests are typed by hand into claude.ai and ChatGPT, with first-try and final results in `evals/manual-pass.md`.
+
+What is in `evals/`:
+
+- `tool-choice.json`: 30 realistic requests, 16 from a sales manager and 14 from staff, each with the tool that should be called first, the arguments that matter, and the screen it shows. Some name a second acceptable first tool, with the reason (for example, `approve_report` needs a run ID that `get_report_status` finds first).
+- `tool-choice.ts`: the case format (a Zod schema) and the scoring, shared by the script and the unit test.
+- `manual-pass.md`: the same 30 requests as a table to fill in, per client.
+- The scripts and question sets from steps 8 and 9 (`retrieval.json`, `score.ts` and others) are unchanged.
+
+`npm run evals` (`scripts/evals.ts`) has two parts. Part 1 reads the tool definitions from the staging server's `tools/list`, sends each request to the Claude API (`claude-opus-5-5`) with those definitions, and scores the first tool the model chooses, without running anything. Part 2 sends the 8 read-only requests through the API's MCP connector with the staging server attached. Every tool is switched off in the toolset except the read-only ones, so no write can run. It writes a table to `evals/results/`. It needs `ANTHROPIC_API_KEY`, `STAGING_MCP_URL` and `STAGING_ACCESS_TOKEN` in `.dev.vars`. Without them it stops and points to the manual pass, as it did here. `npm run evals -- --check` checks the case file only, at no cost. It passed: 30 cases, 8 in the connector run.
+
+`test/unit/eval-cases.test.ts` runs in the unit suite on every push. It checks that every case names a tool and a screen the server really has, and that the connector run uses only read tools. It also checks the scoring. The unit suite is now 9 files, 149 tests.
+
+The overlaps I expect the results to show, to review once the manual pass is done:
+
+- `get_sales_summary` and `answer_business_question` (top products, best customers).
+- `start_sales_report` and `generate_sales_report` (both build a sales report).
+- `list_recent_events` and `list_orders` ("what's new?").
+- `open_order_form`, `add_to_draft` and `create_order` (three ways to place an order).

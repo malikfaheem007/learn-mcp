@@ -18,3 +18,11 @@ CONFIRMATION_HMAC_KEY=replace-with-another-long-random-string
 # the dev branch's connector string into the git-ignored .env file (see
 # .env.example), and the owner's strings live in .env.step-17-dev and
 # .env.step-17, which only the scripts in scripts/ read.
+
+# Only for `npm run evals` (step 17, scripts/evals.ts), never read by the Worker:
+# a Claude API key with credits (each run costs a little), the staging
+# server's /mcp URL, and an OAuth access token for it. Leave them out if you
+# have no API credits: the manual pass (evals/manual-pass.md) replaces the run.
+ANTHROPIC_API_KEY=
+STAGING_MCP_URL=https://learn-mcp-step-17.<your-subdomain>.workers.dev/mcp
+STAGING_ACCESS_TOKEN=
