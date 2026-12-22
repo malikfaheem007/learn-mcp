@@ -358,3 +358,9 @@ settings yet, which is the clear, recoverable error it should give.
 `chatgpt.png` (the sales summary and the two-call confirmation in ChatGPT),
 `refused.png` (the live `/mcp` refusing a wrong token with `401`) and
 `injection-test.png` (`test/injection.test.ts` passing 5 of 5).
+
+## Reflection
+
+- **Seekha:** Har khatarnak kaam se pehle server hamaray se permission maangta hai.
+- **Mushkil:** ChatGPT mein 0 sales aaye, kyunke main ne connect kiya tha par usi waqt koi aur account se sign in tha. Main ne phir se connect kiya to ok ho gaya.
+- **Aage:** Step 17 mein main tests seekhunga.
