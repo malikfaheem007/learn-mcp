@@ -140,7 +140,9 @@ describe("the audit-writer service saves each line once, in the company's own da
     const lines = [lineOf(a), lineOf(b, "remove_member", "confirmation_needed"), lineOf(a, "create_order")];
     const { acked } = await deliver(lines);
     expect(acked.sort()).toEqual(["m0", "m1", "m2"]);
-    expect((await savedLines(a)).map((r) => r.action)).toEqual(["list_orders", "create_order"]);
+    // Both of a's lines can carry the same millisecond, and ORDER BY at gives
+    // no fixed order for a tie, so compare them sorted.
+    expect((await savedLines(a)).map((r) => r.action).sort()).toEqual(["create_order", "list_orders"]);
     expect(await savedLines(b)).toEqual([{ id: lines[1]!.id, user_id: b.userId, action: "remove_member", result: "confirmation_needed" }]);
   });
 

@@ -139,6 +139,13 @@ export default defineConfig(async () => {
       // read and a write (scripts/seed-my-company.ts), while other test files
       // seed theirs at the same time.
       hookTimeout: 60_000,
+      // Every test here reaches Neon in Singapore over the internet, and a run
+      // of about 90 minutes sees a dropped connection now and then. A failed
+      // test runs once more; Vitest marks one that passed only on the retry
+      // ("retry x1"), so a test that fails for a real reason still fails, and
+      // a flaky one is still visible. The fast suite has no retry: it has no
+      // network to blame.
+      retry: 1,
       setupFiles: ["./test/apply-migrations.ts"],
       globalSetup: ["./test/global-setup.ts"],
       // pg is CommonJS: it require()s its own files one by one, and on

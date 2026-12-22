@@ -9,6 +9,7 @@
     "build": "npm run build:widgets && npm run build:skills && cf build",
     "typecheck": "npm run build:widgets && npm run build:skills && cf workers types && tsc && tsc -p widgets",
     "test": "npm run build:widgets && npm run build:skills && vitest run",
+    "test:unit": "npm run build:widgets && npm run build:skills && vitest run --config vitest.unit.config.ts",
     "build:widgets": "node scripts/build-widgets.ts",
     "build:skills": "node scripts/build-skills.ts",
     "auth:migrate": "node scripts/migrate-auth.ts --local",

@@ -55,3 +55,30 @@ What the server has to test: 24 tools, 4 widgets (`ui://`), the skills (`skill:/
 Gaps found, to fill in prompt 3: a unit suite (`npm run test:unit`) with no Neon; a cross-user suite (two users in one company: drafts, rate limits, unpublished reports, confirmation tokens); the flaky audit test; one retry for Neon network errors in the integration run.
 
 My decision: CI runs only the unit suite (and later the architecture check), so GitHub holds no secrets. The full suite runs on my machine before deploying.
+
+## Unit and integration tests (prompt 3)
+
+Vitest already ran in the Workers runtime with Cloudflare's Vitest plugin (`vitest.config.ts`, reading `cloudflare.config.ts`), and every integration test already called the server over MCP. This prompt added what the test plan found missing.
+
+**A fast unit suite.** `npm run test:unit` (`vitest.unit.config.ts`) uses the same runtime and bindings but no Neon branch: Hyperdrive points at an address where nothing listens, so a test that tried to use the database would fail at once. 8 files, 142 tests, under a minute, and it is what CI will run on every push. New files in `test/unit/`:
+
+| File | What it checks |
+|---|---|
+| `webhooks.test.ts` | The SSRF guard: https only, no IP literals or local names, every private, loopback, link-local (cloud metadata), carrier NAT and documentation range refused in IPv4 and IPv6, a name with any private address refused; `whsec_` secrets and the HMAC signature a receiver can verify |
+| `csv.test.ts` | Quoted cells with commas, line breaks and doubled quotes, Windows line endings, blank rows still counted, the byte order mark, an unclosed quote named by row |
+| `confirm.test.ts` | A sealed confirmation is accepted only for the same company, user, tool and arguments; refused for a colleague, another company, another tool, changed arguments, after expiry, or with one character changed |
+| `scopes.test.ts` | Admin tools behind `stockroom:admin`, first connection without admin, 403 `insufficient_scope` naming the missing scope, a batch can't hide a method |
+| `sales-report.test.ts` | Report periods (1 to 24 months, leap years), adding pages in whole cents, top 10 with ties by ID, the same pages giving the same report in any order |
+| `tool-result.test.ts` | Logs keep the SQLSTATE and schema names but never the data; stored text stays on one line, without backticks or control characters |
+
+**Proof the unit suite catches a bug:** I removed the `169.254` (link-local) line from `isPublicIPv4` in `src/webhooks.ts` and ran the webhook tests: `× refuses 169.254.169.254 (link-local: cloud metadata)`, 1 failed, 60 passed. Then I put the line back (`git diff` empty).
+
+**Two users in one company.** `test/tenancy/cross-user.test.ts`: Alice and Bob, both members of the same company, signed up in the sign-in database, calling `/mcp` with real access tokens. Bob sees an empty draft while Alice has one, can't clear or submit hers, can't use her confirmation token (while Alice can), is still served when Alice has used up her reads, and gets the same answer about Alice's unpublished report as about an ID nobody has. Each check has a positive control. 5 of 5 passed.
+
+The first version of the token test failed: Bob's replay of Alice's token came back `cleared: true`. That was not a leak. Bob's own draft was empty, and clearing an empty draft asks for no confirmation, so the token was never checked. Bob now has a draft of his own first, and the test proves the token is refused for him. The tests with many calls also needed 2 minutes instead of 30 seconds.
+
+**The flaky audit test** (`test/audit.test.ts`) now compares the two actions sorted, because both lines can carry the same millisecond.
+
+**One retry for network errors.** `vitest.config.ts` now has `retry: 1`: a run of about 90 minutes against Neon in Singapore sees a dropped connection now and then. Vitest marks a test that passed only on the retry (`retry x1`), so a flaky test is still visible; the unit suite has no retry.
+
+Checks: `npm run typecheck` passed, `npm run test:unit` 142 of 142, and `test/tenancy/cross-user.test.ts` with `test/audit.test.ts` against a Neon test branch passed. The full suite runs again before the deploy in prompt 7.

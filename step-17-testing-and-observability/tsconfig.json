@@ -25,6 +25,7 @@
     "cloudflare.config.ts",
     "vite.config.ts",
     "vitest.config.ts",
+    "vitest.unit.config.ts",
     ".cloudflare/types"
   ]
 }
