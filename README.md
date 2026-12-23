@@ -43,6 +43,14 @@ This bootcamp aims for all three, so it teaches three professional capabilities 
 
 Build with AI. Think independently of AI. Deliver measurable value through AI. Together they are the foundation for becoming one of the next generation of Forward Deployed Engineers.
 
+## Three layers of AI, and the next one: where this bootcamp fits
+
+As of December 2026, OpenAI and Anthropic ship the same three layers of AI product: **chat** (ChatGPT, Claude), **proactive** (OpenAI Dots, Claude Duet) and **hands-on** (OpenAI Skydive, Claude in Chrome). The fourth, **physical**, is our forecast for 2027 and beyond. These layers are the map that ties all the Panaversity bootcamps together, from using AI at work to building workers that run machines.
+
+<img src="assets/three-layers-here.png" alt="The Three Layers of AI, and the Next One, with Build and Sell MCP Apps marked: Build for it, on layer 1. From the top: layer 4, Physical, a forecast for 2027 and beyond, where AI runs machines, robots and devices and only a person restarts after a stop (Anthropic's Model Hardware Standard, in research preview); layer 3, Hands-on, where AI works a computer or browser signed in as you (OpenAI Skydive, Claude in Chrome); layer 2, Proactive, where AI comes to you first within standing rules you set (OpenAI Dots, Claude Duet); layer 1, Chat, where you ask or hand over a task (ChatGPT, Claude). A band at the foot: in every layer, people set the limits, AI acts within them, and people stay accountable." width="100%">
+
+**This bootcamp:** you **build for** layer 1: MCP servers and MCP Apps that people use from inside Claude and ChatGPT, the chat apps they already have. The key difference you will meet later: hands-on tools act **as you**; the AI Workers that the later bootcamps build act **as themselves**, with their own identity, written limits and a named owner. In every layer, people set the limits, AI acts within them, and people stay accountable. Read the full map in the book: [Three Layers and the Next One](https://agentfactory.panaversity.org/three-layers/).
+
 ## The big idea: outcome as a service
 
 Clients don't want to be in the software business. They want the work done. In a [short keynote](https://www.facebook.com/share/v/1FLUJtzSXp/) in December 2026, the innovation strategist Shawn Kanungo put it bluntly: "SaaS is dead." Customers want to pay for "outcomes," and software will "go headless": people tell their AI agent the goal, and the agent uses the software in the background. That is one speaker's view, not proof, but *The AI Agent Factory* makes [outcome as a service](https://agentfactory.panaversity.org/from-skills-to-income/sell-the-work-not-the-software/#outcome-as-a-service-the-theme-of-this-book) its main theme, with one correction: software doesn't die. It becomes the rails the agents run on.
@@ -50,6 +58,12 @@ Clients don't want to be in the software business. They want the work done. In a
 This bootcamp builds those rails. Your MCP server is headless software: Claude and ChatGPT call its tools for the user, and an MCP App shows a screen only where a person needs to see or decide something (steps 9 and 19). Stockroom doesn't sell its customers another tool to click through. It sells sales questions answered and orders handled, with your server doing the work behind the chat. Some people go further and say programming is no longer needed. Don't believe that part: you still build a typed, tested server. What changes is how. Claude writes most of the code, and your job moves to specifying it, shaping its architecture and checking it (steps 16 and 17).
 
 > **AI Workers are the means. Trusted outcomes are the value. Human accountability is the foundation.**
+
+Three more lines guide how you work in this bootcamp:
+
+- **Humans define intent. AI Workers execute. Humans verify outcomes.** How people and AI Workers share the work.
+- **Build. Govern. Verify. Improve.** How you look after an AI Worker, or an MCP app it uses, over its whole life. The [Panaversity AI Method](docs/panaversity-ai-method.md#what-each-step-leaves-behind) shows the steps where you do each part.
+- **The platforms are rented. The knowledge and the controls are yours.** Why you keep the knowledge, the rules and the tests yourself, whatever model or platform runs the work.
 
 ## Why this bootcamp
 
@@ -77,7 +91,7 @@ If you took [Put AI Workers to Work: The CCAO-F Bootcamp](https://github.com/pan
 
 ## Desired outcomes
 
-The book and all six Panaversity bootcamps share four [desired outcomes](docs/desired-outcomes.md), modelled on Singapore's [Desired Outcomes of Education](https://www.moe.gov.sg/education-in-sg/desired-outcomes). You should finish as **a self-directed learner**, **a confident AI-native professional**, **a builder who contributes** and **a responsible steward of AI**. In this bootcamp, that means you can: build, secure and deploy a multi-tenant MCP server and MCP App that works in Claude and ChatGPT, and deliver it to a client. [Desired outcomes](docs/desired-outcomes.md) shows how this bootcamp builds each one, and where this bootcamp sits among the others.
+The book and all eight Panaversity bootcamps share four [desired outcomes](docs/desired-outcomes.md), modelled on Singapore's [Desired Outcomes of Education](https://www.moe.gov.sg/education-in-sg/desired-outcomes). You should finish as **a self-directed learner**, **a confident AI-native professional**, **a builder who contributes** and **a responsible steward of AI**. In this bootcamp, that means you can: build, secure and deploy a multi-tenant MCP server and MCP App that works in Claude and ChatGPT, and deliver it to a client. [Desired outcomes](docs/desired-outcomes.md) shows how this bootcamp builds each one, and where this bootcamp sits among the others.
 
 ## Take charge of your own learning
 
@@ -278,7 +292,7 @@ Start with **Step 00: Are You Ready? Readiness Check**, a short self-check of th
 | 14 | [`step-14-tasks/`](step-14-tasks/) | Long-running work with Tasks | ✅ Ready to build |
 | 15 | [`step-15-events/`](step-15-events/) | Events | ✅ Ready to build |
 | 16 | [`step-16-security-hardening/`](step-16-security-hardening/) | Security hardening: threat model, token audience, least-privilege tools, elicitation confirmations, prompt injection, secrets and audit | ✅ Ready to build |
-| 17 | [`step-17-testing-and-observability/`](step-17-testing-and-observability/) | Testing, evals and observability: tests in the Workers runtime, a tool-selection eval set, logs and traces | ✅ Ready to build |
+| 17 | [`step-17-testing-and-observability/`](step-17-testing-and-observability/) | Testing, evals and observability: tests in the Workers runtime, a tool-selection eval set, logs and traces, and [verification](docs/agentic-app-verification.md) of the running app and its business answers | ✅ Ready to build |
 | 18 | [`step-18-deploy-and-test/`](step-18-deploy-and-test/) | Deploying and testing on claude.ai, Claude Desktop and ChatGPT | ✅ Ready to build |
 | 19 | [`step-19-generative-ui-dashboard/`](step-19-generative-ui-dashboard/) | Generative UI: an intent-driven dashboard, where the model composes a screen from approved widgets and fills it with Neon data | ✅ Ready to build |
 | 20 | [`step-20-billing-and-distribution/`](step-20-billing-and-distribution/) | Billing and distribution: Stripe plans, usage limits on every call, and listing in Claude's and ChatGPT's directories | ✅ Ready to build |
@@ -388,9 +402,9 @@ The book teaches the ideas, and these official docs are the reference for the ex
 
 ## The Panaversity programs
 
-Six hands-on bootcamps follow *[The AI Agent Factory](https://agentfactory.panaversity.org/)*, each built in your own GitHub fork. They are one path, not six separate courses: together they take you from managing AI Workers, to building them, to making them improve, to founding a company on them, to workers that act on their own and connect to anyone.
+Eight hands-on bootcamps follow *[The AI Agent Factory](https://agentfactory.panaversity.org/)*, each built in your own GitHub fork. Seven are one path, not separate courses: together they take you from managing AI Workers, to building them, to making them improve, to founding a company on them, to workers that act on their own, connect to anyone and act in the physical world. The eighth stands alone: [AI vs. AI](https://github.com/panaversity/learn-ai-vs-ai-cybersecurity) teaches you to defend any company, and the AI Workers it runs, with AI.
 
-### Six bootcamps, one path
+### Eight bootcamps: one path, and one that stands alone
 
 ```mermaid
 flowchart LR
@@ -400,11 +414,14 @@ flowchart LR
   B4["4. Founders Academy (Part I)"]
   B5["5. Ambient AI Workers (Academy Part II)"]
   B6["6. Composable AI Workers (Academy Part III)"]
+  B7["7. Physical AI Workers (Academy Part IV)"]
+  B8["8. AI vs. AI Cyber Defense (PCCD-F, CCNA, SecAI+)"]
   B1 --> B2 --> B3
-  B4 --> B5 --> B6
+  B4 --> B5 --> B6 --> B7
   B1 -.-> B4
   B3 -. "with Labs 33 and 34" .-> B5
   B3 -.-> B4
+  B2 -. "helpful, not required" .-> B8
   classDef here fill:#cce3fd,stroke:#1f6feb,stroke-width:3px
   class B2 here
 ```
@@ -413,12 +430,14 @@ Pick the route that fits your goal:
 
 - **Manager route:** bootcamp 1 only. You manage AI Workers in your own job and pass PCAO-F, then CCAO-F.
 - **Developer (FDE) route:** bootcamps 1, 2 and 3. You build MCP Apps and self-improving AI Workers for clients and pass PCDV-F, then CCDV-F.
-- **Founder route:** bootcamps 4, 5 and 6, the Academy's three parts. You build your own AI-native company and pass PCSF-F, then PCSF-P. Bootcamp 4 needs no other program first.
+- **Founder route:** bootcamps 4, 5, 6 and 7, the Academy's four parts. You build your own AI-native company and pass PCSF-F, PCSF-P and PCPAI-F. Bootcamp 4 needs no other program first.
 - **Builder to founder:** after bootcamp 3 and the book's Labs 33 and 34, join the founder route at bootcamp 5, or start the Academy at bootcamp 4.
+- **Physical AI engineers:** robotics, embedded and factory engineers may enter bootcamp 7 directly through its Step 00b.
+- **Security route:** bootcamp 8, on its own or after any other. You defend a company's network, systems, people and AI with AI, and pass PCCD-F, then CCNA and SecAI+.
 
-**What stays the same in all six.** You fork the bootcamp, clone it with GitHub Desktop, and build with a coding agent (Claude, with alternatives each bootcamp names) that never commits or pushes: you read every diff, commit, tag and push yourself. Every bootcamp teaches with [Read, Build, Defend](https://agentfactory.panaversity.org/how-to-use-this-book/#the-panaversity-ai-learning-framework-read-build-defend) and shares the same four desired outcomes. The AI Examination Board grades your submissions, and its grades feed one consolidated [Official All Pakistan AI Talent Ranking](https://github.com/panaversity/learn-mcp/blob/main/RANKING.md).
+**What stays the same in all eight.** You fork the bootcamp, clone it with GitHub Desktop, and build with a coding agent (Claude, with alternatives each bootcamp names) that never commits or pushes: you read every diff, commit, tag and push yourself. Every bootcamp teaches with [Read, Build, Defend](https://agentfactory.panaversity.org/how-to-use-this-book/#the-panaversity-ai-learning-framework-read-build-defend) and shares the same four desired outcomes. The AI Examination Board grades your submissions, and its grades feed one consolidated [Official All Pakistan AI Talent Ranking](https://github.com/panaversity/learn-mcp/blob/main/RANKING.md).
 
-**What carries forward.** Your forks sit side by side, and later bootcamps build on earlier work: the briefing and checking habits of bootcamp 1 become tests and evals in bootcamp 2; bootcamp 2's MCP server is the tool your AI Worker uses in bootcamp 3; and Ledger Desk, the Academy's worked example of an AI-native company, is the same company whose worker becomes ambient in bootcamp 5 and composable in bootcamp 6.
+**What carries forward.** Your forks sit side by side, and later bootcamps build on earlier work: the briefing and checking habits of bootcamp 1 become tests and evals in bootcamp 2; bootcamp 2's MCP server is the tool your AI Worker uses in bootcamp 3; and Ledger Desk, the Academy's worked example of an AI-native company, is the same company whose worker becomes ambient in bootcamp 5, composable in bootcamp 6 and physical in bootcamp 7.
 
 | # | Bootcamp | For | What you learn to do | Prepares for |
 | --- | --- | --- | --- | --- |
@@ -428,8 +447,10 @@ Pick the route that fits your goal:
 | 4 | [The AI-Native Founders Academy: Build a Universal AI Application, Become an FDE or a One-Person Unicorn](https://github.com/panaversity/learn-ai-native-startup) | Founders, alone or as a founding pair; needs no other program first | A structured venture-building academy for the AI Worker economy: take your own startup from idea to a company that runs without you | PCSF-F |
 | 5 | [Build Serverless Ambient AI Workers: Keep the Worker, Change the Model (The AI-Native Founders Academy Part II)](https://github.com/panaversity/learn-ambient-ai-workers) | Founders after the Academy, or builders after bootcamp 3 and the book's Labs 33 and 34 | Make the Ledger Desk worker ambient: it holds standing duties, acts on its own only where the owner has allowed it, has its own identity, browser and computer, keeps every rule when its model changes, and is benchmarked honestly against the market's reference product | PCSF-F (Domain 9) |
 | 6 | [Build Composable AI Workers: Run Anywhere, Connect to Anyone (The AI-Native Founders Academy Part III)](https://github.com/panaversity/learn-composable-ai-workers) | Graduates of the Academy Part II | Take the ambient worker apart into bricks with contracts you own, run it on a Claude or an open runtime proved with the same golden set, connect it to other workers and to another company's agent over A2A, reach people on WhatsApp, take and make payments through agents, and hand it over to a client | PCSF-P |
+| 7 | [Build Physical AI Workers Ready for the Model Hardware Standard: AI-Native Factories, Robots and Humanoids in 2027 and Beyond (The AI-Native Founders Academy Part IV)](https://github.com/panaversity/learn-physical-ai) | Graduates of the Academy Part III, or robotics, embedded and factory engineers through Step 00b | Give the worker a body: sensors and actuators behind three checks, a driver and reference file in the MHS shape, a small factory line, a site of many devices behind a gateway, and production firmware in Rust | PCPAI-F |
+| 8 | [AI vs. AI: Hands-On Ethical Hacking and Cyber Defense Against ARTEX-Class Attackers](https://github.com/panaversity/learn-ai-vs-ai-cybersecurity) | Anyone who can read simple code and passes its Step 00; no other bootcamp required | Build and run a company network with AI, attack it only in your own lab, defend it, and build Sentinel, a security AI Worker that works around the clock while people approve every change | PCCD-F, then CCNA and SecAI+ |
 
-The book's [Practise in a bootcamp](https://agentfactory.panaversity.org/how-to-use-this-book/#practise-in-a-bootcamp) says which one fits you. All six ask you to read [Sell the work, not the software](https://agentfactory.panaversity.org/from-skills-to-income/sell-the-work-not-the-software/).
+The book's [Practise in a bootcamp](https://agentfactory.panaversity.org/how-to-use-this-book/#practise-in-a-bootcamp) says which one fits you. Bootcamps 1 to 7 ask you to read [Sell the work, not the software](https://agentfactory.panaversity.org/from-skills-to-income/sell-the-work-not-the-software/).
 
 ### Three tracks, one AI workforce business
 
@@ -441,7 +462,7 @@ Most AI courses teach you to build agents. *The AI Agent Factory* teaches you to
 | 2 | **Build AI Workers for enterprises.** | Claude Managed Agents | [Build and Sell Self Improving AI Workers: The CCDV-F Bootcamp Part II](https://github.com/panaversity/learn-self-improving-workers) |
 | 3 | **Build your own AI-native services company.** | Cloudflare and Pi Durable | [The AI-Native Founders Academy: Build a Universal AI Application, Become an FDE or a One-Person Unicorn](https://github.com/panaversity/learn-ai-native-startup) |
 
-**Going further on track 3, and joining tracks 2 and 3:** bootcamp 5 makes the Academy's worker ambient and free of any one model, and bootcamp 6 shows that a worker on Claude runtimes and one on an open stack are mostly the same bricks. You are on track 1.
+**Going further on track 3, and joining tracks 2 and 3:** bootcamp 5 makes the Academy's worker ambient and free of any one model, bootcamp 6 shows that a worker on Claude runtimes and one on an open stack are mostly the same bricks, and bootcamp 7 takes it into the physical world. You are on track 1.
 
 **Where you came from and where you go next.** Most learners arrive from bootcamp 1, [Put AI Workers to Work](https://github.com/panaversity/learn-ai-at-work), after PCAO-F. Next comes bootcamp 3, [Build and Sell Self Improving AI Workers](https://github.com/panaversity/learn-self-improving-workers), where you build the AI Worker that uses the MCP server you built here.
 

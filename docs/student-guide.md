@@ -536,7 +536,7 @@ Each class below is a short entry: its steps, its job, what happens in class and
 
 **In class:** Step 17: instructions 1 to 4 and 6. Step 18: instructions 1 to 3; an AI-free challenge and a defence rehearsal.
 
-**At home:** Step 17: instructions 5 to 7 and the manual eval pass. Step 18: instructions 4 to 6, a second AI's review, **defence 5**.
+**At home:** Step 17: instructions 5 to 8 and the manual eval pass. Step 18: instructions 4 to 6, a second AI's review, **defence 5**.
 
 **Submit after this class:** Milestone 5, through the [form](https://forms.gle/u1m8F7UjDJxk3J9M6) (in a class only; on your own or in the hackathon you submit once, at the end).
 
