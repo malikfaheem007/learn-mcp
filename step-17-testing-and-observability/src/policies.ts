@@ -18,7 +18,10 @@
 // tool, so a rule gets the same line number whichever way it was loaded.
 // No Worker-only imports, so the script on your machine can use it.
 
-import type { Client } from "pg";
+// Only src/db.ts imports the driver (ARCHITECTURE.md, rule 2): the Db type
+// is its client, and the import is erased when compiled, so the scripts that
+// run this file in Node never load the Worker's database module.
+import type { Db } from "./db.ts";
 import { vectorLiteral, type Embeddings } from "./embeddings.ts";
 
 export const MAX_DOCUMENT_CHARS = 20_000;
@@ -70,7 +73,7 @@ export function splitPolicy(documentId: string, text: string, title?: string): P
 // How many rules the company's current version of a document has (0 if it
 // has none), so add_policy_document can ask before replacing it (step 16).
 // Runs inside the caller's transaction with the company set.
-export async function storedRules(db: Client, orgId: string, documentId: string): Promise<number> {
+export async function storedRules(db: Db, orgId: string, documentId: string): Promise<number> {
   const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM policy_passages WHERE org_id = $1 AND document_id = $2", [orgId, documentId]);
   return rows[0]?.n ?? 0;
 }
@@ -81,7 +84,7 @@ export async function storedRules(db: Client, orgId: string, documentId: string)
 // the owner's transaction in scripts/embed.ts), so it all lands or none does.
 // Returns how many passages the previous version had (0 for a new document).
 export async function replaceDocument(
-  db: Client,
+  db: Db,
   orgId: string,
   updatedBy: string,
   doc: PolicyDocument,
