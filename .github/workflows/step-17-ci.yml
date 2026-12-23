@@ -1,7 +1,9 @@
 # Step 17's checks, on every push that touches the step (book lessons 15.10
 # and 19.16).
 #
-# Needs no secrets: GitHub holds no Cloudflare token, Neon key or API key.
+# Two jobs.
+#
+# checks needs no secrets: GitHub holds no Cloudflare token or Claude API key.
 # - The architecture check (scripts/check-architecture.sh, ARCHITECTURE.md):
 #   fails, naming the rule, file and line, if a change crosses a boundary.
 # - The fast unit suite (npm run test:unit): the Workers runtime with no
@@ -9,6 +11,15 @@
 #   so it runs on my machine before each deploy.
 # - The retrieval question set with the test embedder: fails if search gets
 #   worse than evals/retrieval-baseline.json.
+#
+# tenant-isolation runs the cross-tenant and cross-user suites (test/tenancy/)
+# against real Postgres, because row-level security lives in the database and
+# no unit test can prove it. Like npm test, it makes its own Neon branch and
+# deletes it afterwards. It needs two repository secrets:
+# - NEON_API_KEY: a project-scoped Neon key for this one project only, so it
+#   can't read or delete any other project, or delete this one.
+# - NEON_PROJECT_ID: that project.
+# GitHub doesn't pass secrets to pull requests from forks, so it runs on push.
 
 name: step-17 ci
 
@@ -45,3 +56,35 @@ jobs:
         run: npm run test:unit
       - name: Retrieval question set (test embedder)
         run: npm run eval:retrieval -- --embedder test --check
+
+  tenant-isolation:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One run at a time, so two pushes don't hold two test branches at once.
+    concurrency:
+      group: step-17-tenant-isolation
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - name: Check the Neon secrets are set
+        run: |
+          if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ]; then
+            echo "::error::Add the repository secrets NEON_API_KEY and NEON_PROJECT_ID (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run build:widgets && npm run build:skills
+      - name: Cross-tenant and cross-user suites (own Neon branch)
+        run: npx vitest run --maxWorkers=1 test/tenancy/
