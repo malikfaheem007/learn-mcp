@@ -101,6 +101,7 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
       title: "Start a yearly sales report",
       description:
         `Starts building your company's sales report for one calendar year (January to December): total orders, units and revenue, every month, and the top 10 products and customers. ` +
+        `Use it for a whole year's report meant to be shared with the company after an admin approves it ("the 2025 report for the board"). It shows no screen. For any other run of months, or to watch the report being built, use generate_sales_report. ` +
         `It answers straight away with a run_id, while the report is built in the background, which takes from a few seconds to a minute: when it returns, the report is NOT ready, so don't give any figures yet. Then call get_report_status with the run_id to follow it. ` +
         `Any member may start one. A finished report waits for an admin of the company to approve it before the whole company can see it. ` +
         `Calling it again for the same year while that report is unfinished returns the same run_id and starts nothing new. A year with more than ${MAX_ORDERS.toLocaleString("en-US")} orders can't be reported. ` +

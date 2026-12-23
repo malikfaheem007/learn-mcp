@@ -21,6 +21,7 @@ import {
   MONTHLY_TARGET,
   Playbook,
   PRODUCT_TERM,
+  readPlaybook,
   SIGNOFF_STEP,
   writePlaybook,
 } from "./playbook";
@@ -77,7 +78,7 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
     {
       title: "List my companies",
       description:
-        "Lists the companies you belong to, your role in each, and which one this connection works in. Every other tool works only in that one company. No tool can switch company: to work in another company, the user disconnects this app and connects again, then picks that company when asked.",
+        "Lists the companies you belong to, your role in each, and which one this connection works in. Use it only when the user asks which company or role they have, or how to switch. Don't call it before other tools: every tool already works in this connection's company and checks the user's role itself. No tool can switch company: to work in another company, the user disconnects this app and connects again, then picks that company when asked.",
       inputSchema: z.strictObject({}),
       outputSchema: z.object({ companies: z.array(Company), how_to_switch: z.string() }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -108,20 +109,27 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
     {
       title: "Get company settings",
       description:
-        "Returns your company's settings: its currency, the month its financial year starts, and the order total from which an order counts as a large sale. Use them to present amounts and periods the way your company expects. Any member may read them.",
+        "Returns your company's settings: its currency, the month its financial year starts, and the order total from which an order counts as a large sale, plus the monthly sales target from the company's playbook. Use it when the user asks about any of these (\"which currency are we in?\", \"what's our monthly target?\"). settings is null if the company hasn't set them yet, and monthly_target is null if there is no target. Any member may read them.",
       inputSchema: z.strictObject({}),
-      outputSchema: z.object({ settings: Settings }),
+      outputSchema: z.object({
+        settings: Settings.nullable().describe("Null if the company has no settings yet."),
+        monthly_target: z.number().nullable().describe("The monthly sales target from the playbook, in the company's currency, or null if none is set."),
+      }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
       try {
         const { settings } = await loadSettings(ctx);
-        if (!settings) {
-          return toolError(
-            "Your company has no settings yet. A company admin can set them with update_company_settings (currency, fiscal_year_start_month and sales_threshold). Until then, don't assume a currency or financial year.",
-          );
-        }
-        return { content: [{ type: "text", text: describeSettings(settings) }], structuredContent: { settings } };
+        // The target lives in the playbook (update_company_playbook), but
+        // the step 17 manual pass showed models look for it here (tc-22).
+        const playbook = await forTenant(ctx, (db) => readPlaybook(db, ctx.orgId));
+        const monthly_target = playbook?.monthly_target ?? null;
+        const target = monthly_target === null ? "No monthly sales target is set." : `Monthly sales target: ${monthly_target}${settings ? ` ${settings.currency}` : ""}.`;
+        // No settings yet is an answer, not an error: the call worked.
+        const text = settings
+          ? `${describeSettings(settings)} ${target}`
+          : `Your company has no settings yet: no currency, financial year or large-sale amount is set. A company admin can set them with update_company_settings. Until then, don't assume a currency or financial year. ${target}`;
+        return { content: [{ type: "text", text }], structuredContent: { settings, monthly_target } };
       } catch (error) {
         return failed("get_company_settings", error);
       }
@@ -135,7 +143,7 @@ export function registerCompanyTools(server: McpServer, ctx: TenantContext): voi
     {
       title: "Update company settings (admins only)",
       description:
-        "Changes your company's settings. Give only the settings to change; the first time a company sets them, all three are needed. Only company admins may use this; for members it returns a not-allowed error. Confirm the new values with the user before calling.",
+        "Changes your company's settings. Give only the settings to change; the first time a company sets them, all three are needed, so if it has none yet (get_company_settings returns settings: null), ask the user for the other two in one question and then save all three together. Only company admins may use this; for members it returns a not-allowed error. Confirm the new values with the user before calling.",
       inputSchema: z
         .strictObject({
           currency: CURRENCY.optional(),

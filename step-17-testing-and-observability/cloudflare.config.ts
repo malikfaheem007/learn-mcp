@@ -110,7 +110,7 @@ export default defineConfig(({ mode }) => {
 
         // The public address of this Worker. Better Auth uses it as the issuer
         // and to build its links.
-        BETTER_AUTH_URL: bindings.text(local ? "http://localhost:8787" : `https://${WORKER}.learn-mcp-cd0.workers.dev`),
+        BETTER_AUTH_URL: bindings.text(local ? "http://localhost:8787" : `https://${WORKER}.learn-mcp-3.workers.dev`),
 
         // Signs sessions and tokens. Only its name is here. Its value is set at
         // Cloudflare for the deployed Worker, and in the git-ignored .dev.vars

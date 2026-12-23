@@ -73,10 +73,22 @@ describe("list_my_companies", () => {
 describe("company settings", () => {
   const full = { currency: "PKR", fiscal_year_start_month: 7, sales_threshold: 50000 };
 
-  it("has no default: a new company is told it has no settings yet", async () => {
+  // Not an error (step 17): the call worked, there is just nothing set, and
+  // an error showed as "Failed" in claude.ai.
+  it("has no default: a new company is told it has no settings yet, without an error", async () => {
     const result = await callTool(newIdentity("member"), "get_company_settings");
-    expect(result.isError).toBe(true);
+    expect(result.isError).toBeFalsy();
     expect(textOf(result)).toContain("no settings yet");
+    expect(result.structuredContent).toMatchObject({ settings: null, monthly_target: null });
+  });
+
+  it("returns the playbook's monthly target with the settings (step 17, tc-22)", async () => {
+    const admin = newIdentity("admin");
+    await callTool(admin, "update_company_settings", full);
+    await callTool(admin, "update_company_playbook", { monthly_target: 300000 });
+    const result = await callTool(newIdentity("member", admin.orgId), "get_company_settings");
+    expect(result.structuredContent).toMatchObject({ settings: full, monthly_target: 300000 });
+    expect(textOf(result)).toContain("Monthly sales target: 300000 PKR.");
   });
 
   it("refuses a member's change (403) and changes nothing", async () => {

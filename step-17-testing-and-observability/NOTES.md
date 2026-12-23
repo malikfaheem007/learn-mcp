@@ -104,3 +104,35 @@ The overlaps I expect the results to show, to review once the manual pass is don
 - `start_sales_report` and `generate_sales_report` (both build a sales report).
 - `list_recent_events` and `list_orders` ("what's new?").
 - `open_order_form`, `add_to_draft` and `create_order` (three ways to place an order).
+### Manual pass results
+
+Typed by hand on 22 and 23 December 2026, signed in to both clients as the same admin of the same company. The full table, with the first tool for every request and how it was read (from the server's audit log and Workers Logs, not screenshots), is in `evals/manual-pass.md`.
+
+| Client | First try | Final |
+|---|---|---|
+| claude.ai | 18 of 30 | 22 of 30 |
+| ChatGPT | 16 of 30 | 29 of 30 |
+
+What the results showed:
+
+- **The expected overlaps mostly didn't cause trouble.** `get_sales_summary` and `answer_business_question` were both accepted and both clients picked one of them. `list_recent_events` was chosen for "what's new?" every time. The three ways to place an order worked: the form for "I want to place an order", `add_to_draft` for a draft, and `create_order` in ChatGPT once all details were given.
+- **The real problem was tools called first that nobody asked for.** claude.ai called `get_company_settings` before the expected tool in tc-01, 20, 22 and 24, and `list_my_companies` in tc-24, 26, 27, 28, 29 and 30. Across both runs `get_company_settings` was called 29 times, and every call returned an error, because the staging company has no settings yet.
+- **ChatGPT's first-try failures were a client step, not tool choice.** In 14 chats the Stockroom app wasn't attached to the message, so ChatGPT answered from general knowledge. With the app attached it chose the right tool in 13 of those 14.
+- **Both clients asked before writing.** For tc-20, claude.ai asked in chat and never called `create_order`. ChatGPT asked too, then showed its own Allow card, then called it. Admin tools (`update_company_playbook`, `approve_report`, `invite_member`, `list_company_members`) were refused with 403 insufficient_scope, and ChatGPT showed Reconnect. That is the step 16 scope design working.
+- **One case failed in both clients:** tc-28, changing the large-sale amount. Both read the settings first, and neither saved, because a first save needs all three settings.
+
+### Tool-set review: what I decided
+
+I reviewed the whole tool set against these results and decided each change myself.
+
+1. **`get_company_settings` called first.** All 9 tools with money in their results ended with "Amounts are in your company's currency (get_company_settings names it)", and that pointer sent the model there first. Changed: the rule (`AMOUNTS_RULE` in `src/tool-result.ts`) no longer names the tool, except when the user asks which currency it is. And a company with no settings now gets a normal answer (`settings: null`) instead of an error, so claude.ai no longer shows "Failed".
+2. **`list_my_companies` called first.** Its description said "Every other tool works only in that one company", which made the model check the company before admin work. Changed: it now says to use it only when the user asks about their company or role, and that every tool already checks both itself.
+3. **`start_sales_report` and `generate_sales_report` overlap.** Both build the same report. Kept both, and each description now says when to use the other: a whole year for the board and admin approval is `start_sales_report`, any run of months or a progress screen is `generate_sales_report`. Removing one would have changed 12 files for a confusion seen in one case.
+4. **The monthly target couldn't be found** (tc-22). It lives in the company-playbook skill, which the model didn't load. Changed: `get_company_settings` also returns `monthly_target` (still changed only with `update_company_playbook`), and `list_recent_events` says where it is.
+5. **tc-28 can't save on an empty company.** The first save needs all three settings, so asking for the other two is right. No code change: `update_company_settings` now says to ask for the other two in one question. Before the rerun I set the staging company's settings once, so the eval tests a company set up like a real client's.
+
+Not changed, but written down: in tc-16 claude.ai looked at the draft (`view_draft`) before adding to it. That is a sensible check, so I didn't change the tool.
+
+`test/company.test.ts` now expects no error for a company without settings, and it has a new test for the monthly target. The typecheck and the unit suite (149 tests) pass.
+
+Because descriptions changed, all 30 requests have to be run again in both clients after the next deploy, as `evals/manual-pass.md` says.

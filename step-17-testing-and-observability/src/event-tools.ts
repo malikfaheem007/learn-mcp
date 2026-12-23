@@ -80,6 +80,7 @@ export function registerEventTools(server: McpServer, ctx: TenantContext): void 
       description:
         `Lists what happened lately in your company, oldest first: new orders (order.created) and a calendar month's sales reaching the monthly target (sales.threshold_reached). ` +
         `Use it when the user asks what's new, whether any orders came in, or whether the target was reached, in a client that doesn't receive events by itself. ` +
+        `The target itself is in get_company_settings (monthly_target). ` +
         `Without a cursor it gives the latest events of the last ${RETENTION_DAYS} days; pass the cursor from an earlier call to get only what happened since. ` +
         `Each event lists its follow_ups, the tool calls it leads to: make one with ask false straight away, and offer one with ask true, making it only if the user says yes. ` +
         `For several new orders, make one list_orders call that covers them, not one per order. ` +

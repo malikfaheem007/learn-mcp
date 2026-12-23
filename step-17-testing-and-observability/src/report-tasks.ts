@@ -257,6 +257,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
       title: "Generate a sales report (progress screen)",
       description:
         `Shows a progress screen in the chat while it builds your company's sales report, then the finished report. The report covers any run of whole months, from 1 to ${MAX_MONTHS}: total orders, units and revenue, every month, and the top 10 products and customers. It is built in the background, which takes from a few seconds to a minute. ` +
+        `Use it for a report on a run of months ("July to December") or when the user wants to watch it being built. For a whole calendar year's report meant for the board or for an admin's approval, use start_sales_report. ` +
         `If your client follows MCP tasks, it gets a task and fetches the finished report itself. Otherwise this returns a run_id, and the report is NOT ready yet: don't give any figures, and call get_report_status with the run_id to follow it. ` +
         `Any member may start one, and asking again for the same months while that report is unfinished gives the same report and starts nothing new. A period with more than ${MAX_ORDERS.toLocaleString("en-US")} orders can't be reported. ` +
         `A report longer than ${CONFIRM_ABOVE_MONTHS} months needs the user to confirm its size first: a client that follows tasks asks them with a form; otherwise this tool says the size and starts nothing, and you call it again with confirm_large: true only after the user has said yes. ` +

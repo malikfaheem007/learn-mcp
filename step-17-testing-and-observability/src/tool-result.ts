@@ -3,9 +3,11 @@
 // word the same in each tool they apply to. Procedures that span several
 // tools, such as the monthly sales review, go in a skill instead (skills/).
 
-// For every tool whose result has money in it.
+// For every tool whose result has money in it. It names no tool on purpose:
+// in the step 17 manual pass, "(get_company_settings names it)" here made
+// the model call get_company_settings before almost every sales question.
 export const AMOUNTS_RULE =
-  "Amounts are in your company's currency (get_company_settings names it); never convert them or label them with another currency.";
+  "Amounts are in your company's currency; never convert them or label them with another currency. Only if the user asks which currency it is, call get_company_settings.";
 
 // For the tools that show a table or chart: the screen already shows the
 // rows (step 9 found ChatGPT repeating them all in its text).
