@@ -1,0 +1,47 @@
+# Step 17's checks, on every push that touches the step (book lessons 15.10
+# and 19.16).
+#
+# Needs no secrets: GitHub holds no Cloudflare token, Neon key or API key.
+# - The architecture check (scripts/check-architecture.sh, ARCHITECTURE.md):
+#   fails, naming the rule, file and line, if a change crosses a boundary.
+# - The fast unit suite (npm run test:unit): the Workers runtime with no
+#   database and no network. The full suite (npm test) makes a Neon branch,
+#   so it runs on my machine before each deploy.
+# - The retrieval question set with the test embedder: fails if search gets
+#   worse than evals/retrieval-baseline.json.
+
+name: step-17 ci
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-ci.yml"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      - name: Architecture check
+        run: bash scripts/check-architecture.sh
+      - name: Unit tests (no database)
+        run: npm run test:unit
+      - name: Retrieval question set (test embedder)
+        run: npm run eval:retrieval -- --embedder test --check
