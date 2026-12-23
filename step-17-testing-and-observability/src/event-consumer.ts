@@ -5,6 +5,7 @@ import { forTenant } from "./db";
 import { cursorOf, eventsAfter, passes, type EventFilter, type StoredEvent } from "./event-outbox";
 import { isEventName } from "./events";
 import { currentRole, resumeAsService, serviceActor, TenantEnvelope } from "./tenant";
+import { inSpan } from "./observability";
 import { logFailure } from "./tool-result";
 import { controlMessageId, postSigned, type AddressCheck } from "./webhooks";
 
@@ -201,10 +202,12 @@ export async function publishEvents(tenant: TenantEnvelope, fetcher: typeof fetc
   // message.retry), so a slow endpoint doesn't use up the message's own
   // tries, which are kept for errors like an unreachable database.
   if (moreNow) {
-    await env.EVENTS.send({ tenant });
+    await inSpan("queue.send", { queue: "events", org: tenant.orgId, messages: 1 }, () => env.EVENTS.send({ tenant }));
   } else if (retryAt !== null) {
     const seconds = Math.min(Math.max(Math.ceil((retryAt - Date.now()) / 1000), 1), 900);
-    await env.EVENTS.send({ tenant }, { delaySeconds: seconds });
+    await inSpan("queue.send", { queue: "events", org: tenant.orgId, messages: 1, delay_seconds: seconds }, () =>
+      env.EVENTS.send({ tenant }, { delaySeconds: seconds }),
+    );
   }
   return summary;
 }

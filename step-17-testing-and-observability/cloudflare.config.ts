@@ -46,7 +46,16 @@ export default defineConfig(({ mode }) => {
       // The day this step was created. Node.js compatibility is on by default
       // from 2026-08-04, so no nodejs_compat flag is needed.
       compatibilityDate: "2026-12-22",
-      observability: { enabled: true },
+      // Workers Logs and traces (step 17, OBSERVABILITY.md). Every request is
+      // logged and traced while the server is small: lower the sampling rates
+      // once traffic grows. Query strings are removed from logged URLs,
+      // because the OAuth pages carry codes and state in them.
+      observability: {
+        enabled: true,
+        redactQueryString: true,
+        logs: { enabled: true, invocationLogs: true, headSamplingRate: 1 },
+        traces: { enabled: true, headSamplingRate: 1 },
+      },
       env: {
         // Business data lives in Neon Postgres, reached ONLY through
         // Hyperdrive, which keeps warm, pooled connections to the step-17

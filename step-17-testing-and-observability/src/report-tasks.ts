@@ -20,6 +20,7 @@ import {
   type ReportSummary,
 } from "./sales-report";
 import { envelopeOf, type TenantContext } from "./tenant";
+import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
 import { WIDGETS } from "./widgets";
 import { checkReadLimit, checkWriteLimit } from "./user-state";
@@ -213,7 +214,9 @@ const FormAnswer = z.discriminatedUnion("action", [
 async function sendConfirmation(ctx: TenantContext, reportId: string, confirmed: boolean): Promise<void> {
   const event: ConfirmationEvent = { responder: envelopeOf(ctx), confirmed };
   try {
-    await (await env.SALES_REPORTS.get(reportId)).sendEvent({ type: CONFIRM_EVENT, payload: event });
+    await inSpan("workflow.send_event", { workflow: "sales-reports", event: CONFIRM_EVENT }, async () =>
+      (await env.SALES_REPORTS.get(reportId)).sendEvent({ type: CONFIRM_EVENT, payload: event }),
+    );
   } catch (error) {
     logFailure("sales report confirmation", error);
     throw new ProtocolError(ProtocolErrorCode.InternalError, "The answer couldn't be passed on just now. Send it again in a moment; nothing was read or cancelled.");
@@ -424,7 +427,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
     }
     if (cancelled) {
       try {
-        await (await env.SALES_REPORTS.get(row.report_id)).terminate();
+        await inSpan("workflow.terminate", { workflow: "sales-reports" }, async () => (await env.SALES_REPORTS.get(row.report_id)).terminate());
       } catch (error) {
         // The run had already ended, or Cloudflare couldn't be reached. The
         // report is cancelled either way, and a run that carries on stops at

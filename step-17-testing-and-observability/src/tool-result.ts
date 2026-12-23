@@ -35,7 +35,9 @@ export function logFailure(where: string, error: unknown): void {
   }
   // An error our own code threw (no SQLSTATE): its class name only.
   if (!safe.code) safe.error = error instanceof Error ? error.name : typeof error;
-  console.error(`${where} failed`, JSON.stringify(safe));
+  // One JSON object (step 17), so Workers Logs can filter on its fields
+  // (event = "failure", where = "create_order", code = "23505").
+  console.error(JSON.stringify({ event: "failure", where, ...safe }));
 }
 
 // ------------------------------------------------- text from stored data

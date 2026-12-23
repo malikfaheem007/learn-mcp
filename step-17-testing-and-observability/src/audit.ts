@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { forTenant, type Db } from "./db";
 import { resumeAsService, serviceActor, TenantEnvelope, type TenantContext } from "./tenant";
+import { inSpan } from "./observability";
 import { logFailure } from "./tool-result";
 
 // The audit log (step 16): one line for every tool call and every
@@ -64,7 +65,9 @@ export type AuditMessage = z.infer<typeof AuditMessage>;
 // call's own answer still goes back to the user.
 export async function recordAudit(
   ctx: Pick<TenantContext, "orgId" | "userId" | "requestId">,
-  entry: { client: string; action: string; result: AuditResult; ms: number },
+  // errorType goes to the Worker's logs only, not the audit table: it is
+  // for whoever is fixing a fault, not for an auditor (src/call-guard.ts).
+  entry: { client: string; action: string; result: AuditResult; ms: number; errorType?: string },
 ): Promise<void> {
   const message: AuditMessage = {
     tenant: { orgId: ctx.orgId, userId: ctx.userId, requestId: ctx.requestId },
@@ -75,9 +78,24 @@ export async function recordAudit(
     result: entry.result,
     ms: Math.min(Math.max(Math.round(entry.ms), 0), 3_600_000),
   };
-  console.log(JSON.stringify({ event: "audit", org: ctx.orgId, user: ctx.userId, request: ctx.requestId, client: message.client, action: message.action, result: message.result, ms: message.ms }));
+  // The structured log line for every tool call (step 17): which tool, for
+  // whom (opaque IDs), how long, how it ended and, if it failed, what kind of
+  // failure. No arguments, no result text, no names or email addresses.
+  console.log(
+    JSON.stringify({
+      event: "audit",
+      org: ctx.orgId,
+      user: ctx.userId,
+      request: ctx.requestId,
+      client: message.client,
+      action: message.action,
+      result: message.result,
+      ms: message.ms,
+      ...(entry.errorType ? { error_type: entry.errorType } : {}),
+    }),
+  );
   try {
-    await env.AUDIT.send(message);
+    await inSpan("queue.send", { queue: "audit", org: ctx.orgId, messages: 1 }, () => env.AUDIT.send(message));
   } catch (error) {
     logFailure("audit send", error);
   }

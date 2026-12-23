@@ -17,6 +17,7 @@ import {
   stopImport,
 } from "./order-imports";
 import { envelopeOf, type TenantContext } from "./tenant";
+import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
 import { checkWriteLimit } from "./user-state";
 
@@ -104,7 +105,9 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
 
         const messages = messagesFor(envelopeOf(ctx), begun.importId, rows);
         try {
-          await env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body })));
+          await inSpan("queue.send", { queue: "order-imports", org: ctx.orgId, messages: messages.length }, () =>
+            env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body }))),
+          );
         } catch (error) {
           logFailure("bulk_import_orders send", error);
           // Stopped, so get_import_status doesn't show it as running. If even

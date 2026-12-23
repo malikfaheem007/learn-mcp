@@ -8,6 +8,7 @@ import { describeReport, findReport, isWorking, periodOf, RUN_REASONS, statusOf,
 import { APPROVAL_EVENT, type ApprovalEvent, type ReportParams } from "./report-workflow";
 import { beginReport, MAX_ORDERS, periodLabel, stopReport, yearPeriod, type Period } from "./sales-report";
 import { envelopeOf, isAdmin, type TenantContext } from "./tenant";
+import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
 import { checkWriteLimit } from "./user-state";
 
@@ -39,7 +40,7 @@ const alreadyExists = (error: unknown) => error instanceof Error && error.messag
 export async function runState(reportId: string): Promise<RunState> {
   let instance: WorkflowInstance;
   try {
-    instance = await env.SALES_REPORTS.get(reportId);
+    instance = await inSpan("workflow.get", { workflow: "sales-reports" }, () => env.SALES_REPORTS.get(reportId));
   } catch (error) {
     // get() throws for an ID with no run. It can also throw because Cloudflare
     // can't be reached, and the error doesn't say which reliably, so only a
@@ -49,7 +50,7 @@ export async function runState(reportId: string): Promise<RunState> {
     return "unknown";
   }
   try {
-    const { status } = await instance.status();
+    const { status } = await inSpan("workflow.status", { workflow: "sales-reports" }, () => instance.status());
     return ALIVE.has(status) ? "alive" : "broken";
   } catch (error) {
     logFailure("sales report run status", error);
@@ -78,7 +79,7 @@ export async function startRun(ctx: TenantContext, period: Period, confirmed = f
 
   const params: ReportParams = { tenant: envelopeOf(ctx), reportId: begun.reportId, from: period.from, to: period.to, ...(confirmed ? { confirmed } : {}) };
   try {
-    await env.SALES_REPORTS.create({ id: begun.reportId, params });
+    await inSpan("workflow.create", { workflow: "sales-reports", org: ctx.orgId }, () => env.SALES_REPORTS.create({ id: begun.reportId, params }));
     return { reportId: begun.reportId, outcome: "started" };
   } catch (error) {
     if (!alreadyExists(error)) throw error;
@@ -273,7 +274,9 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
         if (!gate.go) return gate.result;
 
         const approval: ApprovalEvent = { approver: envelopeOf(ctx) };
-        await (await env.SALES_REPORTS.get(run_id)).sendEvent({ type: APPROVAL_EVENT, payload: approval });
+        await inSpan("workflow.send_event", { workflow: "sales-reports", event: APPROVAL_EVENT, org: ctx.orgId }, async () =>
+          (await env.SALES_REPORTS.get(run_id)).sendEvent({ type: APPROVAL_EVENT, payload: approval }),
+        );
         return {
           content: [
             {

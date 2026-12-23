@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import type { TenantContext, Tier } from "./tenant";
+import { inSpan } from "./observability";
 import { logFailure } from "./tool-result";
 
 // The one place the server opens a database connection, and the tenant
@@ -142,7 +143,11 @@ export async function forTenant<T>(
   const started = Date.now();
   let outcome = "error";
   try {
-    const result = await inTransaction(connectionStringFor(ctx.database), ctx.orgId, work, write);
+    // A span per transaction (src/observability.ts): in the trace view it
+    // shows which database a request waited on, and for how long.
+    const result = await inSpan("db.transaction", { org: ctx.orgId, database: ctx.database, write }, () =>
+      inTransaction(connectionStringFor(ctx.database), ctx.orgId, work, write),
+    );
     outcome = "ok";
     return result;
   } finally {

@@ -3,6 +3,7 @@ import type { Db } from "./db";
 import { OrderCreatedData, ThresholdReachedData, type EventName, type EventOccurrence } from "./events";
 import { companyEventsOf } from "./company-events";
 import type { TenantEnvelope } from "./tenant";
+import { inSpan } from "./observability";
 import { logFailure } from "./tool-result";
 
 // The event outbox (db/migrations/0015_event_outbox.sql): writing events, in
@@ -255,7 +256,7 @@ export function parseCursor(cursor: string): number | null {
 // from there.
 export async function announceEvents(envelope: TenantEnvelope): Promise<void> {
   try {
-    await env.EVENTS.send({ tenant: envelope });
+    await inSpan("queue.send", { queue: "events", org: envelope.orgId, messages: 1 }, () => env.EVENTS.send({ tenant: envelope }));
   } catch (error) {
     logFailure("events queue", error);
     try {

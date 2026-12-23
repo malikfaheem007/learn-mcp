@@ -1,4 +1,5 @@
 import { DurableObject, exports } from "cloudflare:workers";
+import { inSpan } from "./observability";
 import { serviceActor, tenantObjectName, type TenantContext, type TenantEnvelope } from "./tenant";
 
 // One CompanyEvents Durable Object per company, named "org:<orgId>" from the
@@ -431,7 +432,7 @@ export class CompanyEvents extends DurableObject<Env> {
       // nobody's rights are used here, and the consumer checks each
       // subscriber again before every post.
       const tenant = JSON.parse(reminder.envelope) as TenantEnvelope;
-      await this.env.EVENTS.send({ tenant });
+      await inSpan("queue.send", { queue: "events", org: tenant.orgId, messages: 1 }, () => this.env.EVENTS.send({ tenant }));
       sql.exec("DELETE FROM reminder WHERE id = 1");
       console.log(JSON.stringify({ event: "events.reminder", actor: serviceActor("event-reminder"), org: tenant.orgId }));
     }

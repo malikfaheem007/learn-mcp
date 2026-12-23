@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { AUDITED_METHODS, recordAudit, type AuditResult } from "./audit";
+import { inSpan } from "./observability";
 import type { TenantContext } from "./tenant";
 import { toolError } from "./tool-result";
 import { checkReadLimit, RATE_LIMITED, type ReadKind } from "./user-state";
@@ -32,6 +33,29 @@ export function resultOf(result: unknown): AuditResult {
   return "ok";
 }
 
+// Why a call failed, for the logs (step 17): a short fixed label, so a query
+// can count failures by kind. Read from the result's shape and the fixed
+// words our own refusals start with, never from data. Undefined if it worked.
+//   exception     the tool threw (a bug, or the SDK refused the call)
+//   rate_limited  a rate limit refused it before it did anything
+//   not_allowed   the user's role doesn't allow it (403)
+//   unavailable   Neon, Workers AI, a queue or a Workflow couldn't be reached
+//   refused       anything else it declined: bad input, not found, a rule
+export type ErrorType = "exception" | "rate_limited" | "not_allowed" | "unavailable" | "refused";
+
+export function errorTypeOf(result: unknown, threw: boolean): ErrorType | undefined {
+  if (threw) return "exception";
+  const r = (typeof result === "object" && result !== null ? result : {}) as { isError?: unknown; content?: unknown };
+  if (r.isError !== true) return undefined;
+  const first = Array.isArray(r.content) ? (r.content[0] as { text?: unknown } | undefined)?.text : undefined;
+  const text = typeof first === "string" ? first : "";
+  if (text.startsWith(RATE_LIMITED)) return "rate_limited";
+  if (text.startsWith("Not allowed (403)")) return "not_allowed";
+  // Every "try again" message for an unreachable service says "just now".
+  if (/\bjust now\b/.test(text)) return "unavailable";
+  return "refused";
+}
+
 // The client app that made the call, from the verified token.
 function clientOf(extra: unknown): string {
   const clientId = (extra as { http?: { authInfo?: { clientId?: unknown } } } | undefined)?.http?.authInfo?.clientId;
@@ -46,27 +70,38 @@ export function guardCalls(server: McpServer, ctx: TenantContext): void {
   server.registerTool = ((name: string, config: any, callback: any) => {
     const readOnly = config?.annotations?.readOnlyHint === true;
     const kind: ReadKind = SEARCH_TOOLS.has(name) ? "search" : "read";
-    const guarded = async (...params: unknown[]) => {
-      const started = Date.now();
-      const client = clientOf(params[params.length - 1]);
-      let result: unknown;
-      try {
-        if (readOnly) {
-          const refused = await checkReadLimit(ctx, kind, name);
-          if (refused) {
-            result = toolError(refused);
-            return result;
+    // One span per tool call (src/observability.ts), so the database, queue
+    // and Workflow spans of a call nest under the tool that made them.
+    const guarded = (...params: unknown[]) =>
+      inSpan("tool.call", { tool: name, org: ctx.orgId, user: ctx.userId, request: ctx.requestId }, async () => {
+        const started = Date.now();
+        const client = clientOf(params[params.length - 1]);
+        let result: unknown;
+        let threw = false;
+        try {
+          if (readOnly) {
+            const refused = await checkReadLimit(ctx, kind, name);
+            if (refused) {
+              result = toolError(refused);
+              return result;
+            }
           }
+          result = await callback(...params);
+          return result;
+        } catch (error) {
+          threw = true;
+          result = { isError: true };
+          throw error;
+        } finally {
+          await recordAudit(ctx, {
+            client,
+            action: name,
+            result: resultOf(result),
+            ms: Date.now() - started,
+            errorType: errorTypeOf(result, threw),
+          });
         }
-        result = await callback(...params);
-        return result;
-      } catch (error) {
-        result = { isError: true };
-        throw error;
-      } finally {
-        await recordAudit(ctx, { client, action: name, result: resultOf(result), ms: Date.now() - started });
-      }
-    };
+      });
     return register(name, config, guarded as any);
   }) as typeof server.registerTool;
 
@@ -89,7 +124,9 @@ export function guardCalls(server: McpServer, ctx: TenantContext): void {
         result = error instanceof Error && error.message.startsWith(RATE_LIMITED) ? "rate_limited" : "error";
         throw error;
       } finally {
-        await recordAudit(ctx, { client, action: method, result, ms: Date.now() - started });
+        // A method answers a refusal by throwing, so "error" is its exception.
+        const errorType: ErrorType | undefined = result === "ok" ? undefined : result === "rate_limited" ? "rate_limited" : "exception";
+        await recordAudit(ctx, { client, action: method, result, ms: Date.now() - started, errorType });
       }
     };
     return (setRequestHandler as any)(method, ...rest.slice(0, -1), guarded);

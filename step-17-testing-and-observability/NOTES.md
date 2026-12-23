@@ -136,3 +136,16 @@ Not changed, but written down: in tc-16 claude.ai looked at the draft (`view_dra
 `test/company.test.ts` now expects no error for a company without settings, and it has a new test for the monthly target. The typecheck and the unit suite (149 tests) pass.
 
 Because descriptions changed, all 30 requests have to be run again in both clients after the next deploy, as `evals/manual-pass.md` says.
+
+## Observability (prompt 5)
+
+Where to look when something breaks is in `OBSERVABILITY.md`. What I added:
+
+- **One structured line for every tool call.** It already existed as the `audit` log line from step 16 (tool, user ID, request, client, result and duration, never arguments or names). It now also carries `error_type` when a call fails: `unavailable`, `not_allowed`, `rate_limited`, `refused` or `exception`. That is enough to count failures by kind without reading any data (`errorTypeOf` in `src/call-guard.ts`). The audit table doesn't store it: it is for whoever fixes a fault, not for an auditor.
+- **Failures as JSON.** `logFailure` printed `"create_order failed" {...}`, half text and half JSON. It is now one JSON object (`event: "failure"`), so Workers Logs can filter on `where` and `code`.
+- **Workers Logs and traces** set out in full in `cloudflare.config.ts`: logs with invocation logs, traces, both at a sampling rate of 1 for now, and `redactQueryString`, because the OAuth pages carry codes and state in their URLs.
+- **Custom spans** (`src/observability.ts`): `tool.call` around every tool call, with `db.transaction`, `queue.send` (audit, events, order imports) and `workflow.*` (create, get, status, send_event, terminate) nested under it. A span carries opaque IDs, counts and outcomes only, and a failed span records the error's class name and SQLSTATE, never its message. If the runtime has no tracing API (the local test runner may not), the work runs without a span instead of failing.
+
+The manual pass already showed why this matters. The audit log alone couldn't say why a ChatGPT call left no row. The `mcp.request` lines in Workers Logs showed it was a 403 before the tool ran, or that no request arrived at all.
+
+Tests: `test/unit/observability.test.ts` (7 tests: the error types, the span helper passing results and errors through, a failure line that is one JSON object without the error's message). The unit suite is now 10 files, 156 tests. The integration tests for audit, secrets, the database, reports, event delivery, bulk import and company settings pass (7 files, 137 tests). The spans will be seen in a real trace after the deploy in prompt 7.
