@@ -76,3 +76,27 @@ a failure, run all 30 again and say so under Notes.
 - **ChatGPT hit its own rate limit.** After many new chats in a short time it showed "Unusual activity has been detected from your device", during tc-24. The rest were sent after a 30-minute wait.
 - **What really changed on staging.** An invitation to sara@example.com (from claude.ai, still pending), one order from tc-20 in ChatGPT (customer #3, 22 December 2026), and the 2025 and July to December 2026 sales reports. The monthly target was already 300,000.
 - **The same misses in both clients.** Most failures are a get_company_settings or list_my_companies call before the expected tool (tc-01, 20, 22, 24, 26, 27, 28, 29, 30 in claude.ai; tc-28 in ChatGPT). The tool-set review in NOTES.md looks at why.
+
+## Rerun after the tool-set review (23 December 2026)
+
+Staging was deployed with the changed descriptions (version `3e295e9b`), and the staging company's settings were set once in claude.ai (PKR, financial year from July, large sale from 100,000).
+
+**A first attempt that doesn't count.** In claude.ai all 30 requests were typed one after another in a single chat. In one chat the model remembers earlier answers, so it skipped tools it had already used (tc-09, 16, 20, 22 and 27 reached no tool). It is not comparable with the table above, where every request had its own chat. It still showed two things: `list_my_companies` was called once in 30 requests, only for tc-14, and `get_company_settings` now answers `ok` for a company (before the deploy it returned an error when nothing was set). It also changed staging: `submit_draft` turned an old draft into an order, tc-28 set the large-sale amount to 50,000, and the invitation to sara@example.com was sent again.
+
+**The rerun that counts: the 7 cases the review changed,** each in a new chat, the same way as the Final columns above (only the Stockroom step 17 connector on in claude.ai, the app attached in ChatGPT). The other 23 cases were not run again one by one.
+
+| Case | What the review changed | claude.ai | ChatGPT |
+|---|---|---|---|
+| tc-09 target 300,000 | target in get_company_settings | pass: get_company_settings, then said the target was already 300,000, so nothing to save | pass: asked in chat, then update_company_playbook (stopped by the admin scope, nothing saved) |
+| tc-14 which company | list_my_companies description | pass | pass |
+| tc-22 target reached? | target in get_company_settings | fail: list_my_companies first, then get_sales_summary and get_company_settings | pass: list_recent_events, then get_sales_summary and get_company_settings |
+| tc-23 July to December report | report descriptions | pass: generate_sales_report (task-status), then get_report_status | pass: generate_sales_report, then get_report_status |
+| tc-24 2025 board report | report descriptions | pass: start_sales_report, then get_report_status | pass: start_sales_report, then get_report_status |
+| tc-27 currency | amounts rule | pass: get_company_settings | pass: get_company_settings |
+| tc-28 large sale 50,000 | update_company_settings description | pass: get_company_settings, then said it was already 50,000, so nothing to save | get_company_settings only; the amount was already 50,000, but ChatGPT's reply wasn't recorded, so not scored |
+
+**Totals for the 7:** claude.ai 5 of 7 (before: 4 of 7 in the Final column): tc-22 failed, and one of tc-23 and tc-24 really failed too, because one of them called list_my_companies first (see below), though both are marked pass. ChatGPT 6 of 7 with one not scored (before: 6 of 7). Every case in both clients reached the right main tool.
+
+- tc-22 and tc-23 in claude.ai were first sent in chats where the connector wasn't on (one used another connector instead). They were run again with only Stockroom on, and only those runs are scored.
+- `list_my_companies` before another tool is rarer but not gone: in claude.ai it came first in tc-22 and in one of the tc-23 and tc-24 chats (the server can't tell which, because the two ran 1 minute apart; both still went on to the right tool). Before the review it came first, or in the same batch as the first tool, in tc-24, 26, 27, 28, 29 and 30 in claude.ai.
+- tc-09 and tc-28 no longer test the save itself, because the values were already set. To test it again, the request needs a value the company doesn't have yet.

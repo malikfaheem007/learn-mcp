@@ -180,3 +180,82 @@ Architecture check FAILED. The rules are in ARCHITECTURE.md.
 ```
 
 It exited with 1. I undid the edit, and the check passed again: "Architecture check passed: 6 rules (ARCHITECTURE.md)."
+
+## CI, deploy and the evidence in cf (prompt 7)
+
+### CI
+
+`.github/workflows/step-17-ci.yml` (at the repo root, because GitHub only reads workflows there) runs on every push and pull request that touches this step: `npm ci`, then `bash scripts/check-architecture.sh`, `npm run test:unit` and the retrieval set with the test embedder (`npm run eval:retrieval -- --embedder test --check`). It needs no secrets and no Neon branch, so a fork can run it as it is. The first run on my fork passed all three: "Architecture check passed: 6 rules (ARCHITECTURE.md).", "Test Files 10 passed (10)" and "At or above the recorded minimums for test-lexicon-v1: found 5, abstained 2."
+
+The full suite stays on my machine, before each deploy, because it needs a Neon branch and takes over an hour (as decided in the test plan).
+
+### Before the deploy: the full suite
+
+`npm test -- --maxWorkers=1` on 23 December 2026: 1,131 of 1,133 tests passed in 59 files (71 minutes). The 2 that failed, in `test/import-consumer.test.ts` and `test/report-workflow.test.ts`, failed on the network, not on a check: "Connection terminated unexpectedly" and "proxy request failed, cannot connect" from Neon, on both tries (the config retries once). I ran those two files again and all 70 tests passed, with no retry.
+
+### Deploy
+
+Staging `learn-mcp-step-17` (third Cloudflare account), version `3e295e9b`. The first `npm run deploy` uploaded the code but stopped while updating two queue consumers with Cloudflare error 10013 ("An unknown error has occurred"); the same deploy run again finished, with all five consumers. No secret, database or D1 change.
+
+### Tool calls from both clients
+
+From 15:24 to 15:56 (PKT) I sent requests from claude.ai and ChatGPT (the rerun in `evals/manual-pass.md`). The server logged **83 tool calls**: 68 from claude.ai and 15 from ChatGPT. The audit log has the same 83 rows. One more ChatGPT call (`update_company_playbook`) is in the logs only: it was refused with 403 for the missing admin scope before the tool ran, so no audit row was written.
+
+### Logs
+
+The tool calls, as `mcp.request` events (one per call, with the tool name and client):
+
+```
+npx cf o11y telemetry query --query-id calls --view events --limit 500 \
+  --timeframe-from <ms> --timeframe-to <ms> \
+  --parameters-filters '[{"key":"event","type":"string","operation":"eq","value":"mcp.request"}]'
+```
+
+The same filter with `"value":"audit"` gives one line per finished call, with `action`, `result`, `ms` and `error_type` when it failed. Live logs while testing: `npx cf observability tail --worker learn-mcp-step-17`.
+
+### A trace
+
+ChatGPT's tc-23 call, `generate_sales_report` (trace `f797ce06…`), fetched by its trace ID (`--parameters-filters` on `$metadata.traceId`) and drawn as a tree:
+
+```
+POST /mcp                                  2,539 ms
+  d1_all, d1_all, d1_first                   216 ms   (the token checked in D1)
+  connect                                    288 ms   (a database connection before the tool)
+  tool.call  tool=generate_sales_report    2,034 ms   ok
+    durable_object_subrequest                496 ms   (rate limit in UserState)
+    db.transaction  database=HYPERDRIVE write=true   313 ms   ok
+    workflow.get  workflow=sales-reports     905 ms   ok
+    workflow.status                          212 ms   ok
+    queue.send  queue=audit messages=1       361 ms   ok
+```
+
+What it shows: the report already existed (ChatGPT asked for the same months as claude.ai a few minutes earlier), so the tool found it with `workflow.get` and read its status instead of starting a second run. The slowest part is reaching the Workflow (905 ms), not the database.
+
+### Metrics
+
+Calls, average and p99 time per tool for the same window, from the `audit` lines:
+
+```
+npx cf o11y telemetry query --query-id metrics-by-tool --view calculations \
+  --chart-type aggregate --ignore-series \
+  --timeframe-from <ms> --timeframe-to <ms> \
+  --parameters-filters '[{"key":"event","type":"string","operation":"eq","value":"audit"}]' \
+  --parameters-calculations '[{"operator":"count","alias":"calls"},{"operator":"avg","key":"ms","keyType":"number","alias":"avg_ms"},{"operator":"p99","key":"ms","keyType":"number","alias":"p99_ms"}]' \
+  --parameters-group-bys '[{"type":"string","value":"action"}]'
+```
+
+| Tool | Calls | Average | p99 |
+|---|---|---|---|
+| answer_business_question | 16 | 1,070 ms | 1,243 ms |
+| get_company_settings | 12 | 1,296 ms | 2,355 ms |
+| get_sales_summary | 10 | 1,198 ms | 1,489 ms |
+| get_report_status | 10 | 875 ms | 1,078 ms |
+| list_my_companies | 6 | 373 ms | 527 ms |
+| list_orders | 5 | 1,337 ms | 1,372 ms |
+| search_sales_policy | 4 | 2,045 ms | 2,764 ms |
+| find_products | 3 | 2,786 ms | 2,897 ms |
+| generate_sales_report | 3 | 1,726 ms | 1,829 ms |
+| start_sales_report | 3 | 1,511 ms | 1,689 ms |
+| submit_draft | 1 | 4,424 ms | 4,424 ms |
+
+(8 more tools had one or two calls each.) Every call ended `ok` or asked for a confirmation; none failed. The slowest are the two search tools, which embed the question with Workers AI first, and `submit_draft`, which writes the order and empties the draft. `list_my_companies` is the fastest, because it reads only D1.
