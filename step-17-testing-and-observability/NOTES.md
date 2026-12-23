@@ -149,3 +149,34 @@ Where to look when something breaks is in `OBSERVABILITY.md`. What I added:
 The manual pass already showed why this matters. The audit log alone couldn't say why a ChatGPT call left no row. The `mcp.request` lines in Workers Logs showed it was a 403 before the tool ran, or that no request arrived at all.
 
 Tests: `test/unit/observability.test.ts` (7 tests: the error types, the span helper passing results and errors through, a failure line that is one JSON object without the error's message). The unit suite is now 10 files, 156 tests. The integration tests for audit, secrets, the database, reports, event delivery, bulk import and company settings pass (7 files, 137 tests). The spans will be seen in a real trace after the deploy in prompt 7.
+
+## Architecture rules (prompt 6)
+
+`ARCHITECTURE.md` has six rules, each proposed from what the code does today, and each decided by me:
+
+1. Only `src/db.ts` opens a transaction or sets the tenant (`app.tenant_id`). The search setting `set_config('hnsw.iterative_scan')` in `src/search.ts` is allowed, because it isn't the tenant.
+2. In `src/`, only `src/db.ts` imports the database driver. `scripts/` may, because it runs on my machine, not in the Worker.
+3. KV keys and Durable Object names come only from `tenantKey` and `tenantObjectName`.
+4. Each secret is read in one place: `BETTER_AUTH_SECRET` in `src/auth.ts`, `CONFIRMATION_HMAC_KEY` in `src/confirm.ts`, a Hyperdrive connection string in `src/db.ts`, and the eval keys never in `src/`.
+5. `widgets/` never imports `src/`, and `src/` never imports `scripts/`, `test/` or `evals/`.
+6. No Zod field named like a company or user ID (`orgId`, `user_id` and so on) outside `TenantEnvelope` in `src/tenant.ts`.
+
+`scripts/check-architecture.sh` searches for each one and prints the rule, file and line of every break. It fails rather than passes if a folder or file is missing (tested by running it on a copy without `widgets/`: "FAIL [setup] the folder widgets/ is missing"), if a search errors, or if a rule's search no longer finds the code it is about. Its top comment lists what it can't catch, such as names built on another line, renamed fields and behaviour, and which tests cover those.
+
+**The first run failed on code I hadn't changed:**
+
+```
+FAIL [rule 2] src/policies.ts:21:import type { Client } from "pg";
+Architecture check FAILED. The rules are in ARCHITECTURE.md.
+```
+
+`src/policies.ts` imported the driver only for a type. I decided the code was wrong, not the rule: the same type is `Db` in `src/db.ts`, so it now imports that instead (`import type`, erased when compiled, so the scripts that load this file in Node still work). The rule and that fix are in separate commits.
+
+**Then the check on purpose.** I added `import { Client } from "pg";` to the top of `src/sales-tools.ts`, without committing it, and ran the check:
+
+```
+FAIL [rule 2] src/sales-tools.ts:1:import { Client } from "pg"; // on purpose, to test the architecture check
+Architecture check FAILED. The rules are in ARCHITECTURE.md.
+```
+
+It exited with 1. I undid the edit, and the check passed again: "Architecture check passed: 6 rules (ARCHITECTURE.md)."
