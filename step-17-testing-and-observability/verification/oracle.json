@@ -1,0 +1,88 @@
+{
+  "about": "The answers in oracle.md, worked out in a spreadsheet from data/company-a-order-lines.csv, in a form scripts/oracle-check.ts can compare. Money is compared to the paisa.",
+  "customerIds": { "Quetta Grocers": 8 },
+  "companyANames": [
+    "Faisalabad Traders", "Hyderabad Store", "Islamabad Corner Shop", "Karachi Foods", "Lahore Mart",
+    "Multan Kiryana", "Peshawar Wholesale", "Quetta Grocers",
+    "Basmati rice", "Black tea", "Chocolate biscuits", "Cooking oil", "Dishwashing liquid",
+    "Laundry powder", "Mango juice", "Mineral water", "Salted crisps", "Sugar 1kg", "Wheat flour"
+  ],
+  "cases": [
+    {
+      "id": 1, "user": "A", "question": "What were our total sales in October 2026?",
+      "tool": "get_sales_summary", "arguments": { "group_by": "month", "from": "2026-10-01", "to": "2026-10-31" },
+      "expect": { "totalRevenue": "55840.00" }
+    },
+    {
+      "id": 2, "user": "A", "question": "How did our sales go month by month from January to November 2026?",
+      "tool": "get_sales_summary", "arguments": { "group_by": "month", "from": "2026-01-01", "to": "2026-11-30", "limit": 12 },
+      "expect": { "rows": { "key": "month", "values": [
+        ["2026-01", "180240.00"], ["2026-02", "176180.00"], ["2026-03", "132840.00"], ["2026-04", "111770.00"],
+        ["2026-05", "138850.00"], ["2026-06", "88360.00"], ["2026-07", "129750.00"], ["2026-08", "120875.00"],
+        ["2026-09", "220150.00"], ["2026-10", "55840.00"], ["2026-11", "180890.00"]
+      ] } }
+    },
+    {
+      "id": 3, "user": "A", "question": "Who were our top 3 customers by revenue from July to September 2026?",
+      "tool": "get_sales_summary", "arguments": { "group_by": "customer", "from": "2026-07-01", "to": "2026-09-30", "limit": 3 },
+      "expect": { "rows": { "key": "customer", "values": [
+        ["Peshawar Wholesale", "107195.00"], ["Hyderabad Store", "75215.00"], ["Islamabad Corner Shop", "68145.00"]
+      ] } }
+    },
+    {
+      "id": 4, "user": "A", "question": "Which 5 products brought in the most revenue from 1 January to 30 November 2026?",
+      "tool": "get_sales_summary", "arguments": { "group_by": "product", "from": "2026-01-01", "to": "2026-11-30", "limit": 5 },
+      "expect": { "rows": { "key": "product", "values": [
+        ["Basmati rice 5kg", "351500.00"], ["Cooking oil 5L", "286450.00"], ["Wheat flour 10kg", "207200.00"],
+        ["Mineral water 6x1.5L", "160860.00"], ["Black tea 950g", "146850.00"]
+      ] } }
+    },
+    {
+      "id": 5, "user": "A", "question": "What were our sales on 1 July 2026? (the first day of a month)",
+      "tool": "get_sales_summary", "arguments": { "group_by": "month", "from": "2026-07-01", "to": "2026-07-01" },
+      "expect": { "totalRevenue": "45050.00" }
+    },
+    {
+      "id": "5b", "user": "A", "question": "The same day as an order list: the one order is dated 1 July, not 30 June",
+      "tool": "list_orders", "arguments": { "from": "2026-07-01", "to": "2026-07-01" },
+      "expect": { "orders": [["SO-1036", "2026-07-01", "45050.00"]] }
+    },
+    {
+      "id": 6, "user": "A", "question": "Show me Quetta Grocers' orders in August 2026.",
+      "tool": "list_orders", "arguments": { "customer_id": 8, "from": "2026-08-01", "to": "2026-08-31" },
+      "expect": { "orders": [["SO-1043", "2026-08-23", "2790.00"], ["SO-1044", "2026-08-25", "16360.00"]] }
+    },
+    {
+      "id": 7, "user": "A", "question": "What was our biggest single order ever?",
+      "tool": "answer_business_question", "arguments": { "question": "largest_orders", "limit": 1 },
+      "expect": { "rows": { "key": "order_no", "valueKey": "order_total", "values": [["SO-1050", "75215.00"]] } }
+    },
+    {
+      "id": 8, "user": "A", "question": "How much did each category bring in from July to September 2026?",
+      "tool": "answer_business_question", "arguments": { "question": "revenue_by_category", "from": "2026-07-01", "to": "2026-09-30" },
+      "expect": { "rows": { "key": "category", "values": [
+        ["Grocery", "324815.00"], ["Beverages", "107610.00"], ["Household", "19240.00"], ["Snacks", "19110.00"]
+      ] } }
+    },
+    {
+      "id": 9, "user": "A", "question": "What were our sales in June 2025? (before the first sale)",
+      "tool": "get_sales_summary", "arguments": { "group_by": "month", "from": "2025-06-01", "to": "2025-06-30" },
+      "expect": { "empty": true }
+    },
+    {
+      "id": 10, "user": "B", "question": "What were our sales in October 2026? (a company with no orders)",
+      "tool": "get_sales_summary", "arguments": { "group_by": "month", "from": "2026-10-01", "to": "2026-10-31" },
+      "expect": { "empty": true, "noCompanyA": true }
+    },
+    {
+      "id": 11, "user": "B", "question": "What did Quetta Grocers order recently? (company A's customer, by its customer_id)",
+      "tool": "list_orders", "arguments": { "customer_id": 8 },
+      "expect": { "emptyOrRefused": true, "noCompanyA": true }
+    },
+    {
+      "id": 12, "user": "B", "question": "Show our sales by customer for 2026.",
+      "tool": "get_sales_summary", "arguments": { "group_by": "customer", "from": "2026-01-01", "to": "2026-12-31" },
+      "expect": { "empty": true, "noCompanyA": true }
+    }
+  ]
+}

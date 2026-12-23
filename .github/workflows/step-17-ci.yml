@@ -60,7 +60,11 @@ jobs:
   tenant-isolation:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # GitHub's runner is far from the Neon branch (Singapore), and every tool
+    # call opens its own connection, so this takes about an hour; 30 minutes
+    # was too short on the first run. If a run is stopped, the test branch is
+    # left behind: delete the test-run-* branch in the Neon console.
+    timeout-minutes: 90
     # One run at a time, so two pushes don't hold two test branches at once.
     concurrency:
       group: step-17-tenant-isolation
@@ -87,4 +91,5 @@ jobs:
       - run: npm ci
       - run: npm run build:widgets && npm run build:skills
       - name: Cross-tenant and cross-user suites (own Neon branch)
-        run: npx vitest run --maxWorkers=1 test/tenancy/
+        # verbose: one line per test, so a slow run shows how far it got.
+        run: npx vitest run --maxWorkers=1 --reporter=verbose test/tenancy/

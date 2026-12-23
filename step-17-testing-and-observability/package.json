@@ -32,6 +32,7 @@
     "evals": "node --env-file-if-exists=.dev.vars scripts/evals.ts",
     "eval:retrieval": "node scripts/eval-retrieval.ts",
     "eval:product-codes": "node --env-file=.env.step-17-dev scripts/eval-product-codes.ts",
+    "verify:oracle": "node scripts/oracle-check.ts",
     "db:explain": "node scripts/explain-search.ts",
     "events:recent:step-17": "node --env-file=.env.step-17 scripts/recent-events.ts"
   },
