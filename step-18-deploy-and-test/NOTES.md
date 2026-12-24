@@ -73,3 +73,9 @@ Checks after the copy: `npm ci`, the typecheck, the architecture check ("6 rules
   - The plan says each environment starts empty.
   - Staging and dev can't reach these rows, because their tenant tables send no company to them.
 - **Hyperdrive:** I ran `npm run hyperdrive:staging -- create` and `-- create RETAIL` in my own terminal, because they hold a password. Claude put the two IDs (not secrets) in `environments.ts` under staging. `cf build --mode staging` now builds, and a dry-run deploy lists only staging resources: its own Worker, KV, queues, D1 and both Hyperdrive configs. The typecheck and 162 unit tests pass.
+- **Demo data decision:** I left the copied demo rows in the retail staging and dev branches. They are fictional and no staging or dev user can reach them.
+- **First staging deploy (2026-12-24):**
+  - Staging is live at https://learn-mcp-step-18-staging.learn-mcp-3.workers.dev/mcp (version `0740b952`).
+  - It has its own `BETTER_AUTH_SECRET` and `CONFIRMATION_HMAC_KEY`, made at random for staging. They went in through `--secrets-file` from a temporary file deleted right after; no value is in the repo or the chat.
+  - The deploy lists only staging resources.
+  - `/mcp` without a token answers 401 and points to staging's own protected-resource metadata. Its sign-in server's issuer is staging's `/api/auth`, not production's.
