@@ -1,0 +1,135 @@
+order_no,order_date,customer,city,product,category,quantity,unit_price
+SO-1001,2025-12-01,Peshawar Wholesale,Peshawar,Chocolate biscuits 12-pack,Snacks,6,480.00
+SO-1001,2025-12-01,Peshawar Wholesale,Peshawar,Dishwashing liquid 1L,Household,13,520.00
+SO-1001,2025-12-01,Peshawar Wholesale,Peshawar,Mango juice 1L,Beverages,43,330.00
+SO-1002,2025-12-09,Karachi Foods,Karachi,Black tea 950g,Beverages,9,1650.00
+SO-1003,2025-12-09,Multan Kiryana,Multan,Black tea 950g,Beverages,9,1650.00
+SO-1003,2025-12-09,Multan Kiryana,Multan,Chocolate biscuits 12-pack,Snacks,12,480.00
+SO-1003,2025-12-09,Multan Kiryana,Multan,Dishwashing liquid 1L,Household,8,520.00
+SO-1004,2025-12-13,Multan Kiryana,Multan,Basmati rice 5kg,Grocery,14,1850.00
+SO-1004,2025-12-13,Multan Kiryana,Multan,Chocolate biscuits 12-pack,Snacks,8,480.00
+SO-1004,2025-12-13,Multan Kiryana,Multan,Dishwashing liquid 1L,Household,19,520.00
+SO-1005,2025-12-14,Islamabad Corner Shop,Islamabad,Basmati rice 5kg,Grocery,9,1850.00
+SO-1005,2025-12-14,Islamabad Corner Shop,Islamabad,Mineral water 6x1.5L,Beverages,36,420.00
+SO-1006,2025-12-20,Quetta Grocers,Islamabad,Mango juice 1L,Beverages,42,330.00
+SO-1006,2025-12-20,Quetta Grocers,Islamabad,Salted crisps 100g,Snacks,43,90.00
+SO-1006,2025-12-20,Quetta Grocers,Islamabad,Wheat flour 10kg,Grocery,11,1400.00
+SO-1007,2026-01-09,Hyderabad Store,Hyderabad,Mango juice 1L,Beverages,38,330.00
+SO-1007,2026-01-09,Hyderabad Store,Hyderabad,Sugar 1kg,Grocery,62,155.00
+SO-1008,2026-01-13,Karachi Foods,Karachi,Black tea 950g,Beverages,6,1650.00
+SO-1008,2026-01-13,Karachi Foods,Karachi,Sugar 1kg,Grocery,75,155.00
+SO-1008,2026-01-13,Karachi Foods,Karachi,Wheat flour 10kg,Grocery,21,1400.00
+SO-1009,2026-01-16,Islamabad Corner Shop,Islamabad,Black tea 950g,Beverages,5,1650.00
+SO-1009,2026-01-16,Islamabad Corner Shop,Islamabad,Dishwashing liquid 1L,Household,13,520.00
+SO-1009,2026-01-16,Islamabad Corner Shop,Islamabad,Wheat flour 10kg,Grocery,19,1400.00
+SO-1010,2026-01-19,Multan Kiryana,Multan,Mineral water 6x1.5L,Beverages,17,420.00
+SO-1010,2026-01-19,Multan Kiryana,Multan,Sugar 1kg,Grocery,29,155.00
+SO-1010,2026-01-19,Multan Kiryana,Multan,Wheat flour 10kg,Grocery,9,1400.00
+SO-1011,2026-01-21,Islamabad Corner Shop,Islamabad,Basmati rice 5kg,Grocery,6,1850.00
+SO-1011,2026-01-21,Islamabad Corner Shop,Islamabad,Chocolate biscuits 12-pack,Snacks,8,480.00
+SO-1011,2026-01-21,Islamabad Corner Shop,Islamabad,Dishwashing liquid 1L,Household,19,520.00
+SO-1012,2026-01-23,Islamabad Corner Shop,Islamabad,Black tea 950g,Beverages,10,1650.00
+SO-1013,2026-02-01,Lahore Mart,Lahore,Basmati rice 5kg,Grocery,21,1850.00
+SO-1013,2026-02-01,Lahore Mart,Lahore,Cooking oil 5L,Grocery,3,2750.00
+SO-1014,2026-02-10,Quetta Grocers,Islamabad,Black tea 950g,Beverages,11,1650.00
+SO-1014,2026-02-10,Quetta Grocers,Islamabad,Cooking oil 5L,Grocery,12,2750.00
+SO-1014,2026-02-10,Quetta Grocers,Islamabad,Salted crisps 100g,Snacks,73,90.00
+SO-1015,2026-02-11,Lahore Mart,Lahore,Black tea 950g,Beverages,12,1650.00
+SO-1015,2026-02-11,Lahore Mart,Lahore,Chocolate biscuits 12-pack,Snacks,14,480.00
+SO-1015,2026-02-11,Lahore Mart,Lahore,Mineral water 6x1.5L,Beverages,39,420.00
+SO-1016,2026-02-15,Quetta Grocers,Islamabad,Chocolate biscuits 12-pack,Snacks,24,480.00
+SO-1016,2026-02-15,Quetta Grocers,Islamabad,Salted crisps 100g,Snacks,90,90.00
+SO-1017,2026-02-23,Quetta Grocers,Islamabad,Dishwashing liquid 1L,Household,17,520.00
+SO-1018,2026-03-03,Quetta Grocers,Islamabad,Basmati rice 5kg,Grocery,19,1850.00
+SO-1019,2026-03-05,Multan Kiryana,Multan,Mango juice 1L,Beverages,18,330.00
+SO-1020,2026-03-10,Karachi Foods,Karachi,Chocolate biscuits 12-pack,Snacks,6,480.00
+SO-1020,2026-03-10,Karachi Foods,Karachi,Wheat flour 10kg,Grocery,16,1400.00
+SO-1021,2026-03-13,Quetta Grocers,Islamabad,Mineral water 6x1.5L,Beverages,18,420.00
+SO-1021,2026-03-13,Quetta Grocers,Islamabad,Salted crisps 100g,Snacks,54,90.00
+SO-1021,2026-03-13,Quetta Grocers,Islamabad,Wheat flour 10kg,Grocery,16,1400.00
+SO-1022,2026-03-25,Multan Kiryana,Multan,Basmati rice 5kg,Grocery,9,1850.00
+SO-1022,2026-03-25,Multan Kiryana,Multan,Mango juice 1L,Beverages,20,330.00
+SO-1022,2026-03-25,Multan Kiryana,Multan,Wheat flour 10kg,Grocery,6,1400.00
+SO-1023,2026-04-09,Islamabad Corner Shop,Islamabad,Black tea 950g,Beverages,5,1650.00
+SO-1023,2026-04-09,Islamabad Corner Shop,Islamabad,Wheat flour 10kg,Grocery,18,1400.00
+SO-1024,2026-04-09,Quetta Grocers,Islamabad,Cooking oil 5L,Grocery,13,2750.00
+SO-1024,2026-04-09,Quetta Grocers,Islamabad,Mineral water 6x1.5L,Beverages,26,420.00
+SO-1025,2026-04-10,Multan Kiryana,Multan,Salted crisps 100g,Snacks,53,90.00
+SO-1026,2026-04-14,Faisalabad Traders,Faisalabad,Laundry powder 2kg,Household,12,980.00
+SO-1027,2026-04-17,Karachi Foods,Karachi,Mineral water 6x1.5L,Beverages,36,420.00
+SO-1028,2026-05-03,Islamabad Corner Shop,Islamabad,Basmati rice 5kg,Grocery,20,1850.00
+SO-1028,2026-05-03,Islamabad Corner Shop,Islamabad,Wheat flour 10kg,Grocery,21,1400.00
+SO-1029,2026-05-24,Peshawar Wholesale,Peshawar,Dishwashing liquid 1L,Household,22,520.00
+SO-1029,2026-05-24,Peshawar Wholesale,Peshawar,Mango juice 1L,Beverages,39,330.00
+SO-1029,2026-05-24,Peshawar Wholesale,Peshawar,Sugar 1kg,Grocery,38,155.00
+SO-1030,2026-05-24,Islamabad Corner Shop,Islamabad,Dishwashing liquid 1L,Household,16,520.00
+SO-1030,2026-05-24,Islamabad Corner Shop,Islamabad,Mango juice 1L,Beverages,45,330.00
+SO-1031,2026-05-25,Hyderabad Store,Hyderabad,Mineral water 6x1.5L,Beverages,33,420.00
+SO-1031,2026-05-25,Hyderabad Store,Hyderabad,Salted crisps 100g,Snacks,58,90.00
+SO-1032,2026-06-06,Karachi Foods,Karachi,Black tea 950g,Beverages,4,1650.00
+SO-1032,2026-06-06,Karachi Foods,Karachi,Dishwashing liquid 1L,Household,10,520.00
+SO-1032,2026-06-06,Karachi Foods,Karachi,Salted crisps 100g,Snacks,40,90.00
+SO-1032,2026-06-06,Karachi Foods,Karachi,Sugar 1kg,Grocery,4,155.00
+SO-1033,2026-06-07,Hyderabad Store,Hyderabad,Basmati rice 5kg,Grocery,16,1850.00
+SO-1033,2026-06-07,Hyderabad Store,Hyderabad,Salted crisps 100g,Snacks,95,90.00
+SO-1034,2026-06-15,Lahore Mart,Lahore,Basmati rice 5kg,Grocery,8,1850.00
+SO-1034,2026-06-15,Lahore Mart,Lahore,Sugar 1kg,Grocery,66,155.00
+SO-1035,2026-06-24,Karachi Foods,Karachi,Salted crisps 100g,Snacks,26,90.00
+SO-1035,2026-06-24,Karachi Foods,Karachi,Sugar 1kg,Grocery,44,155.00
+SO-1036,2026-07-01,Quetta Grocers,Islamabad,Basmati rice 5kg,Grocery,19,1850.00
+SO-1036,2026-07-01,Quetta Grocers,Islamabad,Black tea 950g,Beverages,6,1650.00
+SO-1037,2026-07-03,Lahore Mart,Lahore,Mango juice 1L,Beverages,14,330.00
+SO-1038,2026-07-04,Multan Kiryana,Multan,Black tea 950g,Beverages,4,1650.00
+SO-1038,2026-07-04,Multan Kiryana,Multan,Cooking oil 5L,Grocery,9,2950.00
+SO-1038,2026-07-04,Multan Kiryana,Multan,Mineral water 6x1.5L,Beverages,24,420.00
+SO-1039,2026-07-27,Peshawar Wholesale,Peshawar,Basmati rice 5kg,Grocery,11,1850.00
+SO-1039,2026-07-27,Peshawar Wholesale,Peshawar,Black tea 950g,Beverages,10,1650.00
+SO-1040,2026-08-05,Islamabad Corner Shop,Islamabad,Basmati rice 5kg,Grocery,9,1850.00
+SO-1040,2026-08-05,Islamabad Corner Shop,Islamabad,Mineral water 6x1.5L,Beverages,33,420.00
+SO-1040,2026-08-05,Islamabad Corner Shop,Islamabad,Sugar 1kg,Grocery,37,155.00
+SO-1041,2026-08-07,Lahore Mart,Lahore,Cooking oil 5L,Grocery,14,2950.00
+SO-1042,2026-08-18,Peshawar Wholesale,Peshawar,Dishwashing liquid 1L,Household,15,520.00
+SO-1042,2026-08-18,Peshawar Wholesale,Peshawar,Mango juice 1L,Beverages,28,330.00
+SO-1042,2026-08-18,Peshawar Wholesale,Peshawar,Mineral water 6x1.5L,Beverages,17,420.00
+SO-1043,2026-08-23,Quetta Grocers,Islamabad,Salted crisps 100g,Snacks,31,90.00
+SO-1044,2026-08-25,Quetta Grocers,Islamabad,Mango juice 1L,Beverages,12,330.00
+SO-1044,2026-08-25,Quetta Grocers,Islamabad,Sugar 1kg,Grocery,80,155.00
+SO-1045,2026-09-01,Islamabad Corner Shop,Islamabad,Basmati rice 5kg,Grocery,10,1850.00
+SO-1045,2026-09-01,Islamabad Corner Shop,Islamabad,Chocolate biscuits 12-pack,Snacks,16,480.00
+SO-1045,2026-09-01,Islamabad Corner Shop,Islamabad,Dishwashing liquid 1L,Household,11,520.00
+SO-1046,2026-09-10,Peshawar Wholesale,Peshawar,Cooking oil 5L,Grocery,10,2950.00
+SO-1046,2026-09-10,Peshawar Wholesale,Peshawar,Sugar 1kg,Grocery,33,155.00
+SO-1047,2026-09-10,Karachi Foods,Karachi,Black tea 950g,Beverages,4,1650.00
+SO-1047,2026-09-10,Karachi Foods,Karachi,Chocolate biscuits 12-pack,Snacks,9,480.00
+SO-1047,2026-09-10,Karachi Foods,Karachi,Cooking oil 5L,Grocery,13,2950.00
+SO-1048,2026-09-14,Peshawar Wholesale,Peshawar,Mango juice 1L,Beverages,35,330.00
+SO-1049,2026-09-22,Karachi Foods,Karachi,Chocolate biscuits 12-pack,Snacks,9,480.00
+SO-1049,2026-09-22,Karachi Foods,Karachi,Dishwashing liquid 1L,Household,11,520.00
+SO-1049,2026-09-22,Karachi Foods,Karachi,Mineral water 6x1.5L,Beverages,18,420.00
+SO-1050,2026-09-26,Hyderabad Store,Hyderabad,Basmati rice 5kg,Grocery,17,1850.00
+SO-1050,2026-09-26,Hyderabad Store,Hyderabad,Cooking oil 5L,Grocery,11,2950.00
+SO-1050,2026-09-26,Hyderabad Store,Hyderabad,Sugar 1kg,Grocery,73,155.00
+SO-1051,2026-10-06,Multan Kiryana,Multan,Chocolate biscuits 12-pack,Snacks,6,480.00
+SO-1051,2026-10-06,Multan Kiryana,Multan,Mango juice 1L,Beverages,6,330.00
+SO-1051,2026-10-06,Multan Kiryana,Multan,Salted crisps 100g,Snacks,6,90.00
+SO-1052,2026-10-19,Quetta Grocers,Islamabad,Mineral water 6x1.5L,Beverages,16,420.00
+SO-1052,2026-10-19,Quetta Grocers,Islamabad,Sugar 1kg,Grocery,52,155.00
+SO-1052,2026-10-19,Quetta Grocers,Islamabad,Wheat flour 10kg,Grocery,10,1400.00
+SO-1053,2026-10-27,Islamabad Corner Shop,Islamabad,Mineral water 6x1.5L,Beverages,39,420.00
+SO-1054,2026-10-28,Islamabad Corner Shop,Islamabad,Chocolate biscuits 12-pack,Snacks,11,480.00
+SO-1055,2026-11-03,Islamabad Corner Shop,Islamabad,Cooking oil 5L,Grocery,4,2950.00
+SO-1055,2026-11-03,Islamabad Corner Shop,Islamabad,Dishwashing liquid 1L,Household,9,520.00
+SO-1055,2026-11-03,Islamabad Corner Shop,Islamabad,Mango juice 1L,Beverages,16,330.00
+SO-1056,2026-11-08,Islamabad Corner Shop,Islamabad,Basmati rice 5kg,Grocery,10,1850.00
+SO-1056,2026-11-08,Islamabad Corner Shop,Islamabad,Mineral water 6x1.5L,Beverages,15,420.00
+SO-1057,2026-11-14,Peshawar Wholesale,Peshawar,Cooking oil 5L,Grocery,10,2950.00
+SO-1057,2026-11-14,Peshawar Wholesale,Peshawar,Mineral water 6x1.5L,Beverages,20,420.00
+SO-1058,2026-11-16,Lahore Mart,Lahore,Chocolate biscuits 12-pack,Snacks,13,480.00
+SO-1058,2026-11-16,Lahore Mart,Lahore,Mineral water 6x1.5L,Beverages,32,420.00
+SO-1058,2026-11-16,Lahore Mart,Lahore,Wheat flour 10kg,Grocery,12,1400.00
+SO-1059,2026-11-17,Peshawar Wholesale,Peshawar,Basmati rice 5kg,Grocery,15,1850.00
+SO-1059,2026-11-17,Peshawar Wholesale,Peshawar,Black tea 950g,Beverages,12,1650.00
+SO-1060,2026-11-18,Islamabad Corner Shop,Islamabad,Sugar 1kg,Grocery,80,155.00
+SO-1061,2026-12-22,Islamabad Corner Shop,Islamabad,Black tea 950g,Beverages,1,1650.00
+SO-1061,2026-12-22,Islamabad Corner Shop,Islamabad,Mineral water 6x1.5L,Beverages,2,420.00
+SO-1062,2026-12-23,Islamabad Corner Shop,Islamabad,Dishwashing liquid 1L,Household,12,520.00

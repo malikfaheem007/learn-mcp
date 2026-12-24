@@ -1,0 +1,4 @@
+{
+  "test-lexicon-v1": { "found": 5, "abstained": 2 },
+  "@cf/baai/bge-m3": { "found": 10, "abstained": 2 }
+}

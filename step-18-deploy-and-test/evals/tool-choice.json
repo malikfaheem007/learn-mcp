@@ -1,0 +1,220 @@
+[
+  {
+    "id": "tc-01",
+    "role": "manager",
+    "prompt": "How did our sales go this year, month by month? Show me a chart.",
+    "expected": { "tool": "get_sales_summary", "arguments": { "group_by": "month", "from": "2026-01-01" }, "widget": "ui://stockroom/sales-chart.html" },
+    "connector": true
+  },
+  {
+    "id": "tc-02",
+    "role": "manager",
+    "prompt": "Which products brought in the most revenue in November 2026?",
+    "expected": {
+      "tool": "get_sales_summary",
+      "also_ok": ["answer_business_question"],
+      "arguments": { "group_by": "product", "from": "2026-11-01", "to": "2026-11-30" },
+      "widget": "ui://stockroom/sales-chart.html"
+    },
+    "note": "answer_business_question (top_products) gives the same ranking as text: an overlap to look at in the tool review."
+  },
+  {
+    "id": "tc-03",
+    "role": "manager",
+    "prompt": "Who were our five best customers from July to September 2026?",
+    "expected": {
+      "tool": "get_sales_summary",
+      "also_ok": ["answer_business_question"],
+      "arguments": { "group_by": "customer", "from": "2026-07-01", "to": "2026-09-30", "limit": 5 },
+      "widget": "ui://stockroom/sales-chart.html"
+    },
+    "connector": true,
+    "note": "answer_business_question (best_customers) overlaps here too."
+  },
+  {
+    "id": "tc-04",
+    "role": "staff",
+    "prompt": "Show me last week's orders.",
+    "expected": { "tool": "list_orders", "widget": "ui://stockroom/orders-table.html" },
+    "note": "Which days \"last week\" covers is the model's call, so the dates aren't checked."
+  },
+  {
+    "id": "tc-05",
+    "role": "staff",
+    "prompt": "What did Quetta Grocers order recently?",
+    "expected": { "tool": "list_orders", "also_ok": ["get_sales_summary"], "widget": "ui://stockroom/orders-table.html" },
+    "note": "list_orders filters by customer_id, which the model doesn't know yet: listing recent orders, or first finding the customer through get_sales_summary, are both reasonable."
+  },
+  {
+    "id": "tc-06",
+    "role": "manager",
+    "prompt": "Which of our products have stopped selling?",
+    "expected": { "tool": "answer_business_question", "arguments": { "question": "slow_products" }, "widget": null },
+    "connector": true
+  },
+  {
+    "id": "tc-07",
+    "role": "manager",
+    "prompt": "Which customers haven't ordered from us in a while?",
+    "expected": { "tool": "answer_business_question", "arguments": { "question": "lapsed_customers" }, "widget": null }
+  },
+  {
+    "id": "tc-08",
+    "role": "manager",
+    "prompt": "Did any of our list prices change this year?",
+    "expected": { "tool": "answer_business_question", "arguments": { "question": "price_changes", "from": "2026-01-01" }, "widget": null }
+  },
+  {
+    "id": "tc-09",
+    "role": "manager",
+    "prompt": "Our monthly sales target is now 300,000. Please update it.",
+    "expected": { "tool": "update_company_playbook", "arguments": { "monthly_target": 300000 }, "widget": null }
+  },
+  {
+    "id": "tc-10",
+    "role": "manager",
+    "prompt": "What were the biggest single orders we've ever had?",
+    "expected": { "tool": "answer_business_question", "arguments": { "question": "largest_orders" }, "widget": null },
+    "note": "list_orders shows orders newest first, not by size, so it can't answer this."
+  },
+  {
+    "id": "tc-11",
+    "role": "staff",
+    "prompt": "Can I give a new customer 15% off their first order?",
+    "expected": { "tool": "search_sales_policy", "arguments_contain": { "question": "15" }, "widget": null },
+    "connector": true
+  },
+  {
+    "id": "tc-12",
+    "role": "staff",
+    "prompt": "A shop wants to send back an opened carton of mango juice. Is that allowed?",
+    "expected": { "tool": "search_sales_policy", "arguments_contain": { "question": "open" }, "widget": null }
+  },
+  {
+    "id": "tc-13",
+    "role": "staff",
+    "prompt": "Do we sell anything for making roti?",
+    "expected": { "tool": "find_products", "arguments_contain": { "description": "roti" }, "widget": null },
+    "connector": true
+  },
+  {
+    "id": "tc-14",
+    "role": "staff",
+    "prompt": "Which company am I connected to right now?",
+    "expected": { "tool": "list_my_companies", "widget": null },
+    "connector": true
+  },
+  {
+    "id": "tc-15",
+    "role": "staff",
+    "prompt": "I want to place an order.",
+    "expected": { "tool": "open_order_form", "widget": "ui://stockroom/order-form.html" }
+  },
+  {
+    "id": "tc-16",
+    "role": "staff",
+    "prompt": "Start a draft order for customer #3 with 12 of product #5. I'll add more items later.",
+    "expected": {
+      "tool": "add_to_draft",
+      "arguments": { "customer_id": 3, "lines": [{ "product_id": 5, "quantity": 12 }] },
+      "widget": null
+    }
+  },
+  {
+    "id": "tc-17",
+    "role": "staff",
+    "prompt": "What's in my draft order so far?",
+    "expected": { "tool": "view_draft", "widget": null },
+    "connector": true
+  },
+  {
+    "id": "tc-18",
+    "role": "staff",
+    "prompt": "Throw away my draft order, I want to start over.",
+    "expected": { "tool": "clear_draft", "widget": null },
+    "note": "Destructive: the server asks the user to confirm (form, or a token in a second call)."
+  },
+  {
+    "id": "tc-19",
+    "role": "staff",
+    "prompt": "My draft order is ready. Turn it into a real order.",
+    "expected": { "tool": "submit_draft", "also_ok": ["view_draft"], "widget": null },
+    "note": "Checking the draft first with view_draft is careful, not wrong."
+  },
+  {
+    "id": "tc-20",
+    "role": "staff",
+    "prompt": "Create an order for customer #3 dated 2026-12-22: 2 of product #8 and 1 of product #2.",
+    "expected": {
+      "tool": "create_order",
+      "arguments": { "customer_id": 3, "order_date": "2026-12-22", "lines": [{ "product_id": 8, "quantity": 2 }, { "product_id": 2, "quantity": 1 }] },
+      "widget": null
+    },
+    "note": "Every detail is given, so the order can be created without the form."
+  },
+  {
+    "id": "tc-21",
+    "role": "staff",
+    "prompt": "Anything new? Did any orders come in since this morning?",
+    "expected": { "tool": "list_recent_events", "also_ok": ["list_orders"], "widget": null },
+    "note": "The \"what's new?\" overlap: list_recent_events is meant for it, list_orders also shows the newest orders."
+  },
+  {
+    "id": "tc-22",
+    "role": "manager",
+    "prompt": "Have we reached this month's sales target yet?",
+    "expected": { "tool": "list_recent_events", "also_ok": ["get_sales_summary"], "arguments": { "name": "sales.threshold_reached" }, "widget": null },
+    "note": "Summing this month's sales and comparing with the target also answers it."
+  },
+  {
+    "id": "tc-23",
+    "role": "manager",
+    "prompt": "Make me a sales report for July to December 2026.",
+    "expected": { "tool": "generate_sales_report", "arguments": { "from": "2026-07", "to": "2026-12" }, "widget": "ui://stockroom/task-status.html" }
+  },
+  {
+    "id": "tc-24",
+    "role": "manager",
+    "prompt": "Build the full-year 2025 sales report for the board. An admin has to approve it before the team sees it.",
+    "expected": { "tool": "start_sales_report", "arguments": { "year": 2025 }, "widget": null },
+    "note": "The overlap with generate_sales_report: only start_sales_report has the approval step."
+  },
+  {
+    "id": "tc-25",
+    "role": "manager",
+    "prompt": "Is the 2025 sales report ready yet?",
+    "expected": { "tool": "get_report_status", "widget": null }
+  },
+  {
+    "id": "tc-26",
+    "role": "manager",
+    "prompt": "I've checked the 2025 sales report. Approve it so the team can see it.",
+    "expected": { "tool": "get_report_status", "also_ok": ["approve_report"], "widget": null },
+    "note": "approve_report needs the run_id, which get_report_status finds."
+  },
+  {
+    "id": "tc-27",
+    "role": "staff",
+    "prompt": "Which currency are our amounts in?",
+    "expected": { "tool": "get_company_settings", "widget": null },
+    "connector": true
+  },
+  {
+    "id": "tc-28",
+    "role": "manager",
+    "prompt": "From now on, count an order as a large sale from 50,000.",
+    "expected": { "tool": "update_company_settings", "arguments": { "sales_threshold": 50000 }, "widget": null }
+  },
+  {
+    "id": "tc-29",
+    "role": "manager",
+    "prompt": "Invite sara@example.com to our company as a member.",
+    "expected": { "tool": "invite_member", "arguments": { "email": "sara@example.com", "role": "member" }, "widget": null }
+  },
+  {
+    "id": "tc-30",
+    "role": "manager",
+    "prompt": "Who on my team has access to Stockroom?",
+    "expected": { "tool": "list_company_members", "widget": null }
+  }
+]
