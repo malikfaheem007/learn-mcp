@@ -124,7 +124,7 @@ It reads no data.
   - blocked again after a commit changed `src/sales-tools.ts`.
 - The workflow YAML parses, with the job order above.
 
-**Where it departs from plan.md (waiting for my approval):** plan.md section 7 says the migrations for staging run first in CI. They don't. Running them in CI would put each database's owner connection string into GitHub. Instead I run `npm run db:migrate:staging` (and `auth:migrate:staging`) from my machine before merging, and `:production` before approving production. The release checklist (prompt 6) will list it.
+**Where it departs from plan.md (approved on 2026-12-24, and plan.md section 7 updated):** plan.md section 7 says the migrations for staging run first in CI. They don't. Running them in CI would put each database's owner connection string into GitHub. Instead I run `npm run db:migrate:staging` (and `auth:migrate:staging`) from my machine before merging, and `:production` before approving production. The release checklist (prompt 6) will list it.
 
 **Done by hand on 2026-12-24, before the first CI deploy:**
 

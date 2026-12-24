@@ -105,7 +105,7 @@ domains: ["mcp.<my-domain>"],  // production mode only
 1. **Every push:** typecheck, the architecture check, the unit tests, and the cross-tenant and cross-user suites on a throwaway Neon branch, as in step 17.
 2. **A merge to `main`:**
    - one `cf build --mode staging`, then `cf deploy --prebuilt` to staging;
-   - the migrations for staging run first.
+   - the migrations for staging run first, from my machine (`npm run db:migrate:staging` and `auth:migrate:staging`), not in CI. **Revised and approved on 2026-12-24:** running them in CI would put each database's owner connection string into GitHub. The production migrations run the same way before I approve production.
 3. **Before production:**
    - the evals, the oracle comparison and the browser check run against staging;
    - `VERIFICATION.md` is updated for that commit;
