@@ -92,4 +92,6 @@ jobs:
       - run: npm run build:widgets && npm run build:skills
       - name: Cross-tenant and cross-user suites (own Neon branch)
         # verbose: one line per test, so a slow run shows how far it got.
-        run: npx vitest run --maxWorkers=1 --reporter=verbose test/tenancy/
+        # testTimeout: one test that makes an import took over 30 seconds
+        # from GitHub's runner (it passes locally in a few); 2 minutes each.
+        run: npx vitest run --maxWorkers=1 --reporter=verbose --testTimeout=120000 test/tenancy/

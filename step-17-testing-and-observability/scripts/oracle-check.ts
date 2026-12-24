@@ -82,6 +82,10 @@ function providerFor(user: string): OAuthClientProvider {
     },
     codeVerifier: () => verifier,
     redirectToAuthorization: (url) => {
+      // The SDK asks for the scopes the server suggests to every client
+      // (read, write, events). This check only reads, so it asks for read
+      // only: least privilege, and the consent screen says so.
+      url.searchParams.set("scope", "stockroom:read");
       console.log(`\nSign in as test user ${user}. Open this link in a NEW PRIVATE browser window`);
       console.log(`(so it doesn't reuse the other user's sign-in), sign in yourself and allow access:\n\n${url.toString()}\n`);
     },
