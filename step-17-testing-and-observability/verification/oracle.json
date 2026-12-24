@@ -1,5 +1,6 @@
 {
   "about": "The answers in oracle.md, worked out in a spreadsheet from data/company-a-order-lines.csv, in a form scripts/oracle-check.ts can compare. Money is compared to the paisa.",
+  "companies": { "A": "Malik Faheem's company", "B": "faheem's company" },
   "customerIds": { "Quetta Grocers": 8 },
   "companyANames": [
     "Faisalabad Traders", "Hyderabad Store", "Islamabad Corner Shop", "Karachi Foods", "Lahore Mart",

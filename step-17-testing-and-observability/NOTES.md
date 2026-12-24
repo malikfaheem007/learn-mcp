@@ -189,6 +189,16 @@ It exited with 1. I undid the edit, and the check passed again: "Architecture ch
 
 The full suite stays on my machine, before each deploy, because it needs a Neon branch and takes over an hour (as decided in the test plan).
 
+**Later: the isolation suites in CI too.** I changed that decision for the two suites that prove isolation. A second job, `tenant-isolation`, runs on every push (not on pull requests, so a fork's pull request never sees the secrets) and runs only `test/tenancy/` (cross-tenant and cross-user) on its own throwaway Neon branch, made and deleted by the same global setup as on my machine. It needs two repository secrets: `NEON_PROJECT_ID` and `NEON_API_KEY`, a **project-scoped** key that can reach only the `learn-mcp-2` project, not my other Neon projects. The `checks` job still needs no secrets.
+
+Getting it green took three runs:
+
+| Run | Result | What I changed |
+|---|---|---|
+| #4 | Cancelled at 30 minutes | GitHub's runner is far from the Neon branch (Singapore), so every query is slower than from my machine. Limit raised to 90 minutes, `--reporter=verbose` so a slow test is visible. I deleted the branch it left behind |
+| #5 | 122 of 123 passed; one test timed out at 30 seconds | Its imports took longer than 30 seconds from the runner: `--testTimeout=120000` (2 minutes a test) |
+| #6 | Passed: 123 of 123 in 37 minutes; `checks` passed in 34 seconds | One test ("answers Bob about Alice's report exactly as about an ID nobody has") passed on its retry (`retry x1`): a slow Neon connection, not a wrong answer. The run deleted its test branch itself |
+
 ### Before the deploy: the full suite
 
 `npm test -- --maxWorkers=1` on 23 December 2026: 1,131 of 1,133 tests passed in 59 files (71 minutes). The 2 that failed, in `test/import-consumer.test.ts` and `test/report-workflow.test.ts`, failed on the network, not on a check: "Connection terminated unexpectedly" and "proxy request failed, cannot connect" from Neon, on both tries (the config retries once). I ran those two files again and all 70 tests passed, with no retry.
@@ -259,3 +269,17 @@ npx cf o11y telemetry query --query-id metrics-by-tool --view calculations \
 | submit_draft | 1 | 4,424 ms | 4,424 ms |
 
 (8 more tools had one or two calls each.) Every call ended `ok` or asked for a confirmation; none failed. The slowest are the two search tools, which embed the question with Workers AI first, and `submit_draft`, which writes the order and empties the draft. `list_my_companies` is the fastest, because it reads only D1.
+
+## Verification at four levels (prompt 8)
+
+### Level 4: the business oracle
+
+I wrote `verification/oracle.md` myself: 12 business questions about my seed data (a money total, a month series, top-N rankings, a single-day edge, an empty month and three questions as user B, who must see nothing of company A). I worked out every answer in a spreadsheet from a read-only export of the order lines (`verification/data/`), never from the server. `npm run verify:oracle` (`scripts/oracle-check.ts`) signs in as each test user (I sign in myself in the browser; the script never sees a password and asks for `stockroom:read` only), calls the tools over MCP and compares each structured result with `verification/oracle.json`.
+
+| Run | Result | What it really was |
+|---|---|---|
+| 1 (23 December) | 10 of 13: cases 10, 11 and 12 (user B) showed company A's sales | **Not a leak.** The audit log showed all 13 calls ran as user A in company A, and D1 showed user B never signed in: the second private window shared the first one's sign-in, so "B" got A's token. The oracle and the server were right; the script was wrong, because it never checked who had signed in |
+| 2 (24 December) | Stopped before any case: "the token for test user B works in Malik Faheem's company" | The new check worked. D1 showed a fresh sign-in, again as user A (the browser filled in A's email) |
+| 3 (24 December) | **13 of 13 match** (`verification/oracle-results.md`) | A signed in, all windows closed, then B typed in by hand |
+
+What I changed after run 1, in the script only (no server code): after each sign-in the script calls `list_my_companies` and stops with exit code 2 unless the token works in the company `oracle.json` names for that user. The lesson: a check that reports a cross-tenant leak must first prove it is asking as the right tenant, or it can raise a false alarm (or, worse, hide a real leak by asking as the wrong user).

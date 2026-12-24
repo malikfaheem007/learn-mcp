@@ -42,6 +42,7 @@ interface Case {
   };
 }
 interface Oracle {
+  companies: Record<"A" | "B", string>;
   companyANames: string[];
   cases: Case[];
 }
@@ -86,8 +87,10 @@ function providerFor(user: string): OAuthClientProvider {
       // (read, write, events). This check only reads, so it asks for read
       // only: least privilege, and the consent screen says so.
       url.searchParams.set("scope", "stockroom:read");
-      console.log(`\nSign in as test user ${user}. Open this link in a NEW PRIVATE browser window`);
-      console.log(`(so it doesn't reuse the other user's sign-in), sign in yourself and allow access:\n\n${url.toString()}\n`);
+      // Private windows of one browser share one sign-in, so each user needs
+      // a different browser (or a signed-out one).
+      console.log(`\nSign in as test user ${user}. Open this link in a browser where no other test user is signed in`);
+      console.log(`(private windows of one browser share a sign-in: use Edge for A and Chrome for B), sign in yourself and allow access:\n\n${url.toString()}\n`);
     },
   };
 }
@@ -124,8 +127,25 @@ async function connectAs(user: string): Promise<Client> {
   await first.finishAuth(params);
   const signedIn = new Client({ name: "stockroom-oracle-check", version: "1.0.0" });
   await signedIn.connect(new StreamableHTTPClientTransport(new URL(SERVER), { authProvider: provider }));
-  console.log(`Signed in as test user ${user}.`);
   return signedIn;
+}
+
+// A sign-in link only proves that someone signed in, not who. On the first run
+// both private windows shared one sign-in, so "B" got user A's token and the
+// check reported company A's data as a leak (NOTES.md). So before any case,
+// ask the server which company this token works in and stop if it is wrong.
+async function checkCompany(user: "A" | "B", client: Client): Promise<void> {
+  const result = (await client.callTool({ name: "list_my_companies", arguments: {} })) as {
+    structuredContent?: { companies?: { name: string; current: boolean }[] };
+  };
+  const current = result.structuredContent?.companies?.find((c) => c.current)?.name ?? "no company";
+  const expected = oracle.companies[user];
+  if (current !== expected) {
+    console.error(`\nStopped: the token for test user ${user} works in "${current}", not "${expected}".`);
+    console.error("Sign out in that browser, or use a different browser for each user, and run the check again. No case was run.");
+    process.exit(2);
+  }
+  console.log(`Signed in as test user ${user}, working in "${current}".`);
 }
 
 // --------------------------------------------------------------- comparing
@@ -184,7 +204,11 @@ function compare(c: Case, result: Result): string[] {
 // -------------------------------------------------------------------- run
 
 const clients = new Map<string, Client>();
-for (const user of ["A", "B"] as const) clients.set(user, await connectAs(user));
+for (const user of ["A", "B"] as const) {
+  const client = await connectAs(user);
+  await checkCompany(user, client);
+  clients.set(user, client);
+}
 
 const lines: string[] = [];
 let failures = 0;
