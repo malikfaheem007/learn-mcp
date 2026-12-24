@@ -18,7 +18,8 @@
 //                         gets it (it lasts a short time, so get a fresh one)
 // Optional: EVAL_MODEL (default claude-opus-5-5).
 //
-//   npm run evals              both parts, results in evals/results/
+//   npm run evals              both parts, results in evals/results/ (a table
+//                              and a JSON file the release gate reads)
 //   npm run evals -- --check   only checks evals/tool-choice.json: no network, no cost
 //
 // Without API credits the script can't run (see NOTES.md): the same 30
@@ -161,4 +162,9 @@ const lines = [
 ];
 await mkdir("evals/results", { recursive: true });
 await writeFile(`evals/results/automated-${date}.md`, lines.join("\n"));
+// The same totals as data, for the release gate (scripts/release-gate.ts).
+await writeFile(
+  `evals/results/automated-${date}.json`,
+  JSON.stringify({ date, model: MODEL, server: stagingUrl, part1: { passed: passed1, of: part1.length }, part2: { passed: passed2, of: part2.length } }, null, 2) + "\n",
+);
 console.log(`\nPart 1: ${passed1}/${part1.length}. Part 2: ${passed2}/${part2.length}. Written to evals/results/automated-${date}.md`);

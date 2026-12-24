@@ -1,0 +1,215 @@
+# Step 18's CI/CD (plan.md section 7). It grows step 17's checks into a
+# release pipeline:
+#
+#   every push and pull request   checks (typecheck, architecture, unit tests,
+#                                 eval files): no secrets
+#   every push                    tenant-isolation (cross-tenant and cross-user
+#                                 suites on their own Neon branch, ~1 hour)
+#   push to main only             build -> deploy-staging -> release-gate
+#                                 -> deploy-production (waits for my approval)
+#
+# Built once: the build job runs cf build for each mode and keeps the output.
+# The deploy jobs deploy exactly that output with cf deploy --prebuilt, so
+# production gets the bytes that were tested on staging, not a new build.
+#
+# Production waits for:
+# - tenant-isolation passing for this commit;
+# - the release gate (scripts/release-gate.ts): the tool-choice eval against
+#   staging, with the Claude API if ANTHROPIC_API_KEY is set, otherwise my
+#   manual pass in evals/release-pass.json; it fails if the pass rate dropped;
+# - my approval: the "production" GitHub Environment has me as its required
+#   reviewer, so the job stops until I press Approve and deploy.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+# - CLOUDFLARE_API_TOKEN: a token for account learn-mcp-3 only, allowed to
+#   deploy Workers (see NOTES.md for its permissions). Only the deploy jobs
+#   get it.
+# - CLOUDFLARE_ACCOUNT_ID: that account.
+# - NEON_API_KEY, NEON_PROJECT_ID: as in step 17, for the test branch.
+# - Optional: ANTHROPIC_API_KEY and STAGING_ACCESS_TOKEN, for the automated eval.
+# Worker secrets (BETTER_AUTH_SECRET, CONFIRMATION_HMAC_KEY) are never in
+# GitHub: each environment's Worker already holds its own, and a new version
+# keeps them.
+
+name: step-18 ci/cd
+
+on:
+  push:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-ci.yml"
+  pull_request:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-ci.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: step-18-deploy-and-test
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Architecture check
+        run: bash scripts/check-architecture.sh
+      - name: Unit tests (no database)
+        run: npm run test:unit
+      - name: Retrieval question set (test embedder)
+        run: npm run eval:retrieval -- --embedder test --check
+      - name: Tool-choice cases are valid (no API call)
+        run: npm run evals -- --check
+
+  tenant-isolation:
+    # GitHub doesn't pass secrets to pull requests from forks, so push only.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # About an hour from GitHub's runner (step 17). If a run is stopped, delete
+    # its test-run-* branch in the Neon console.
+    timeout-minutes: 90
+    concurrency:
+      group: step-18-tenant-isolation
+      cancel-in-progress: false
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - name: Check the Neon secrets are set
+        run: |
+          if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ]; then
+            echo "::error::Add the repository secrets NEON_API_KEY and NEON_PROJECT_ID (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run build:widgets && npm run build:skills
+      - name: Cross-tenant and cross-user suites (own Neon branch)
+        run: npx vitest run --maxWorkers=1 --reporter=verbose --testTimeout=120000 test/tenancy/
+
+  build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      # cf build needs no Cloudflare token: names and IDs come from
+      # environments.ts. The output holds bindings, never a secret.
+      - name: Build staging
+        run: npm run build:staging
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-staging
+          path: step-18-deploy-and-test/.cloudflare/output
+          include-hidden-files: true
+          retention-days: 14
+      - name: Build production
+        run: npm run build:production
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-production
+          path: step-18-deploy-and-test/.cloudflare/output
+          include-hidden-files: true
+          retention-days: 14
+
+  deploy-staging:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://learn-mcp-step-18-staging.learn-mcp-3.workers.dev/mcp
+    concurrency:
+      group: step-18-staging
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-staging
+          path: step-18-deploy-and-test/.cloudflare/output
+      - name: Deploy the staging build
+        run: npx cf deploy --prebuilt --message "commit ${{ github.sha }}"
+      - name: Smoke check
+        run: npm run smoke:staging
+
+  release-gate:
+    needs: [deploy-staging, tenant-isolation]
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      STAGING_ACCESS_TOKEN: ${{ secrets.STAGING_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The gate compares commits, so it needs the history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Tool choice hasn't dropped
+        run: npm run release:gate
+
+  deploy-production:
+    needs: [build, release-gate]
+    runs-on: ubuntu-latest
+    # The "production" environment has a required reviewer: the job waits here
+    # for my approval, after every check above has passed.
+    environment:
+      name: production
+      url: https://learn-mcp-step-18.learn-mcp-3.workers.dev/mcp
+    concurrency:
+      group: step-18-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-production
+          path: step-18-deploy-and-test/.cloudflare/output
+      - name: Deploy the production build
+        run: npx cf deploy --prebuilt --message "commit ${{ github.sha }}"
+      - name: Smoke check
+        run: npm run smoke:production

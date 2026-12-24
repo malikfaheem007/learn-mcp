@@ -79,3 +79,59 @@ Checks after the copy: `npm ci`, the typecheck, the architecture check ("6 rules
   - It has its own `BETTER_AUTH_SECRET` and `CONFIRMATION_HMAC_KEY`, made at random for staging. They went in through `--secrets-file` from a temporary file deleted right after; no value is in the repo or the chat.
   - The deploy lists only staging resources.
   - `/mcp` without a token answers 401 and points to staging's own protected-resource metadata. Its sign-in server's issuer is staging's `/api/auth`, not production's.
+
+## CI/CD (prompt 4)
+
+The workflow is `.github/workflows/step-18-ci.yml`. It grows step 17's checks into a release pipeline.
+
+| When | Job | What it does |
+|---|---|---|
+| Every push and pull request | `checks` | Typecheck, the architecture check, the unit tests, the retrieval set with the test embedder, and a check of the 30 tool-choice cases. No secrets. |
+| Every push | `tenant-isolation` | The cross-tenant and cross-user suites on their own Neon branch, as in step 17 (about an hour). |
+| Push to `main` | `build` | `cf build --mode staging` and `cf build --mode production`, each output kept as an artifact. No Cloudflare token: the names and IDs come from `environments.ts`, and the output holds bindings, never a secret. |
+| After `build` | `deploy-staging` | `cf deploy --prebuilt` of the staging build, then `npm run smoke:staging`. |
+| After staging and `tenant-isolation` | `release-gate` | `npm run release:gate`: blocks production if tool choice dropped. |
+| After the gate | `deploy-production` | Waits for my approval in the `production` GitHub Environment, then `cf deploy --prebuilt` of the production build from the same run, then `npm run smoke:production`. |
+
+**Built once.** Production gets the output built from the same commit that went to staging, not a new build, and each deploy's message names the commit.
+
+**The release gate (`scripts/release-gate.ts`).** I have no Claude API credits, so it has two ways to measure tool choice:
+
+- **Automated:** if the repository secrets `ANTHROPIC_API_KEY` and `STAGING_ACCESS_TOKEN` are set, it runs `npm run evals` against staging and blocks if part 1's pass rate is below the one in `evals/release-baseline.json`. `scripts/evals.ts` now also writes its totals as JSON for this. The access token lasts a short time, so it must be fresh for each release.
+- **By hand (what I use):** it reads `evals/release-pass.json`, my totals from typing the 30 requests into claude.ai and ChatGPT against staging. It blocks if:
+  - the file is missing or not committed;
+  - either client's Final total is below the baseline (step 17's Final: claude.ai 22 of 30, ChatGPT 29 of 30);
+  - a file that shapes what the model sees (a `src/` file with `registerTool(`, `description:` or `.describe(`, or `evals/tool-choice.json`) changed in a later commit, because then the pass measured different tools.
+- The baseline may only go up after a release that did better, never down to let a release through.
+
+**Smoke check (`scripts/smoke-check.ts`).** After each deploy, without signing in, it checks three things:
+
+- `/mcp` answers 401;
+- it points to that environment's own metadata and sign-in server;
+- the sign-in server answers.
+
+It reads no data.
+
+**What I checked:**
+
+- The typecheck, the architecture check (6 rules) and `npm run evals -- --check` (30 cases) pass.
+- `cf workers types` and `cf build --mode staging` work with a fake Cloudflare token, so CI needs no token for them.
+- The staging build output has bindings only, no secret.
+- `npm run smoke:staging` passes. `npm run smoke:production` fails with 404, because step 18's production Worker isn't deployed yet.
+- The release gate blocks with no `release-pass.json`, with an uncommitted one, with more passes than requests and with a bad date. In a throwaway clone of the repo it also:
+  - blocked a Final below the baseline (21 of 30);
+  - passed a good one;
+  - blocked again after a commit changed `src/sales-tools.ts`.
+- The workflow YAML parses, with the job order above.
+
+**Where it departs from plan.md (waiting for my approval):** plan.md section 7 says the migrations for staging run first in CI. They don't. Running them in CI would put each database's owner connection string into GitHub. Instead I run `npm run db:migrate:staging` (and `auth:migrate:staging`) from my machine before merging, and `:production` before approving production. The release checklist (prompt 6) will list it.
+
+**Done by hand on 2026-12-24, before the first CI deploy:**
+
+- A Cloudflare API token for account learn-mcp-3 only, saved straight into the GitHub secret `CLOUDFLARE_API_TOKEN`, never into chat. Its permissions: the "Edit Cloudflare Workers" template plus D1, Queues and Hyperdrive Edit.
+- The secret `CLOUDFLARE_ACCOUNT_ID`.
+- The GitHub Environments `staging` (no rules) and `production`, with me as required reviewer and only `main` allowed to deploy.
+- In `production`, "Prevent self-review" is off, because I am the only reviewer, and "Allow administrators to bypass" is off, so every production deploy waits for my approval.
+- The token is named `learn-mcp-step-18-ci` and expires on 24 March 2027. I will make a new one before then and update the secret. It has no zone permissions, because I have no domain.
+
+**The first production deploy** of step 18 needs the production Worker's own secrets, so it is done once from my machine with `--secrets-file`, like staging. CI's later production deploys keep those secrets.
