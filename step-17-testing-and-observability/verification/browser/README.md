@@ -17,3 +17,7 @@ Claude also showed a "Biggest customers" chart for August 2026 in case 6 without
 **One thing to watch:** in case 4 the widget showed only its header for about 20 seconds before the chart drew. Cases 2 and 6 drew at once.
 
 Screenshots: `case-02-sales-by-month-A.png`, `case-04-top-products-A.png`, `case-06-quetta-august-orders-A.png`.
+
+## ChatGPT, case 6
+
+Case 6 was also asked in ChatGPT (the Stockroom Step 17 app, signed in as test user A). I asked and took the screenshot myself, because ChatGPT runs in a Chrome profile the agent is not connected to; it is cropped to the chat (`../../chatgpt.png`). The orders table showed the same two orders as claude.ai and the oracle: SO-1044, 25 Aug 2026, 16,360.00 and SO-1043, 23 Aug 2026, 2,790.00, with the August "Biggest customers" chart (120,875.00). **match.** Console not read (no agent in that browser).

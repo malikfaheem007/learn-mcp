@@ -1,6 +1,6 @@
 # Step 17 notes: Testing and observability
 
-**Live server:** not deployed yet.
+**Live server:** https://learn-mcp-step-17.learn-mcp-3.workers.dev/mcp (version `3e295e9b`, on the third Cloudflare account)
 
 **Project defence:** not needed for this step (the next milestone is step 18).
 
@@ -283,3 +283,9 @@ I wrote `verification/oracle.md` myself: 12 business questions about my seed dat
 | 3 (24 December) | **13 of 13 match** (`verification/oracle-results.md`) | A signed in, all windows closed, then B typed in by hand |
 
 What I changed after run 1, in the script only (no server code): after each sign-in the script calls `list_my_companies` and stops with exit code 2 unless the token works in the company `oracle.json` names for that user. The lesson: a check that reports a cross-tenant leak must first prove it is asking as the right tenant, or it can raise a false alarm (or, worse, hide a real leak by asking as the wrong user).
+
+## Reflection
+
+- **What I learned:** I learned that a test can also be wrong, so I must check who is signed in before I say there is a bug.
+- **What was hard and how I got past it:** The hardest part was the oracle showed company A's data to user B. I got past it by checking the audit log and adding a company check to the script.
+- **What I will learn next on my own:** Next I will learn Playwright, to test widgets with a script.
