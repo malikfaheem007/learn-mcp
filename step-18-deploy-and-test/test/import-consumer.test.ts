@@ -117,9 +117,14 @@ const removeFromCompany = (who: Identity) => env.DB.prepare("DELETE FROM member 
 describe("the two queues", () => {
   it("are the ones cloudflare.config.ts gives this Worker to consume", () => {
     const consumers = configText.slice(configText.indexOf("triggers: ["));
-    expect(consumers).toContain(`name: "${IMPORT_QUEUE}"`);
-    expect(consumers).toContain(`deadLetterQueue: "${IMPORT_DEAD_LETTER_QUEUE}"`);
-    expect(consumers).toContain(`name: "${IMPORT_DEAD_LETTER_QUEUE}"`);
+    // The names come from the Worker's name in each environment (plan.md):
+    // production's are IMPORT_QUEUE and IMPORT_DEAD_LETTER_QUEUE.
+    expect(configText).toContain("const IMPORT_QUEUE = `${WORKER}-order-imports`");
+    expect(IMPORT_QUEUE).toBe("learn-mcp-step-18-order-imports");
+    expect(IMPORT_DEAD_LETTER_QUEUE).toBe(`${IMPORT_QUEUE}-dlq`);
+    expect(consumers).toContain("name: IMPORT_QUEUE,");
+    expect(consumers).toContain("deadLetterQueue: `${IMPORT_QUEUE}-dlq`");
+    expect(consumers).toContain("name: `${IMPORT_QUEUE}-dlq`");
   });
 
   it("are the only ones: a batch from another queue is an error, never silently acknowledged", async () => {

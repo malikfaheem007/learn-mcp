@@ -1,7 +1,8 @@
 // Marks one user's email address as verified in the sign-in database (D1).
 //
 //   npm run user:verify-email -- sara@example.com           -> local (npm run dev)
-//   npm run user:verify-email:step-18 -- sara@example.com   -> the deployed D1
+//   npm run user:verify-email:staging -- sara@example.com      -> staging's D1
+//   npm run user:verify-email:production -- sara@example.com   -> production's D1
 //
 // Why this exists: this server sends no email, so it can't send the usual
 // "click to verify your address" link, and an invitation can only be
@@ -22,7 +23,7 @@ const args = process.argv.slice(2);
 const where = args.find((a) => a === "--local" || a === "--remote");
 const email = args.find((a) => !a.startsWith("--"));
 if (!email || !EMAIL.test(email) || (where !== "--local" && where !== "--remote")) {
-  console.error("Usage: npm run user:verify-email -- <email address>   (or user:verify-email:step-18 for the deployed database)");
+  console.error("Usage: npm run user:verify-email -- <email address>   (or user:verify-email:staging / :production for a deployed database)");
   process.exit(1);
 }
 

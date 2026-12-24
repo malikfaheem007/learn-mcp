@@ -24,6 +24,7 @@
     "scripts/**/*.ts",
     "evals/**/*.ts",
     "cloudflare.config.ts",
+    "environments.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.unit.config.ts",

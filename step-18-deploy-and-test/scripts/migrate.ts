@@ -2,7 +2,7 @@
 // Postgres database, once each and in order, and records each one it ran.
 //
 //   npm run db:migrate           -> the dev branch (DATABASE_URL in .env.step-18-dev)
-//   npm run db:migrate:step-18   -> the step-18 branch (DATABASE_URL in .env.step-18)
+//   npm run db:migrate:production   -> the step-18 branch (DATABASE_URL in .env.step-18)
 //
 // Why our own runner and not a library: it is about 80 lines you can read in
 // one sitting, and it does the three things a migration tool must do (book

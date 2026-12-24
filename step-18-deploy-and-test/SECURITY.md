@@ -141,6 +141,13 @@ the value at its prompt. Make every new value the same way:
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
+**Two deployed environments (step 18, plan.md).** Staging and production
+each have their own copy of every secret below, never the same value in
+both. The table shows production; for staging, add `--mode staging` to each
+`cf workers secrets update`, use the staging scripts (`db:connector:staging`,
+`hyperdrive:staging`) and `.env.step-18-staging`, and staging's D1 ID from
+`environments.ts`.
+
 Rotate a secret when it may have been seen by someone else (pasted in the
 wrong place, on a lost laptop, in a screenshot), when someone who knew it
 leaves, and otherwise once a year.
@@ -150,8 +157,8 @@ leaves, and otherwise once a year.
 | `BETTER_AUTH_SECRET` | Worker secret (deployed); `.dev.vars` (local) | Sign-in cookies, and the private key that signs access tokens (stored encrypted in D1's `jwks` table) | 1. `npx cf workers secrets update BETTER_AUTH_SECRET`, paste a new value. 2. Delete the old signing key, which the new secret can't decrypt: `npx cf d1 raw fbbc28cf-33f6-42fb-b72a-7d402511807d --sql "DELETE FROM jwks"` (the deployed sign-in database; `cf` writes to the remote one unless you add `--local`). Better Auth makes a new key at the next token | Everyone signs in again in the browser. Access tokens signed with the old key are refused (401); clients get a new one with their refresh token, or reconnect |
 | `CONFIRMATION_HMAC_KEY` | Worker secret; `.dev.vars` | The sealed state of a destructive tool's confirmation (src/confirm.ts) | `npx cf workers secrets update CONFIRMATION_HMAC_KEY`, paste a new value of at least 32 bytes | Confirmations open at that moment (at most 5 minutes old) are refused; the user is simply asked again |
 | Access-token signing key | D1, table `jwks` (private key encrypted with `BETTER_AUTH_SECRET`) | Every access token for `/mcp` | Delete it as in step 2 of the first row; a new one is made at the next token | As above: old access tokens are refused and refreshed |
-| Connector password, shared database (`stockroom_connector` on the step-18 branch) | Inside the `HYPERDRIVE` config at Cloudflare; `CONNECTOR_DATABASE_URL` in `.env.step-18` (git-ignored) | Every query the Worker makes for shared-tier companies | 1. `npm run db:connector:step-18` (sets a new random password on Neon and writes it to `.env.step-18`; prints nothing). 2. In your own terminal: `npm run hyperdrive -- update` | The server can't reach the shared database between step 1 and step 2 (about a minute): do it at a quiet time |
-| Connector password, a dedicated company (retail) | Inside `HYPERDRIVE_RETAIL`; `TENANT_CONNECTOR_URL_RETAIL` in `.env.step-18` | That company's queries | `npm run db:connector:retail:step-18`, then `npm run hyperdrive -- update RETAIL` | The same, for that company only |
+| Connector password, shared database (`stockroom_connector` on the step-18 branch) | Inside the `HYPERDRIVE` config at Cloudflare; `CONNECTOR_DATABASE_URL` in `.env.step-18` (git-ignored) | Every query the Worker makes for shared-tier companies | 1. `npm run db:connector:production` (sets a new random password on Neon and writes it to `.env.step-18`; prints nothing). 2. In your own terminal: `npm run hyperdrive:production -- update` | The server can't reach the shared database between step 1 and step 2 (about a minute): do it at a quiet time |
+| Connector password, a dedicated company (retail) | Inside `HYPERDRIVE_RETAIL`; `TENANT_CONNECTOR_URL_RETAIL` in `.env.step-18` | That company's queries | `npm run db:connector:retail:production`, then `npm run hyperdrive:production -- update RETAIL` | The same, for that company only |
 | Owner passwords (`neondb_owner`) of both Neon projects | `DATABASE_URL` and `TENANT_DATABASE_URL_RETAIL` in `.env.step-18`; never at Cloudflare | Migrations, seeding and setting the connector's password (scripts only) | Neon console, the branch, **Roles**, reset the owner's password; paste the new connection string into `.env.step-18` yourself | Nothing: the Worker never uses it |
 | Neon API key | `NEON_API_KEY` in `.env` | The tests making and deleting their throwaway branch | Neon console, **API keys**: create a new key, paste it into `.env`, then revoke the old one | Nothing |
 | Workers AI API token | `.env.workers-ai` | `npm run embed` and the retrieval eval, from your machine | Cloudflare dashboard, **API Tokens**: roll the token, paste the new one into `.env.workers-ai` | Nothing: the Worker uses its `AI` binding, which has no token |
@@ -159,7 +166,7 @@ leaves, and otherwise once a year.
 | A user's refresh token | D1, issued at consent | That user's connection from one client | Remove the person from the company (`remove_member`) or revoke the token (`/api/auth/oauth2/revoke`); they connect again | Their next call is refused |
 
 Not secrets, and fine to commit: account, database, KV, Hyperdrive and
-queue IDs in `cloudflare.config.ts`, and the Worker's URL.
+queue IDs in `cloudflare.config.ts` and `environments.ts`, and the Workers' URLs.
 
 **Still to do.** Webhook secrets are stored in plain text in their Durable
 Object (risk 4). Better Auth 1.7 also has versioned secrets

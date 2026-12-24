@@ -4,7 +4,7 @@
 //
 //   npm run db:connector           -> step-18-dev branch; writes .env, as the
 //                                     local Hyperdrive string `npm run dev` uses
-//   npm run db:connector:step-18   -> step-18 branch; writes .env.step-18, for
+//   npm run db:connector:production   -> step-18 branch; writes .env.step-18, for
 //                                     creating the Hyperdrive config
 //
 // Both connect as the owner role (DATABASE_URL from .env.step-18-dev or
@@ -16,11 +16,11 @@
 //
 //   npm run db:connector:retail           -> .env, the local string for
 //                                            HYPERDRIVE_RETAIL
-//   npm run db:connector:retail:step-18   -> .env.step-18, for its Hyperdrive
-//                                            config (npm run hyperdrive -- create RETAIL)
+//   npm run db:connector:retail:production   -> .env.step-18, for its Hyperdrive
+//                                            config (npm run hyperdrive:production -- create RETAIL)
 //
 // Running it again sets a NEW password, so anything using the old one stops
-// working: after `db:connector:step-18`, run `npm run hyperdrive -- update`.
+// working: after `db:connector:production`, run `npm run hyperdrive:production -- update`.
 
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

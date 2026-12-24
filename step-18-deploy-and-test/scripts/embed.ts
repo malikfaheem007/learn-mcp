@@ -2,7 +2,7 @@
 // descriptions, so the search tools can find them by meaning.
 //
 //   npm run embed -- <org id> --policies wholesale           -> the dev databases (.env.step-18-dev)
-//   npm run embed:step-18 -- <org id> --policies retail      -> the step-18 ones (.env.step-18)
+//   npm run embed:production -- <org id> --policies retail      -> the step-18 ones (.env.step-18)
 //   add --embedder test to use the test embedder instead of bge-m3 (no network)
 //
 // What it does, for that one company:

@@ -3,8 +3,8 @@
 // the server, so it tells you whether an event exists even if a client
 // didn't show it.
 //
-//   npm run events:recent:step-18        the last 10 events in each database
-//   npm run events:recent:step-18 -- 25  the last 25
+//   npm run events:recent:production        the last 10 events in each database
+//   npm run events:recent:production -- 25  the last 25
 //
 // It connects with the owner's connection strings in the git-ignored
 // .env.step-18 (DATABASE_URL and TENANT_DATABASE_URL_<NAME>), which bypass

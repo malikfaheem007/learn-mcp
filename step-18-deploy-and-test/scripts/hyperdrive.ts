@@ -1,17 +1,21 @@
-// Creates or updates a Hyperdrive config: the shared one, which pools the
-// Worker's connections to the step-18 Neon branch, or a dedicated company's.
+// Creates or updates a Hyperdrive config for one environment (plan.md): the
+// shared one, which pools the Worker's connections to that environment's
+// Neon branch, or a dedicated company's.
 //
-//   npm run hyperdrive -- create   once, then put the printed ID in cloudflare.config.ts
-//   npm run hyperdrive -- update   after `npm run db:connector:step-18` set a
-//                                  new password for the connector role
+//   npm run hyperdrive:staging -- create   once, then put the printed ID in
+//                                          environments.ts (staging)
+//   npm run hyperdrive:staging -- update   after `npm run db:connector:staging`
+//                                          set a new password for the connector
 //
-//   npm run hyperdrive -- create RETAIL   a dedicated company's config,
-//   npm run hyperdrive -- update RETAIL   learn-mcp-step-18-retail, for the
-//                                         binding HYPERDRIVE_RETAIL
+//   npm run hyperdrive:staging -- create RETAIL   a dedicated company's config,
+//   npm run hyperdrive:staging -- update RETAIL   learn-mcp-step-18-staging-retail,
+//                                                 for the binding HYPERDRIVE_RETAIL
+//
+// (hyperdrive:production does the same for production, with .env.step-18.)
 //
 // It reads CONNECTOR_DATABASE_URL (or, for a dedicated company,
-// TENANT_CONNECTOR_URL_<NAME>) from the git-ignored .env.step-18 (written by
-// db:connector:step-18 or db:connector:<name>:step-18) and runs cf directly,
+// TENANT_CONNECTOR_URL_<NAME>) from the environment's git-ignored env file
+// (written by db:connector:<env> or db:connector:retail:<env>) and runs cf directly,
 // without a shell, so the password is never typed, pasted or shown. It prints
 // only the ID. Run it yourself, in your own terminal: it uses a password.
 //
@@ -26,14 +30,18 @@
 //   accepts verify-full only with a CA certificate you upload yourself, so
 //   require is what fits a managed database like Neon.)
 
-import { hyperdriveId, runCf } from "./cloudflare.ts";
+import { ENVIRONMENTS } from "../environments.ts";
+import { hyperdriveId, runCf, scriptArgs, targetEnvironment } from "./cloudflare.ts";
 import { CONNECTOR_ROLE } from "./set-connector-password.ts";
 
-export const HYPERDRIVE_NAME = "learn-mcp-step-18";
+// The configs are named after the environment's Worker:
+// learn-mcp-step-18-staging, learn-mcp-step-18-staging-retail, ...
+const environment = targetEnvironment();
+export const HYPERDRIVE_NAME = ENVIRONMENTS[environment].worker;
 
-const [action, tenant] = process.argv.slice(2);
+const [action, tenant] = scriptArgs();
 if ((action !== "create" && action !== "update") || (tenant !== undefined && !/^[A-Z0-9_]{1,40}$/.test(tenant))) {
-  console.error("Usage: npm run hyperdrive -- create | update [NAME of a dedicated company's database, e.g. RETAIL]");
+  console.error("Usage: npm run hyperdrive:staging -- create | update [NAME of a dedicated company's database, e.g. RETAIL]   (or hyperdrive:production)");
   process.exit(1);
 }
 // The shared config, or one dedicated company's.
@@ -42,8 +50,8 @@ const configName = tenant ? `${HYPERDRIVE_NAME}-${tenant.toLowerCase().replaceAl
 const connectorKey = tenant ? `TENANT_CONNECTOR_URL_${tenant}` : "CONNECTOR_DATABASE_URL";
 const connector = process.env[connectorKey];
 if (!connector?.startsWith("postgres")) {
-  const script = tenant ? `db:connector:${tenant.toLowerCase()}:step-18` : "db:connector:step-18";
-  console.error(`${connectorKey} is not set in .env.step-18: run \`npm run ${script}\` first.`);
+  const script = tenant ? `db:connector:${tenant.toLowerCase()}:${environment}` : `db:connector:${environment}`;
+  console.error(`${connectorKey} is not set in the ${environment} env file: run \`npm run ${script}\` first.`);
   process.exit(1);
 }
 
@@ -76,9 +84,9 @@ const args = ["hyperdrive"];
 if (action === "create") {
   args.push("create");
 } else {
-  const id = hyperdriveId(binding);
+  const id = hyperdriveId(binding, environment);
   if (!id) {
-    console.error(`No Hyperdrive ID for ${binding} in cloudflare.config.ts yet: run \`npm run hyperdrive -- create${tenant ? ` ${tenant}` : ""}\` first.`);
+    console.error(`No Hyperdrive ID for ${binding} in environments.ts (${environment}) yet: run \`npm run hyperdrive:${environment} -- create${tenant ? ` ${tenant}` : ""}\` first.`);
     process.exit(1);
   }
   args.push("edit", id);
@@ -98,4 +106,4 @@ if (!/"disabled"\s*:\s*true/.test(output)) {
   process.exit(1);
 }
 console.log(`Hyperdrive config ${configName} ${action}d: ${id} (caching disabled, sslmode require).`);
-if (action === "create") console.log(`Put this ID in cloudflare.config.ts, in the "${binding}" binding.`);
+if (action === "create") console.log(`Put this ID in environments.ts, under ${environment} > hyperdrive > ${binding}.`);

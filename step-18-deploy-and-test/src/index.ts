@@ -3,13 +3,13 @@ import { McpServer, type AuthInfo, type McpRequestContext } from "@modelcontextp
 import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { AUDIT_QUEUE, consumeAuditQueue } from "./audit";
+import { consumeAuditQueue } from "./audit";
 import { createAuth } from "./auth";
 import { guardCalls } from "./call-guard";
 import { registerCompanyTools } from "./company-tools";
 import { verifyRequestState, withToolCall } from "./confirm";
 import { registerDraftTools } from "./draft-tools";
-import { consumeEventQueue, EVENT_QUEUE } from "./event-consumer";
+import { consumeEventQueue } from "./event-consumer";
 import { registerEventDelivery } from "./event-methods";
 import { registerEventTools } from "./event-tools";
 import { registerEvents } from "./events";
@@ -20,6 +20,7 @@ import { registerReportTasks } from "./report-tasks";
 import { registerReportTools } from "./report-tools";
 import { registerSalesTools } from "./sales-tools";
 import { FIRST_SCOPES, methodScopeChallenge, requireToolScopes, SCOPE, STOCKROOM_SCOPES } from "./scopes";
+import { queueRole } from "./queues";
 import { registerSearchTools } from "./search-tools";
 import { stockroomSkills } from "./skills";
 import { isAdmin, resolveTenant, type TenantContext } from "./tenant";
@@ -327,9 +328,12 @@ export default {
   // messages from a queue this Worker consumes (cloudflare.config.ts). No user
   // is waiting and there is no token here: each message says whose work it
   // is, and the consumer checks rights again before it acts.
+  // The queue's name ends in its role (src/queues.ts), so staging's and
+  // production's queues reach the same consumers.
   async queue(batch) {
-    if (batch.queue === EVENT_QUEUE) return consumeEventQueue(batch);
-    if (batch.queue === AUDIT_QUEUE) return consumeAuditQueue(batch);
+    const role = queueRole(batch.queue);
+    if (role === "events") return consumeEventQueue(batch);
+    if (role === "audit") return consumeAuditQueue(batch);
     await consumeImportQueues(batch);
   },
 } satisfies ExportedHandler<Env>;

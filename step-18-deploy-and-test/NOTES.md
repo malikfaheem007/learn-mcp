@@ -28,3 +28,48 @@ Both step-18 databases already had migrations 0001 to 0016 (`npm run db:migrate:
 Checks after the copy: `npm ci`, the typecheck, the architecture check ("6 rules"), the widget and skill builds and the unit suite (10 files, 156 tests) passed. The cross-tenant and cross-user suites (`npx vitest run --maxWorkers=1 --testTimeout=120000 test/tenancy/`) passed: 2 files, 123 of 123 tests, in 24 minutes, on their own throwaway Neon branch, which they deleted. The full suite runs again before the first deploy.
 
 **Neon's limit of 10 branches.** `learn-mcp-2` now has 7 (production and steps 13 to 18), plus one throwaway branch during each test run. Steps 19 and 20 need one each, so staging and production databases for this step can't be more branches of this project: that is for the production plan (prompt 2).
+
+## The production plan (prompt 2)
+
+`plan.md` sets out three environments: dev on my machine, staging (`learn-mcp-step-18-staging`) and production (`learn-mcp-step-18`). Each has its own D1, KV, queues, Workflow, Durable Objects, Hyperdrive, Neon databases and secrets. I approved it on 2026-12-24 with no custom domain: I don't own one, so production stays on workers.dev, and the config is ready for a domain if I get one.
+
+## Environments in the config (prompt 3)
+
+- **One switch on `mode`.** `cloudflare.config.ts` takes `development`, `test`, `staging` and `production`, and any other mode stops with an error (I checked `--mode qa`). The names and IDs of the two deployed environments are in `environments.ts`, and every queue and Workflow name is built from the Worker's name, so no staging binding can point at a production resource.
+- **Queues by their ending.** The queue handler now picks a consumer by the ending of the queue's name (`src/queues.ts`), so the same code consumes `learn-mcp-step-18-audit` and `learn-mcp-step-18-staging-audit`.
+- **Scripts.**
+  - `deploy:staging` and `deploy:production` run `cf deploy --mode <env>`.
+  - `build:staging` and `build:production` run `cf build --mode <env>`, and `deploy:prebuilt` runs `cf deploy --prebuilt` for CI, which deploys exactly the build it made.
+  - The database scripts have `:staging` and `:production` versions; the `:step-18` ones became `:production`.
+- **Staging resources made at Cloudflare:**
+  - D1 `learn-mcp-step-18-staging-auth`;
+  - KV `learn-mcp-step-18-staging-cache`;
+  - six queues `learn-mcp-step-18-staging-{order-imports, order-imports-dlq, events, events-dlq, audit, audit-dlq}`.
+
+  Its two Hyperdrive configs wait for the new Neon project. Until they exist, `cf build --mode staging` stops and names the command that makes them.
+- **No secret committed.**
+  - Secrets stay in git-ignored files (`.dev.vars`, `.env`, `.env.step-18`, `.env.step-18-staging`, `.env.step-18-dev`) and at Cloudflare.
+  - Staging gets its own `BETTER_AUTH_SECRET` and `CONFIRMATION_HMAC_KEY` at its first deploy.
+- **Checks:**
+  - typecheck passed;
+  - the architecture check passed (6 rules);
+  - unit tests passed, 162 of 162, with a new `test/unit/environments.test.ts`;
+  - `cf build --mode production` and `cf deploy --prebuilt --dry-run` passed, and showed the same bindings as before.
+- The integration tests for the queues and the Workflow (`import-consumer`, `report-workflow`, `audit`, `event-delivery`) passed 116 of 118. The 2 failures were both "proxy request failed, cannot connect", a network error to Neon. I ran those 2 tests again on their own and both passed.
+
+### Staging and dev databases
+
+- **The new Neon branches:**
+  - I made a new Neon project, `learn-mcp-step-18-envs`. Its default branch is staging's shared database, and its `dev` branch is dev's.
+  - In `stockroom-tenant-retail-2` I added the branches `step-18-staging` and `step-18-dev`.
+  - The owner strings are in the git-ignored `.env.step-18-staging` and `.env.step-18-dev`.
+- **Migrations:**
+  - `db:migrate:staging` and `db:migrate` applied all 16 migrations to the new shared databases.
+  - The retail branches already had them, because they were made from `step-18`.
+- **Connector passwords:** `db:connector:staging`, `db:connector:retail:staging`, `db:connector` and `db:connector:retail` set a new password for `stockroom_connector` on each branch. Each branch has its own copy of the role, so production's password did not change.
+- **Sign-in database:** `auth:migrate:staging` made the 18 sign-in tables in staging's D1.
+- **Data copied from production:**
+  - The retail branches were made from `step-18`, so they started with its rows: one company's demo data (60 orders, 131 order lines, 8 customers, 11 products and 4 categories).
+  - The plan says each environment starts empty.
+  - Staging and dev can't reach these rows, because their tenant tables send no company to them.
+- **Hyperdrive:** I ran `npm run hyperdrive:staging -- create` and `-- create RETAIL` in my own terminal, because they hold a password. Claude put the two IDs (not secrets) in `environments.ts` under staging. `cf build --mode staging` now builds, and a dry-run deploy lists only staging resources: its own Worker, KV, queues, D1 and both Hyperdrive configs. The typecheck and 162 unit tests pass.

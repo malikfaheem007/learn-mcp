@@ -182,7 +182,7 @@ The fallback and the proof (prompts 5 and 6):
 | **Logs** (`logFailure` in `src/tool-result.ts`) | On failure only: the error's code, table and constraint. No company, no values. | One line per tool call naming the company, the user, the tool, the outcome and the duration. Never the token, the inputs or the result (book 18.12, rule 6). |
 | **Resources and prompts** | None registered in step 6. | Any added later gets the same context through `buildServer`. No resource URI carries a company ID. |
 | **Hyperdrive** | One config, caching off. | One config per database: shared plus each dedicated one, all with caching off (F7). |
-| **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:step-18` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
+| **Scripts** (`scripts/`) | Owner role. Migrations run on one database; the seed sets the company per transaction. | `db:migrate` and `db:migrate:production` run across every tenant database (`scripts/migrate-all.ts`). `tenant:tier` moves a company between tiers. The seed keeps setting the company. |
 | **Events** (step 15) | None. | The outbox row and the queue message carry the envelope. Subscriptions are in the company's `CompanyEvents` object (`org:<orgId>`). The consumer re-checks each subscriber in D1 before it delivers (see Events above). |
 | **Background work** (later steps) | None. | A `TenantEnvelope` (`orgId`, `userId`, `requestId`) on every queue message, Workflow run, task and event, re-checked against D1 before acting. `tenantObjectName(ctx)` names Durable Objects `org:<orgId>:user:<userId>`. Helpers and tests are added now, used from step 11 (the `UserState` object). Queue messages use the envelope since step 12 (see Bulk imports above), and Workflow runs since step 13 (see Sales reports). Audit lines since step 16: the consumer saves them as service `audit-writer`, in each company's own database (see Security hardening above). |
 
@@ -222,7 +222,7 @@ The fallback and the proof (prompts 5 and 6):
 - **This server sends no email.** Everything about invitations follows from that:
   - **No email is sent.** `invite_member` gives the admin a link to pass on.
   - **No address is verified by the server.** Without an email to click, the server can't prove that a person owns an address, so a new account's address is unverified. An invitation is accepted only by a signed-in user whose **verified** address matches it.
-  - **The operator verifies by hand.** After checking with the person, for example on a call, the operator runs `npm run user:verify-email:step-18 -- <address>`.
+  - **The operator verifies by hand.** After checking with the person, for example on a call, the operator runs `npm run user:verify-email:production -- <address>`.
   - **Until then, nobody can accept.** Skipping that check would let whoever registered the address first join the company.
   - **The proper fix** is an email provider for verification links, or SSO (prompt 6), where the company's identity provider vouches for the address.
 - **The settings cache can be a minute stale elsewhere.** Workers KV is eventually consistent. An update deletes the entry where it runs, but another Cloudflare location may serve the old settings for up to about 60 seconds, and never longer than the five-minute expiry. Neon stays the source of truth, and every write goes there.

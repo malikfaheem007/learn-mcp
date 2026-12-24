@@ -5,7 +5,7 @@
 //
 //   npm run tenant:tier -- <org id> dedicated RETAIL   -> HYPERDRIVE_RETAIL
 //   npm run tenant:tier -- <org id> shared
-//   (tenant:tier:step-18 does the same on the step-18 databases)
+//   (tenant:tier:production does the same on the step-18 databases)
 //
 // The next request from that company goes to the new database. This script
 // does NOT copy the company's rows across, so it refuses to move a company

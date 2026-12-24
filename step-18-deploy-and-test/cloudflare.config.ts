@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { bindings, defineConfig, exports, triggers } from "cf/config";
+import { ENVIRONMENTS, type EnvironmentName } from "./environments.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 // Everything Cloudflare needs to know about this Worker: its name, what it may
@@ -9,18 +10,16 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 //
 // No ID in this file is a secret. Never put a connection string or a key here.
 
-const WORKER = "learn-mcp-step-18";
-
-// The Workflow's name at Cloudflare. Names are shared by the whole account, so
-// the step number is in it: a later step's copy must not take over these runs.
-const REPORT_WORKFLOW = `${WORKER}-sales-report`;
-
-// The events queue (step 15) and its dead-letter queue. Queue names are
-// shared by the whole account too, and a queue has one consumer.
-const EVENT_QUEUE = `${WORKER}-events`;
-
-// The audit log (step 16): one message per tool call, saved to Neon in batches.
-const AUDIT_QUEUE = `${WORKER}-audit`;
+// The environments (plan.md, environments.ts):
+//   development  `npm run dev`: on this machine only, every binding local
+//                except Workers AI, and Neon's dev branches through the
+//                connection strings in the git-ignored .env
+//   test         Vitest: local bindings and a throwaway Neon branch
+//   staging      `npm run deploy:staging`: Worker learn-mcp-step-18-staging
+//   production   `npm run deploy:production`: Worker learn-mcp-step-18
+// Each mode returns a complete config (cf doesn't merge environment blocks the
+// way Wrangler did), and every name below comes from the one Worker name, so
+// no staging binding can point at a production resource.
 
 // The connection strings `npm run dev` uses, from the git-ignored .env (written
 // by `npm run db:connector`). Read only in development, so they can never end
@@ -30,10 +29,57 @@ function localConnectionString(binding: string): { connectionString?: string } {
   return { connectionString: process.env[`CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_${binding}`] };
 }
 
-// `mode` is "development" for `cf dev`, "production" for `cf build` and
-// `cf deploy`, and "test" for Vitest.
+// Which environment's resources a mode uses. Development and the tests run
+// everything locally (local D1, KV, queues, Durable Objects and Workflows,
+// whatever their IDs say), so they take production's names and IDs, never its
+// data. A mode that isn't listed stops here, so a typo can never deploy.
+// cf's API commands (secrets, tail) leave the mode undefined: they act on
+// production unless they are given --mode staging.
+function environmentFor(mode: string | undefined): EnvironmentName {
+  switch (mode) {
+    case "staging":
+      return "staging";
+    case "production":
+    case "development":
+    case "test":
+    case undefined:
+      return "production";
+    default:
+      throw new Error(`Unknown mode "${mode}". Use development, test, staging or production (plan.md).`);
+  }
+}
+
+// `mode` is "development" for `cf dev`, "test" for Vitest, and "staging" or
+// "production" for `cf build` and `cf deploy` (production when --mode is left
+// out, so staging is always asked for by name).
 export default defineConfig(({ mode }) => {
   const local = mode === "development";
+  const environment = ENVIRONMENTS[environmentFor(mode)];
+  const WORKER = environment.worker;
+
+  // The Workflow's name at Cloudflare. Names are shared by the whole account,
+  // so the step number (and the environment) is in it: no other Worker may
+  // take over these runs.
+  const REPORT_WORKFLOW = `${WORKER}-sales-report`;
+
+  // The queues. Queue names are shared by the whole account too, and a queue
+  // has one consumer. src/queues.ts tells them apart by what follows the
+  // Worker's name, so the same code consumes staging's and production's.
+  const IMPORT_QUEUE = `${WORKER}-order-imports`; // bulk imports (step 12)
+  const EVENT_QUEUE = `${WORKER}-events`; // events (step 15)
+  const AUDIT_QUEUE = `${WORKER}-audit`; // the audit log (step 16)
+
+  // A Hyperdrive config that hasn't been made yet stops a deploy here, with
+  // the command that makes it, instead of a Worker that can't reach Neon.
+  const hyperdriveId = (binding: keyof typeof environment.hyperdrive): string => {
+    const id = environment.hyperdrive[binding];
+    if (!id && !local && mode !== "test") {
+      const name = binding === "HYPERDRIVE" ? "" : ` ${binding.replace("HYPERDRIVE_", "")}`;
+      throw new Error(`No Hyperdrive ID for ${binding} in environments.ts (${environmentFor(mode)}). Run \`npm run hyperdrive:${environmentFor(mode)} -- create${name}\` first.`);
+    }
+    return id;
+  };
+
   return {
     // The third Cloudflare account, used from step 17 on: the first two are
     // each at the Workers Free limit of 10 Hyperdrive configs, and their
@@ -46,6 +92,10 @@ export default defineConfig(({ mode }) => {
       // The day this step was created. Node.js compatibility is on by default
       // from 2026-08-04, so no nodejs_compat flag is needed.
       compatibilityDate: "2026-12-24",
+      // A custom domain, if the environment has one (environments.ts). cf
+      // deploy attaches it and Cloudflare makes its DNS record and
+      // certificate. None yet: production stays on workers.dev (plan.md).
+      ...(environment.domain && { domains: [environment.domain] }),
       // Workers Logs and traces (step 17, OBSERVABILITY.md). Every request is
       // logged and traced while the server is small: lower the sampling rates
       // once traffic grows. Query strings are removed from logged URLs,
@@ -58,40 +108,41 @@ export default defineConfig(({ mode }) => {
       },
       env: {
         // Business data lives in Neon Postgres, reached ONLY through
-        // Hyperdrive, which keeps warm, pooled connections to the step-18
-        // branch. The Worker holds no connection string. Each config (made by
-        // `npm run hyperdrive -- create`) connects as the least-privilege
+        // Hyperdrive, which keeps warm, pooled connections to this
+        // environment's Neon branch. The Worker holds no connection string.
+        // Each config (made by `npm run hyperdrive:<env> -- create`, its ID
+        // kept in environments.ts) connects as the least-privilege
         // stockroom_connector role, to Neon's direct host, with query caching
         // off.
         //
         // One binding per tenant database (TENANCY.md). HYPERDRIVE is the
         // shared database; HYPERDRIVE_<NAME> is a dedicated company's own Neon
-        // project, made with `npm run hyperdrive -- create <NAME>`. The tenant
+        // project, made with `npm run hyperdrive:<env> -- create <NAME>`. The tenant
         // router (src/db.ts) picks one per request from the tenants table.
         HYPERDRIVE: bindings.hyperdrive({
-          id: "fd55afb20f9d41a1b08e44f1cff023db",
+          id: hyperdriveId("HYPERDRIVE"),
           ...(local && { dev: localConnectionString("HYPERDRIVE") }),
         }),
         // The retail company's own project, stockroom-tenant-retail-2 (the first
         // one reached Neon's free limit of 10 branches at step 16).
         HYPERDRIVE_RETAIL: bindings.hyperdrive({
-          id: "dbe0412c5a684932b0605646df31f37e",
+          id: hyperdriveId("HYPERDRIVE_RETAIL"),
           ...(local && { dev: localConnectionString("HYPERDRIVE_RETAIL") }),
         }),
 
         // A cache, never a source of truth: each company's settings (from Neon)
         // under org:<orgId>:settings, built with tenantKey(). Entries expire
         // after five minutes and are deleted when an admin changes the settings.
-        CACHE: bindings.kv({ id: "4f2f3f1b2bd14b2683fe81e48f04bd38" }),
+        CACHE: bindings.kv({ id: environment.cache }),
 
         // Sign-in data only (users, sessions, companies, members, OAuth clients
         // and tokens), kept by Better Auth. Business data never goes here. Its
         // tables come from migrations/, applied with `npm run auth:migrate`.
-        DB: bindings.d1({ name: `${WORKER}-auth`, id: "fbbc28cf-33f6-42fb-b72a-7d402511807d" }),
+        DB: bindings.d1({ name: `${WORKER}-auth`, id: environment.authDatabase }),
 
         // Background work (step 12): the bulk_import_orders tool sends its
         // messages here. The consumers are under `triggers` below.
-        ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-18-order-imports" }),
+        ORDER_IMPORTS: bindings.queue({ name: IMPORT_QUEUE }),
 
         // Long jobs (step 13): starts and looks up runs of the sales report
         // Workflow, the class under `exports` below. The tools and the tests
@@ -119,7 +170,7 @@ export default defineConfig(({ mode }) => {
 
         // The public address of this Worker. Better Auth uses it as the issuer
         // and to build its links.
-        BETTER_AUTH_URL: bindings.text(local ? "http://localhost:8787" : `https://${WORKER}.learn-mcp-3.workers.dev`),
+        BETTER_AUTH_URL: bindings.text(local ? "http://localhost:8787" : environment.url),
 
         // Signs sessions and tokens. Only its name is here. Its value is set at
         // Cloudflare for the deployed Worker, and in the git-ignored .dev.vars
@@ -165,7 +216,7 @@ export default defineConfig(({ mode }) => {
         // only one consumer, so the step number is in the names: a later step
         // that copied this config would otherwise take this step's messages.
         triggers.queue({
-          name: "learn-mcp-step-18-order-imports",
+          name: IMPORT_QUEUE,
           // One message holds up to 50 rows, so one run of the consumer handles
           // up to 250. Each message is saved and acknowledged on its own.
           maxBatchSize: 5,
@@ -185,14 +236,14 @@ export default defineConfig(({ mode }) => {
           maxConcurrency: 2,
           // Where a message goes when its tries run out. Without this it would
           // be deleted, and its rows would never be accounted for.
-          deadLetterQueue: "learn-mcp-step-18-order-imports-dlq",
+          deadLetterQueue: `${IMPORT_QUEUE}-dlq`,
         }),
         // The dead-letter queue, with a consumer of its own: it marks the
         // message's rows as failed, so the import still finishes. Nothing is
         // behind it: a message that fails here too is deleted after its last
         // try, so it gets more tries, further apart (about 10 minutes).
         triggers.queue({
-          name: "learn-mcp-step-18-order-imports-dlq",
+          name: `${IMPORT_QUEUE}-dlq`,
           maxBatchSize: 5,
           maxBatchTimeout: 5,
           maxRetries: 10,

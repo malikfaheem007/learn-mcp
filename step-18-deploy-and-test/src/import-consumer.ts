@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { forTenant } from "./db";
 import { announceEvents } from "./event-outbox";
 import { giveUpRows, ImportMessage, saveRows, stopImport, type BatchResult } from "./order-imports";
+import { queueRole } from "./queues";
 import { isAdmin, resumeAsService, resumeTenant, serviceActor, type ServiceName } from "./tenant";
 import { logFailure } from "./tool-result";
 
@@ -26,11 +27,15 @@ import { logFailure } from "./tool-result";
 //          import that isn't theirs or was stopped, and a message that isn't
 //          in our format: trying again can't change any of them.
 
+// Production's names. Staging's start with learn-mcp-step-18-staging instead;
+// the consumer goes by the ending (src/queues.ts).
 export const IMPORT_QUEUE = "learn-mcp-step-18-order-imports";
 export const IMPORT_DEAD_LETTER_QUEUE = "learn-mcp-step-18-order-imports-dlq";
 
 export async function consumeImportQueues(batch: MessageBatch<unknown>): Promise<void> {
-  const work = { [IMPORT_QUEUE]: importMessage, [IMPORT_DEAD_LETTER_QUEUE]: giveUpOnMessage }[batch.queue];
+  // By the queue's role, not its full name, so staging's queues work too.
+  const role = queueRole(batch.queue);
+  const work = role === "order-imports" ? importMessage : role === "order-imports-dlq" ? giveUpOnMessage : undefined;
   if (!work) throw new Error(`No consumer for queue ${batch.queue}`);
   // Each message is acknowledged or retried on its own, so one that fails
   // doesn't send the others in its batch round again.

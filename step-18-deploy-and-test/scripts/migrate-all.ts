@@ -3,8 +3,9 @@
 // database gets the same numbered files, so a tool's SQL works the same
 // whichever database its company is in (TENANCY.md).
 //
-//   npm run db:migrate           -> the dev databases   (.env.step-18-dev)
-//   npm run db:migrate:step-18   -> the step-18 ones    (.env.step-18)
+//   npm run db:migrate              -> the dev databases         (.env.step-18-dev)
+//   npm run db:migrate:staging      -> the staging ones          (.env.step-18-staging)
+//   npm run db:migrate:production   -> the production ones       (.env.step-18)
 //
 // Which databases: the owner's connection strings in that git-ignored file.
 //   DATABASE_URL                 the shared database
@@ -94,7 +95,7 @@ if (import.meta.main) {
     // And the deployed Worker needs a binding for each one.
     for (const target of targets.slice(1)) {
       if (!hyperdriveId(target.label)) {
-        console.warn(`Note: cloudflare.config.ts has no ID for the "${target.label}" Hyperdrive binding yet, so the Worker can't reach it.`);
+        console.warn(`Note: environments.ts has no ID for the "${target.label}" Hyperdrive binding yet, so the Worker can't reach it.`);
       }
     }
   } catch (error) {

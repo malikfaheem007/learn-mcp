@@ -2,8 +2,8 @@
 // account you sign in with has sales to ask about.
 //
 //   npm run db:seed -- <your org id>           -> the dev branch (.env.step-18-dev)
-//   npm run db:seed:step-18 -- <your org id>   -> the step-18 branch (.env.step-18)
-//   npm run db:seed:step-18 -- <org id> --database RETAIL
+//   npm run db:seed:production -- <your org id>   -> the step-18 branch (.env.step-18)
+//   npm run db:seed:production -- <org id> --database RETAIL
 //                                               -> a dedicated company's own database
 //                                                  (TENANT_DATABASE_URL_RETAIL)
 //
