@@ -127,9 +127,15 @@ The row passes if:
   - [ ] claude.ai
   - [ ] Claude Desktop
   - [ ] ChatGPT
-- **add_policy_document**: admin, asks to confirm
+- **add_policy_document**: admin. A new document deletes nothing, so the server saves it without asking; replacing one asks first (next row)
   - Type: "Add this to our sales policies, titled Delivery policy: Orders over 50,000 are delivered free within the city. Smaller orders pay 500 for delivery."
-  - Expect: a confirmation first, then saved. Then ask "Do we charge for delivery?" and get an answer citing *Delivery policy*.
+  - Expect: in the first client, saved straight away (at most the client's own "Allow" card). In a later client the document already exists, so this is a replacement and the server asks as in the next row. Then ask "Do we charge for delivery?" and get an answer citing *Delivery policy*.
+  - [ ] claude.ai
+  - [ ] Claude Desktop
+  - [ ] ChatGPT
+- **add_policy_document, replacing**: asks to confirm
+  - Type: "Update our Delivery policy: Orders over 40,000 are delivered free within the city. Smaller orders pay 500 for delivery."
+  - Expect: the server asks me to confirm by typing `delivery-policy`, and says the old rules are deleted. Once typed: "Replaced". Then "Do we charge for delivery?" cites the 40,000 rule.
   - [ ] claude.ai
   - [ ] Claude Desktop
   - [ ] ChatGPT
