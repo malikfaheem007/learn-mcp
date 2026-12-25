@@ -119,7 +119,7 @@ jobs:
       # environments.ts. The output holds bindings, never a secret.
       - name: Build staging
         run: npm run build:staging
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: build-staging
           path: step-18-deploy-and-test/.cloudflare/output
@@ -127,7 +127,7 @@ jobs:
           retention-days: 14
       - name: Build production
         run: npm run build:production
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: build-production
           path: step-18-deploy-and-test/.cloudflare/output
@@ -154,7 +154,7 @@ jobs:
           cache: npm
           cache-dependency-path: step-18-deploy-and-test/package-lock.json
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: build-staging
           path: step-18-deploy-and-test/.cloudflare/output
@@ -205,7 +205,7 @@ jobs:
           cache: npm
           cache-dependency-path: step-18-deploy-and-test/package-lock.json
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: build-production
           path: step-18-deploy-and-test/.cloudflare/output

@@ -134,4 +134,27 @@ It reads no data.
 - In `production`, "Prevent self-review" is off, because I am the only reviewer, and "Allow administrators to bypass" is off, so every production deploy waits for my approval.
 - The token is named `learn-mcp-step-18-ci` and expires on 24 March 2027. I will make a new one before then and update the secret. It has no zone permissions, because I have no domain.
 
+**First CI run (2026-12-24, run 51620372928):**
+
+- Passed:
+  - `checks` (39 s);
+  - `tenant-isolation` (37 min 39 s, every cross-tenant and cross-user test passed);
+  - `build` (23 s);
+  - `deploy-staging` (37 s, with the smoke check).
+- Staging now runs version `de503942`, deployed by CI, so the token's permissions are enough.
+- `release-gate` **failed as it should**: `evals/release-pass.json` didn't exist yet. So `deploy-production` never started.
+- The run warned that `upload-artifact@v4` and `download-artifact@v4` still target Node.js 20. They are now `upload-artifact@v6` and `download-artifact@v7`, the first versions that run on Node.js 24, without v8's new digest rules.
+- The gate's message names `evals/manual-pass.md`, which step 18 didn't have, because step 17's held its results. It now has a blank one: the 30 requests, with how to run them and how to fill `release-pass.json`.
+
 **The first production deploy** of step 18 needs the production Worker's own secrets, so it is done once from my machine with `--secrets-file`, like staging. CI's later production deploys keep those secrets.
+
+## Cross-client test plan (prompt 5)
+
+`TEST-PLAN.md` is a markdown checklist of all 30 tools and the 4 widgets, each with a request to type, the expected tool and result, and a box for claude.ai, Claude Desktop and ChatGPT.
+
+- **The tools by group:** 14 read, 6 write and 8 admin.
+- **Confirmations:** the 6 tools that confirm first are `clear_draft`, `add_policy_document`, `bulk_import_orders`, `approve_report`, `invite_member` and `remove_member`.
+- **Admin scope:** admin tools are expected to be refused with `stockroom:admin` first, and to work after the client reconnects with that scope (step 16).
+- **Member rows:** invite and remove run once, in one client, because they change the company.
+- **Where the ticks go:** each run is ticked in a copy, `test-runs/<environment>-<date>.md`, and checked against `audit_log` and Workers Logs, not screenshots.
+- **When it runs:** on staging before each production release, then on production for `claude.png` and `chatgpt.png`.
