@@ -53,6 +53,8 @@ The row passes if:
 - that refusal is clear;
 - after reconnecting and allowing admin, the same request works.
 
+**ChatGPT can't step up (seen 26 December 2026).** ChatGPT's Reconnect, and even disconnecting and connecting the app again, asks for the same first scopes: the sign-in database shows ChatGPT's tokens with read, write and events only, while claude.ai's carry admin. So in ChatGPT the eight admin tools (`list_company_members`, `update_company_settings`, `update_company_playbook`, `invite_member`, `remove_member`, `add_policy_document`, `bulk_import_orders`, `approve_report`) are refused with 403 every time. Try one admin row in ChatGPT, confirm the 403 in Workers Logs, and mark the other admin rows "ChatGPT: 403, no step-up" instead of ticking them. The server is right to refuse; the gap is the client's.
+
 ## 1. Reading sales (chat 1)
 
 - **get_sales_summary**: sales-chart widget
@@ -276,4 +278,5 @@ Run these once, in **one** client, because an invitation and a removal change th
 
 | Date | Environment and version | claude.ai | Claude Desktop | ChatGPT | Record |
 |---|---|---|---|---|---|
-| | | | | | `test-runs/…` |
+| 24 to 26 December 2026 | staging, version de503942 (deployed by CI) | sections 1 to 6 passed | sections 1 to 5 passed, members list | sections 1 to 5 passed except the 8 admin tools (403, no step-up) | `test-runs/staging-2026-12-24.md` |
+| | production | | | | `test-runs/production-….md` |

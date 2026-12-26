@@ -158,3 +158,28 @@ It reads no data.
 - **Member rows:** invite and remove run once, in one client, because they change the company.
 - **Where the ticks go:** each run is ticked in a copy, `test-runs/<environment>-<date>.md`, and checked against `audit_log` and Workers Logs, not screenshots.
 - **When it runs:** on staging before each production release, then on production for `claude.png` and `chatgpt.png`.
+
+### First run, on staging (24 to 26 December 2026)
+
+Record: `test-runs/staging-2026-12-24.md`. Staging version de503942, deployed by CI. Test user A in one company; test user B (`userb@example.com`) joined and was removed. Claude checked every row against `audit_log` (read-only) and Workers Logs, and checked the database where a row changes data.
+
+| Client | Result |
+|---|---|
+| claude.ai | Sections 1 to 6 passed. The first admin call got 403; after reconnecting, the token carried `stockroom:admin` |
+| Claude Desktop (installed for this run) | Sections 1 to 5 passed, and the member list. It shares claude.ai's connector, so audit_log shows the same client ID |
+| ChatGPT | Every tool passed except the 8 admin tools. ChatGPT never asks for the admin scope, so those are refused with 403 each time |
+
+All 4 widgets showed in all three clients. The order form could call `create_order` from inside the widget in each of them.
+
+**What the run taught me:**
+
+- **ChatGPT has no step-up.** Its Reconnect asks for the same first scopes. So does disconnecting and connecting the app again. The sign-in database shows ChatGPT's tokens with read, write and events only. The server is right to refuse; the gap is the client's (also seen in step 17).
+- **The plan had four wrong expectations, not the server.** I corrected all four in `TEST-PLAN.md`:
+  - a new policy needs no confirmation, only replacing one does;
+  - a member invitation needs no confirmation, only an admin invitation does;
+  - the member list shows members, not pending invitations;
+  - "B's next call is refused" is proven by `test/company.test.ts`, as B has no client.
+- **Later clients need new values.** Otherwise the model sees the setting is already right and writes nothing. That is right, but it tests nothing.
+- **Two findings for REVIEW.md (prompt 6):**
+  - `compare_designs` says "The total is the same in both designs", which stops being true once new orders exist. Claude in Desktop and ChatGPT both caught it.
+  - A report waiting for approval keeps its old figures, and asking again returns it unchanged.
