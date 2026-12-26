@@ -109,12 +109,14 @@ The row passes if:
 - **update_company_settings**: admin
   - Type: "Set our currency to PKR, our financial year to start in July, and count an order as a large sale from 100,000."
   - Expect: saved. Then ask "Which currency are our amounts in?" again and get PKR.
+  - **Each later client changes the values**, or the model sees they are already set and writes nothing (right, but the tool isn't tested): Claude Desktop "Count an order as a large sale from 120,000.", ChatGPT "Count an order as a large sale from 100,000 again."
   - [ ] claude.ai
   - [ ] Claude Desktop
   - [ ] ChatGPT
 - **update_company_playbook**: admin
   - Type: "Our monthly sales target is now 300,000. Please update it."
   - Expect: saved, or "already 300,000". `get_company_settings` then shows `monthly_target`.
+  - **Each later client changes the value** (same reason): Claude Desktop "Our monthly sales target is now 350,000.", ChatGPT "Our monthly sales target is back to 300,000."
   - [ ] claude.ai
   - [ ] Claude Desktop
   - [ ] ChatGPT
