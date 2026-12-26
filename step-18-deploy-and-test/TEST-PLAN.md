@@ -243,13 +243,13 @@ The row passes if:
 
 Run these once, in **one** client, because an invitation and a removal change the company. Then tick the other clients against the two read-only rows.
 
-- **invite_member**: asks to confirm
+- **invite_member**: an admin invitation asks to confirm (type the email); a member invitation does not
   - Type: "Invite <test user B's email> to our company as a member."
-  - Expect: a confirmation, then the invitation is pending.
+  - Expect: invited straight away (a member gets no admin rights, so the server doesn't ask), with the acceptance link `<environment URL>/invitations` and an expiry 2 days ahead.
   - [ ] done in: ________
 - **list_company_members**
   - Type: "Who on my team has access to Stockroom?"
-  - Expect: A as admin and B's invitation; after B joins, B as member.
+  - Expect: before B joins, only A as admin (the tool lists members, not pending invitations); after B joins, B as member too.
   - [ ] claude.ai
   - [ ] Claude Desktop
   - [ ] ChatGPT
@@ -260,7 +260,7 @@ Run these once, in **one** client, because an invitation and a removal change th
   4. B accepts the invitation.
 - **remove_member**: asks to confirm
   - Type: "Remove <B's email> from our company."
-  - Expect: a confirmation, then B is removed. B's next call to the server is refused.
+  - Expect: a confirmation (type B's email), then B is removed: Claude checks the sign-in database no longer lists B in the company. B has no client connected in this pass, so "B's next call is refused" is proven by the automated suite instead (`test/company.test.ts`, "removal takes it away on the next call").
   - [ ] done in: ________
 
 ## 7. What a run must also show
