@@ -9,8 +9,10 @@
 #                                 -> deploy-production (waits for my approval)
 #
 # Built once: the build job runs cf build for each mode and keeps the output.
-# The deploy jobs deploy exactly that output with cf deploy --prebuilt, so
-# production gets the bytes that were tested on staging, not a new build.
+# The deploy jobs deploy exactly that output with --prebuilt, so production
+# gets the bytes that were tested on staging, not a new build. Staging gets it
+# all at once; production as a new version with 10% of the traffic
+# (scripts/rollout.ts, RELEASE.md section 5).
 #
 # Production waits for:
 # - tenant-isolation passing for this commit;
@@ -42,6 +44,9 @@ on:
     paths:
       - "step-18-deploy-and-test/**"
       - ".github/workflows/step-18-ci.yml"
+  # A run by hand (Actions > step-18 ci/cd > Run workflow), for when a push
+  # started none.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -74,7 +79,7 @@ jobs:
 
   tenant-isolation:
     # GitHub doesn't pass secrets to pull requests from forks, so push only.
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # About an hour from GitHub's runner (step 17). If a run is stopped, delete
     # its test-run-* branch in the Neon console.
@@ -104,7 +109,7 @@ jobs:
         run: npx vitest run --maxWorkers=1 --reporter=verbose --testTimeout=120000 test/tenancy/
 
   build:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: checks
     runs-on: ubuntu-latest
     steps:
@@ -209,7 +214,13 @@ jobs:
         with:
           name: build-production
           path: step-18-deploy-and-test/.cloudflare/output
-      - name: Deploy the production build
-        run: npx cf deploy --prebuilt --message "commit ${{ github.sha }}"
+      # Gradual rollout (RELEASE.md, section 5; plan.md, revised 2026-12-27):
+      # the build becomes a new version, tagged v<package.json version>, and
+      # gets 10% of the traffic; the version live now keeps 90%. Going to 100%
+      # (rollout.ts finish) is a second step, from my machine, after watching
+      # RELEASE.md section 7. The first release is one full deploy from my
+      # machine, so this step fails clearly until production has a version.
+      - name: Send 10% of production traffic to this build
+        run: node scripts/rollout.ts start --env=production --percent=10
       - name: Smoke check
         run: npm run smoke:production

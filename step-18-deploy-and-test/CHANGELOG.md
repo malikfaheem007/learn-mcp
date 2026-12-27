@@ -1,0 +1,24 @@
+# Changelog: Stockroom sales assistant (learn-mcp-step-18)
+
+Newest release first. How entries are written: `RELEASE.md`, section 2.
+
+## Unreleased: 1.0.0, the first production release
+
+Commit and Worker version: filled in when released.
+
+**Added**
+- Three environments, dev, staging and production, each with its own D1, Neon databases, Hyperdrive, KV, queues, Workflow and secrets; nothing shared (`plan.md`, `environments.ts`).
+- One `cloudflare.config.ts` that returns a complete config per mode and stops on an unknown mode.
+- CI (`.github/workflows/step-18-ci.yml`): checks and the isolation suites on every push; on `main`, one build deployed to staging, a smoke check, the release gate, then production after my approval.
+- The release gate (`scripts/release-gate.ts`) and the manual tool-choice pass (`evals/manual-pass.md`, `evals/release-pass.json`).
+- The smoke check (`scripts/smoke-check.ts`) and the cross-client test plan (`TEST-PLAN.md`).
+
+**Changed**
+- Queue consumers pick their work by the queue name's ending (`src/queues.ts`), so the same code serves staging's and production's queues.
+- The server and Worker are named `learn-mcp-step-18`.
+
+**Fixed**
+- none
+
+**Data and migrations**
+- No new migration. Production gets the existing D1 and Neon migrations, run from my machine before approval, plus test users A and B and company A's seed data.

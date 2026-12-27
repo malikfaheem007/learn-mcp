@@ -109,7 +109,7 @@ export const COMPARISONS: Record<ComparisonName, Comparison> = {
        WHERE cu.org_id = $1
        GROUP BY cu.city`,
     explanation:
-      "Update anomaly. A customer who moved has rows under both cities in the sheet, so their revenue is split between the old city and the new one, and the old city still shows sales from a customer who has left. In 3NF the city belongs to the customer, so all of a customer's revenue counts where they are now. The total is the same in both designs: only how it is split differs.",
+      "Update anomaly. A customer who moved has rows under both cities in the sheet, so their revenue is split between the old city and the new one, and the old city still shows sales from a customer who has left. In 3NF the city belongs to the customer, so all of a customer's revenue counts where they are now. The sheet is a copy taken when the company moved to the normalized tables, so orders added since then are only in the normalized design: a difference in the overall total comes from those newer orders, not from the anomaly.",
   },
 
   revenue_by_category: {
@@ -131,7 +131,7 @@ export const COMPARISONS: Record<ComparisonName, Comparison> = {
        WHERE i.org_id = $1
        GROUP BY c.name`,
     explanation:
-      "First normal form and update anomaly. Sheet rows that hold several products have a list of categories in one cell, so their revenue lands in a made-up category like 'Grocery, Grocery', and a mistyped category gets revenue of its own. In 3NF every line points at one product and every product at one category, so all revenue lands in a real category. The total is the same in both designs.",
+      "First normal form and update anomaly. Sheet rows that hold several products have a list of categories in one cell, so their revenue lands in a made-up category like 'Grocery, Grocery', and a mistyped category gets revenue of its own. In 3NF every line points at one product and every product at one category, so all revenue lands in a real category. The sheet is a copy taken when the company moved to the normalized tables, so orders added since then are only in the normalized design: a difference in the overall total comes from those newer orders, not from the anomaly.",
   },
 };
 

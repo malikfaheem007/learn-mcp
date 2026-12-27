@@ -114,6 +114,7 @@ domains: ["mcp.<my-domain>"],  // production mode only
    - I approve it in GitHub;
    - CI builds with `--mode production` and deploys the same commit;
    - Cloudflare keeps the previous version for a one-step rollback.
+   - **Revised and approved on 2026-12-27 (prompt 6):** from the second release on, CI uploads the build as a new version tagged `v<package.json version>` and sends it 10% of the traffic (`scripts/rollout.ts start`); going to 100% (`rollout.ts finish`) is a second step after watching the logs, and `rollout.ts rollback` undoes it (`RELEASE.md`, sections 5 to 7). The first release stays one full deploy from my machine with the production secrets, because there is no earlier version to split with.
 
 ## 8. What I do by hand
 
