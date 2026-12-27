@@ -1,0 +1,8 @@
+{
+  "date": "2026-12-27",
+  "stagingVersion": "de503942-654b-4403-b8f8-a74dc8a1bf39",
+  "of": 30,
+  "claude": { "first": 26, "final": 26 },
+  "chatgpt": { "first": 27, "final": 29 },
+  "notes": "Typed by hand into claude.ai (incognito) and ChatGPT (memory and web search off), one new chat per request, against staging. Details in evals/manual-pass.md."
+}
