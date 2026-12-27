@@ -2,9 +2,14 @@
 
 Newest release first. How entries are written: `RELEASE.md`, section 2.
 
-## Unreleased: 1.0.0, the first production release
+## Unreleased
 
-Commit and Worker version: filled in when released.
+**Fixed**
+- `scripts/rollout.ts` runs cf straight through node, so a rollback works on Windows. Found by the practice rollback on staging. Release tooling only; the server is unchanged. REVIEW.md, finding 9.
+
+## 1.0.0, 27 December 2026: the first production release
+
+Commit `4b4399f` (the same source as `b800cd7`), Worker version `65a2be56`, deployed in full from my machine (RELEASE.md, section 5).
 
 **Added**
 - Three environments, dev, staging and production, each with its own D1, Neon databases, Hyperdrive, KV, queues, Workflow and secrets; nothing shared (`plan.md`, `environments.ts`).

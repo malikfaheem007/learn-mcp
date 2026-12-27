@@ -1,6 +1,6 @@
 # Step 18 notes: Deploying and testing
 
-**Live server:** not deployed yet.
+**Live server:** https://learn-mcp-step-18.learn-mcp-3.workers.dev/mcp (production, version `65a2be56`, from commit `4b4399f`). Staging: https://learn-mcp-step-18-staging.learn-mcp-3.workers.dev/mcp
 
 **Project defence:** to be recorded (step 18 ends milestone 5).
 
@@ -183,3 +183,65 @@ All 4 widgets showed in all three clients. The order form could call `create_ord
 - **Two findings for REVIEW.md (prompt 6):**
   - `compare_designs` says "The total is the same in both designs", which stops being true once new orders exist. Claude in Desktop and ChatGPT both caught it.
   - A report waiting for approval keeps its old figures, and asking again returns it unchanged.
+
+## Release checklist, review and the first production release (prompt 6)
+
+- **The release checklist:** `RELEASE.md`. It covers versioning (semver; this is 1.0.0), the changelog (`CHANGELOG.md`), the release gate, a gradual rollout (`scripts/rollout.ts`), rollback, and what to watch in the logs and traces after each release.
+- **The release gate (from `docs/agentic-app-verification.md`):** before production, the oracle comparison and the browser check are rerun on staging, and `VERIFICATION.md` is written for the commit being released. For `b800cd7` (staging version `bf153d48`): oracle 13 of 13, browser 3 of 3.
+- **The review rules:** `REVIEW.md`, which I approved before the review. Every finding is marked blocking, important or minor. The review of 1.0.0 found 9:
+  - 3 blocking (6, 7, 8), all resolved before or with the production deploy;
+  - 4 important (1 fixed in `b800cd7`, 2 and 3 accepted for 1.1.0, 9 fixed after the practice rollback);
+  - 2 minor (accepted).
+- **CI needed one thing first.** GitHub had disabled Actions on my fork, so no run started for the release commit. After I enabled them, run 52078348084 on `b800cd7` passed: checks, build, deploy-staging, tenant isolation (123 of 123) and the release gate. Its deploy-production job waits for approval and was **not** approved, because the first release had to be one full deploy from my machine. `rollout.ts start` needs a version already live to split traffic with.
+
+### The production deploy (27 December 2026)
+
+- **Migrations:** `auth:migrate:production` and `db:migrate:production` had nothing new to apply (16 already applied, on the shared database and the retail one).
+- **The deploy:** `deploy:production` uploaded version `65a2be56` (commit `4b4399f`, the same source as `b800cd7`). Production got its own new `BETTER_AUTH_SECRET` and `CONFIRMATION_HMAC_KEY`, made at random by Node into a `--secrets-file` that was deleted straight after. No secret passed through the chat.
+- **Smoke check:** the first `smoke:production` right after the deploy got a 500, with no Worker log. The rerun a minute later passed. Most likely the new Worker's route wasn't ready everywhere yet, so I wait a minute before the smoke check.
+- **Production data:** production's Neon branch was made from step 17's branch, so it still holds step 17's test companies (9 companies, 546 orders). No production user can reach them, and they stay (plan section 6, revised). Deleting them would be destructive SQL for no gain.
+- **Test users and seed:** A and B signed up. Company A got the seed (60 orders, 131 lines, the same lines as the oracle file) and its policies.
+
+### The test plan in production
+
+Record: `test-runs/production-2026-12-27.md`. Every row was checked in Workers Logs and `audit_log`, not screenshots.
+
+| Client | Result |
+|---|---|
+| claude.ai | Sections 1 to 6 passed (orders SO-1061 to SO-1063; settings, playbook, policy, report approval; B invited and removed) |
+| Claude Desktop | Not run in production (it passed sections 1 to 5 on staging) |
+| ChatGPT | Sections 1 to 3 passed except the admin tools (403, no step-up). Section 4 passed (SO-1065 to SO-1067) except `clear_draft`: after I typed CLEAR, ChatGPT never made the second call with the token. Section 5: the report tools passed and `approve_report` got 403 as expected. Four rows never reached the server |
+
+**What went wrong, and whose fault it was:**
+
+- **The browser:** Chrome reset the workers.dev connection on the production sign-in and in ChatGPT's profile. The fix:
+  - turn secure DNS off for that profile;
+  - run `ipconfig /flushdns`;
+  - clear Chrome's host cache and socket pools;
+  - if that fails, relaunch Chrome with ECH turned off.
+
+  ChatGPT's Stockroom app is in Chrome profile 5, not 7 (`chrome://version` shows it).
+- **The wrong connector:** for the browser check, another learner's staging connector was on in claude.ai and mine was off. I discarded those runs and swapped the toggles.
+- **ChatGPT (client):**
+  - no admin scope;
+  - no second `clear_draft` call;
+  - no call at all for four rows;
+  - `list_orders` picked instead of `list_recent_events`.
+
+  The server refused or asked exactly where it should.
+- **The server:** no fault found. Every call was for company A only.
+
+### Practice rollback, on staging (27 December 2026, 15:33 to 15:34 UTC)
+
+1. `rollout.ts status --env=staging` showed `bf153d48` (b800cd7) live, with `de503942` (b9d9cc1) before it.
+2. `rollout.ts rollback --env=staging` **failed first**: cf 1.1.0 answered "Invalid JSON in --versions". The script passed the JSON as `--versions @file` through `npx` and `cmd.exe` on Windows, and cf refused it even in a dry run. Inline JSON worked. I fixed the script to run cf straight through node, with no shell, and pass the JSON inline (REVIEW.md, finding 9). The typecheck and the architecture check passed after the fix. This is exactly what the practice is for: in a real incident, a broken rollback script would have cost time.
+3. Rollback again: staging went to `de503942` at 100%. `smoke:staging` passed, and Workers Logs showed it served by `de503942`. For a few seconds right after the switch, one request was still served by `bf153d48`: a deployment takes a moment to reach every location.
+4. `rollout.ts to --version=bf153d48… --env=staging` brought staging back. `smoke:staging` passed, and every request after it was served by `bf153d48`.
+
+No secret had changed between the two versions, so the deployment checks didn't block the rollback, and `--bypass-deployment-checks` wasn't needed. The rollback changed code only: no data, D1 or Neon.
+
+## Reflection
+
+- **What I learned:** I learned that a practice rollback on staging before production catches what tests miss. My rollback script had passed the typecheck, but it failed the first time I really used it.
+- **What was hard and how I got past it:** The hard part was ChatGPT not calling some tools, and saying a "system safety check" blocked it. I got past it by checking Workers Logs and audit_log to see who was at fault: the calls never reached the server, so it was the client, not my code.
+- **What I will learn next on my own:** Next I will learn how to automate the browser check with Playwright, so the release gate's level 3 runs without me.

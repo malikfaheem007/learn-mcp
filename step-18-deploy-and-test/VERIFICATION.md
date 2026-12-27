@@ -9,6 +9,10 @@ This file holds the evidence that release 1.0.0 works, at the four levels of [do
   - Version `bf153d48-5dbc-484c-b727-c53c50b99b2f`
   - Deployed by CI run 52078348084 from `b800cd7` at 08:01 UTC on 27 December 2026
   - Runs on the staging Neon branch, D1 and KV. Staging shares no data with development or production (six separate IDs in `environments.ts`)
+- **Released (production):** `https://learn-mcp-step-18.learn-mcp-3.workers.dev/mcp`
+  - Version `65a2be56-7926-48a9-9ac0-8c1ce1f1c093`, deployed in full from my machine on 27 December 2026 from commit `4b4399f`. Its server source is the same as `b800cd7`. In between, only the verification evidence, `scripts/oracle-check.ts`, `REVIEW.md` and `CHANGELOG.md` changed.
+  - `smoke:production` passed. The test plan then ran in production in claude.ai and ChatGPT (`test-runs/production-2026-12-27.md`). The browser check and the oracle were not rerun there: the release gate runs them on staging.
+  - The commits after it change no server file. `scripts/rollout.ts` (REVIEW.md, finding 9) is release tooling, not deployed.
 - **Test users:** two test accounts in test companies, with no real customer data.
   - **User A:** an admin of "Malik Faheem's company". It has the seed orders from December 2025 to November 2026, plus 19 order lines from 20 to 27 December 2026 made during the manual pass.
   - **User B:** an admin of "User B's company", which has no orders, customers or products.

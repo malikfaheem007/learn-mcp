@@ -21,9 +21,9 @@
 // version IDs, tags and messages, never a secret.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ENVIRONMENTS, isEnvironmentName } from "../environments.ts";
 
 interface Deployment {
@@ -48,12 +48,14 @@ if (!isEnvironmentName(env) || !["start", "finish", "rollback", "to", "status"].
 const worker = ENVIRONMENTS[env].worker;
 
 // cf prints a "result_info: ..." line before the JSON body.
-// On Windows npx is a .cmd file, which needs a shell; the shell joins the
-// arguments, so one with a space (the message) is quoted first.
+// cf runs straight through node, with no shell between, so every argument
+// (the message with spaces, the --versions JSON) arrives exactly as written,
+// on Windows too. The practice rollback (27 December) found the old way
+// broken: npx on Windows needs cmd.exe, and cf 1.1.0 read the
+// "--versions @file" form as invalid JSON.
+const CF_BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "cf", "bin", "cf");
 function cf(args: string[]): string {
-  if (process.platform !== "win32") return execFileSync("npx", ["cf", ...args], { encoding: "utf8" });
-  const quoted = args.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
-  return execFileSync(`npx cf ${quoted.join(" ")}`, { encoding: "utf8", shell: "cmd.exe" });
+  return execFileSync(process.execPath, [CF_BIN, ...args], { encoding: "utf8" });
 }
 function cfJson<T>(args: string[]): T {
   const out = cf(args);
@@ -71,15 +73,7 @@ const versions = () =>
 
 function deploy(split: { version_id: string; percentage: number }[], message: string) {
   if (split.reduce((sum, v) => sum + v.percentage, 0) !== 100) throw new Error("the percentages must add up to 100");
-  // The JSON goes in a file: quoting it on a Windows command line is fragile.
-  const dir = mkdtempSync(join(tmpdir(), "rollout-"));
-  try {
-    const file = join(dir, "versions.json");
-    writeFileSync(file, JSON.stringify(split));
-    cf(["workers", "deployments", "create", "--worker", worker, "--strategy", "percentage", "--versions", `@${file}`]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  cf(["workers", "deployments", "create", "--worker", worker, "--strategy", "percentage", "--versions", JSON.stringify(split)]);
   console.log(`${worker}: ${message}`);
   for (const v of split) console.log(`  ${v.version_id}  ${v.percentage}%`);
 }
