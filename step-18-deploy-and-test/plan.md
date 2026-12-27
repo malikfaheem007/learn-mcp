@@ -99,6 +99,7 @@ domains: ["mcp.<my-domain>"],  // production mode only
   5. Test users A and B sign up.
   6. Company A is seeded.
 - **Production gets only the test users and seed data the oracle needs.** Stockroom has no real clients on this server yet.
+- **Revised and approved on 2026-12-27 (prompt 6):** production's Neon branch `step-18` was made from `step-17` when the step was copied, so it already held step 17's test rows (9 companies, 546 orders) and its 16 migrations. They stay. They are fictional, no production user can reach them (production's sign-in database starts with no companies, so no token can name theirs), and the demo company among them is where `db:seed:production` copies company A's sales from. Deleting them would be destructive SQL for no gain.
 
 ## 7. Release flow (prompts 4 and 6, outline only)
 
