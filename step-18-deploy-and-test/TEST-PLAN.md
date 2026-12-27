@@ -279,4 +279,4 @@ Run these once, in **one** client, because an invitation and a removal change th
 | Date | Environment and version | claude.ai | Claude Desktop | ChatGPT | Record |
 |---|---|---|---|---|---|
 | 24 to 26 December 2026 | staging, version de503942 (deployed by CI) | sections 1 to 6 passed | sections 1 to 5 passed, members list | sections 1 to 5 passed except the 8 admin tools (403, no step-up) | `test-runs/staging-2026-12-24.md` |
-| | production | | | | `test-runs/production-….md` |
+| 27 December 2026 | production, version 65a2be56 (commit 4b4399f, deployed from my machine) | sections 1 to 6 passed | not run | sections 1 to 3 passed except the admin tools (403, no step-up); section 4 passed except clear_draft (ChatGPT made no second call); section 5: start_sales_report and get_report_status passed, approve_report 403 as expected, the other four not reached | `test-runs/production-2026-12-27.md` |
