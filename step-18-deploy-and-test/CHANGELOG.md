@@ -18,7 +18,7 @@ Commit and Worker version: filled in when released.
 - The server and Worker are named `learn-mcp-step-18`.
 
 **Fixed**
-- none
+- `compare_designs` no longer says the total is the same in both designs. The flat sheet is a frozen copy, so orders added after it make the totals differ; the explanation now says where a difference comes from (`src/compare-designs.ts`, with a unit test). REVIEW.md, finding 1.
 
 **Data and migrations**
 - No new migration. Production gets the existing D1 and Neon migrations, run from my machine before approval, plus test users A and B and company A's seed data.

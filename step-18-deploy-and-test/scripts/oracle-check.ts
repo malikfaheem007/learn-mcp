@@ -43,6 +43,9 @@ interface Case {
 }
 interface Oracle {
   companies: Record<"A" | "B", string>;
+  // Each environment's test users sign up separately, so a company's name can
+  // differ by server (by host); the questions and answers don't.
+  companiesOn?: Record<string, Record<"A" | "B", string>>;
   companyANames: string[];
   cases: Case[];
 }
@@ -139,7 +142,7 @@ async function checkCompany(user: "A" | "B", client: Client): Promise<void> {
     structuredContent?: { companies?: { name: string; current: boolean }[] };
   };
   const current = result.structuredContent?.companies?.find((c) => c.current)?.name ?? "no company";
-  const expected = oracle.companies[user];
+  const expected = (oracle.companiesOn?.[new URL(SERVER).host] ?? oracle.companies)[user];
   if (current !== expected) {
     console.error(`\nStopped: the token for test user ${user} works in "${current}", not "${expected}".`);
     console.error("Sign out in that browser, or use a different browser for each user, and run the check again. No case was run.");
