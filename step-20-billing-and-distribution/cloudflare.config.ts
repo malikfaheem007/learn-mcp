@@ -189,6 +189,19 @@ export default defineConfig(({ mode }) => {
         // only voids confirmations that are open at that moment.
         CONFIRMATION_HMAC_KEY: bindings.secret(),
 
+        // Stripe, test mode only (step 20, src/stripe.ts): the secret key
+        // (sk_test_...) that creates Checkout sessions, and the signing
+        // secret (whsec_...) of this Worker's webhook endpoint, which proves
+        // a POST to /stripe/webhook came from Stripe. Only their names are
+        // here; the learner sets the values with `npx cf workers secrets
+        // update` in their own terminal, and in .dev.vars for local runs.
+        STRIPE_SECRET_KEY: bindings.secret(),
+        STRIPE_WEBHOOK_SECRET: bindings.secret(),
+
+        // Where billing calls go: "stripe" (Stripe's API, test mode) or
+        // "test" (a made-up Checkout session, no network: the tests).
+        BILLING_API: bindings.text("stripe"),
+
         // Picks the embedder: "workers-ai" (bge-m3, the real model) or "test"
         // (the test embedder: no network, for the tests).
         EMBEDDINGS: bindings.text("workers-ai"),

@@ -40,6 +40,7 @@
     "eval:retrieval": "node scripts/eval-retrieval.ts",
     "eval:product-codes": "node --env-file=.env.step-20 scripts/eval-product-codes.ts",
     "verify:oracle": "node scripts/oracle-check.ts",
+    "stripe:setup": "node scripts/stripe-setup.ts",
     "db:explain": "node scripts/explain-search.ts",
     "events:recent": "npm run events:recent:production --",
     "events:recent:production": "node --env-file=.env.step-20 scripts/recent-events.ts"

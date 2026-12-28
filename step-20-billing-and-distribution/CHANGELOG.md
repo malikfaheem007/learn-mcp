@@ -6,6 +6,12 @@ Newest release first. How entries are written: `RELEASE.md`, section 2.
 
 Commit and Worker version: filled in when released.
 
+**Added**
+- Plans (Free, Pro $29, Team $99) with monthly limits, in `src/plans.ts`, and a public `/plans` page.
+- `upgrade_plan` (owners and admins): a link to Stripe Checkout (test mode), made on the server and recorded against the company. The plan changes only through the webhook.
+- `POST /stripe/webhook`: checks Stripe's signature, finds the company only from the recorded Checkout session, applies each event once and never an older one over a newer one.
+- Migration `0017_billing.sql` (`billing_accounts`, `billing_checkout_sessions`, `billing_events`) and `npm run stripe:setup`.
+
 **Changed**
 - The server is `learn-mcp-step-20`, with its own D1, KV, queues, Workflow, Hyperdrive configs and Neon branches; nothing is shared with step 19.
 

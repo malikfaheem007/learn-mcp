@@ -74,6 +74,8 @@ export const TOOL_SCOPES: Record<string, Scope> = {
   add_policy_document: SCOPE.admin,
   bulk_import_orders: SCOPE.admin,
   approve_report: SCOPE.admin,
+  // Plans and payment (step 20): only owners and admins (the role) may start one.
+  upgrade_plan: SCOPE.admin,
 };
 
 // The MCP methods that aren't tools and need more than stockroom:read. The

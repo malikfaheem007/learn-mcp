@@ -1,3 +1,5 @@
+import { describePlan, PLAN_IDS, PLANS } from "./plans";
+
 // The small pages a person sees while connecting this server from Claude or
 // ChatGPT. Better Auth redirects to them during the OAuth flow:
 //
@@ -319,5 +321,47 @@ export function invitationsPage(): Response {
     }
   }
   show();`,
+  );
+}
+
+// ------------------------------------------------- plans and payment (step 20)
+
+// The public plans page: what each plan costs and allows, and how to
+// upgrade. No checkout here: an upgrade starts from the upgrade_plan tool,
+// which records the session for the signed-in company, so this page needs no
+// sign-in and holds no secret. Everything on it comes from src/plans.ts.
+export function plansPage(): Response {
+  const items = PLAN_IDS.map((id) => `<li>${describePlan(PLANS[id])}.</li>`).join("\n");
+  return page(
+    "Stockroom plans",
+    `<h1>Stockroom plans</h1>
+<ul>
+${items}
+</ul>
+<p class="muted">Limits count per company, per calendar month (UTC), and start again on the 1st. Seeing your own plan and usage never counts.</p>
+<h2>How to upgrade</h2>
+<p>An owner or admin of your company asks Stockroom in Claude or ChatGPT to upgrade (for example "upgrade us to Pro"). Stockroom gives a link to Stripe's secure Checkout page; you pay there, never in the chat, and the plan changes within seconds.</p>
+<p class="muted">This is a bootcamp server: Stripe runs in test mode, and no real card is ever charged.</p>`,
+    "",
+  );
+}
+
+export function billingDonePage(): Response {
+  return page(
+    "Payment received",
+    `<h1>Payment received</h1>
+<p>Thank you. Stripe is confirming your payment with Stockroom, and your company's plan changes within a few seconds.</p>
+<p>You can close this tab and go back to Claude or ChatGPT.</p>`,
+    "",
+  );
+}
+
+export function billingCancelledPage(): Response {
+  return page(
+    "Checkout cancelled",
+    `<h1>Checkout cancelled</h1>
+<p>Nothing was charged and your plan hasn't changed.</p>
+<p>You can close this tab. To try again, ask Stockroom in Claude or ChatGPT to upgrade.</p>`,
+    "",
   );
 }

@@ -62,12 +62,23 @@ function connectionStringFor(database: string): string {
 // requests afterwards, so a setting that outlived the transaction would let
 // the next request run as this company (book lesson 19.9). The company goes
 // in as a parameter ($1), never pasted into the SQL.
+//
+// Step 20 adds the one other thing a transaction may name: the Stripe
+// session or subscription the billing webhook is looking up (billingCompanyOf,
+// below). The tenant is then '', which matches no company.
+interface TransactionSettings {
+  readonly tenant: string;
+  readonly stripeSession?: string;
+  readonly stripeSubscription?: string;
+}
+
 async function inTransaction<T>(
   connectionString: string,
-  orgId: string,
+  orgId: string | TransactionSettings,
   work: (db: Db) => Promise<T>,
   write: boolean,
 ): Promise<T> {
+  const settings: TransactionSettings = typeof orgId === "string" ? { tenant: orgId } : orgId;
   // A new client per call: Hyperdrive does the pooling, close to Neon, so
   // opening one here is cheap and nothing is kept in the Worker between
   // requests (book lesson 17.4).
@@ -86,10 +97,11 @@ async function inTransaction<T>(
   try {
     await client.query(write ? "BEGIN" : "BEGIN READ ONLY");
     try {
-      await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('statement_timeout', $2, true)", [
-        orgId,
-        STATEMENT_TIMEOUT,
-      ]);
+      await client.query(
+        `SELECT set_config('app.tenant_id', $1, true), set_config('app.stripe_session', $2, true),
+                set_config('app.stripe_subscription', $3, true), set_config('statement_timeout', $4, true)`,
+        [settings.tenant, settings.stripeSession ?? "", settings.stripeSubscription ?? "", STATEMENT_TIMEOUT],
+      );
       const result = await work(client);
       await client.query("COMMIT");
       return result;
@@ -159,4 +171,55 @@ export async function forTenant<T>(
       JSON.stringify({ event: "db.transaction", org: ctx.orgId, database: ctx.database, write, outcome, ms: Date.now() - started }),
     );
   }
+}
+
+// ------------------------------------------------------- billing (step 20)
+
+// Runs `work` for one company on the SHARED database, whichever tier the
+// company is on: billing records live there, like the tenants table
+// (0017_billing.sql). The billing tool passes its tenant context; the Stripe
+// webhook passes the company billingCompanyOf found, as the billing-webhook
+// service (src/tenant.ts).
+export async function forBilling<T>(
+  ctx: { readonly orgId: string; readonly actor?: string },
+  work: (db: Db) => Promise<T>,
+  { write = false }: { write?: boolean } = {},
+): Promise<T> {
+  if (!ctx.orgId) throw new Error("forBilling needs a company");
+  const started = Date.now();
+  let outcome = "error";
+  try {
+    const result = await inSpan("db.transaction", { org: ctx.orgId, database: SHARED_DATABASE, write }, () =>
+      inTransaction(connectionStringFor(SHARED_DATABASE), ctx.orgId, work, write),
+    );
+    outcome = "ok";
+    return result;
+  } finally {
+    console.log(
+      JSON.stringify({ event: "db.transaction", org: ctx.orgId, database: SHARED_DATABASE, write, outcome, ms: Date.now() - started, ...(ctx.actor && { actor: ctx.actor }) }),
+    );
+  }
+}
+
+// The Stripe webhook's one lookup: which company a Checkout session (or the
+// subscription it started) was made for. It runs with NO company set, so the
+// company rule hides every row; the webhook_lookup policy shows only the row
+// whose ID this transaction names, read only, and only its org_id comes back.
+// null: not a session this server made (or not one it has linked yet).
+export async function billingCompanyOf(ref: { session: string } | { subscription: string }): Promise<string | null> {
+  const settings: TransactionSettings =
+    "session" in ref ? { tenant: "", stripeSession: ref.session } : { tenant: "", stripeSubscription: ref.subscription };
+  const rows = await inTransaction(
+    connectionStringFor(SHARED_DATABASE),
+    settings,
+    async (db) =>
+      (await db.query<{ org_id: string }>(
+        "session" in ref
+          ? "SELECT org_id FROM billing_checkout_sessions WHERE session_id = $1"
+          : "SELECT org_id FROM billing_checkout_sessions WHERE stripe_subscription_id = $1",
+        ["session" in ref ? ref.session : ref.subscription],
+      )).rows,
+    false,
+  );
+  return rows[0]?.org_id ?? null;
 }

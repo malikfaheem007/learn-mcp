@@ -265,6 +265,8 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       { args: { cursor: "0", limit: 25 }, own: has(isA ? "Corner Store" : "Zebra Traders") },
       { args: {}, own: (r) => notError(r) && ((r.structuredContent?.events ?? []) as unknown[]).length > 0 },
     ],
+    // Each company's admin gets its own Checkout link (BILLING_API=test).
+    upgrade_plan: [{ args: { plan: "pro" }, own: (r) => notError(r) && r.structuredContent?.status === "checkout_created" }],
     // Each company adds a document with the same ID: each must get its own,
     // as a new document, never replacing (or seeing) the other's.
     add_policy_document: [
@@ -289,6 +291,7 @@ const TOOL_NAMES = [
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
   "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders", "get_import_status",
   "start_sales_report", "get_report_status", "approve_report", "generate_sales_report", "list_recent_events",
+  "upgrade_plan",
 ];
 
 describe("1. every tool, as each company, finds nothing of the other", () => {

@@ -118,6 +118,11 @@ export default defineConfig(async () => {
             BETTER_AUTH_URL: "http://localhost",
             // The test embedder (src/test-embedder.ts), not bge-m3.
             EMBEDDINGS: "test",
+            // Billing (step 20): no calls to Stripe, and test-only values that
+            // match no real key's shape. The tests sign webhook events with this one.
+            BILLING_API: "test",
+            STRIPE_SECRET_KEY: "test-only-stripe-key-not-a-secret",
+            STRIPE_WEBHOOK_SECRET: "test-only-webhook-secret-not-a-secret",
             // The owner's string, for fixtures only (test/owner-db.ts).
             TEST_OWNER_DATABASE_URL: branch.connectionString,
             // The same, for the dedicated company's database.

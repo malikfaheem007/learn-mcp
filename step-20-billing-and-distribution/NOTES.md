@@ -156,3 +156,68 @@ All three have row-level security forced (`USING` and `WITH CHECK` on `app.tenan
 ### For a ChatGPT listing (prompt 6)
 
 A plain setting, `BILLING_LINKS` (`on` or `off`). With `off`, the limits stay the same, but the limit message has no upgrade link and `upgrade_plan` isn't registered, as OpenAI's plugin guidelines (section 5.1) require. Step 20's own server keeps `on`.
+
+## Stripe (prompt 3)
+
+### What was built
+
+- **Rules first:** `ARCHITECTURE.md` rule 4 and `scripts/check-architecture.sh` say the two Stripe secrets are read only in `src/stripe.ts`. This went in its own commit, before the code.
+- **Migration `0017_billing.sql`:** `billing_accounts`, `billing_checkout_sessions` and `billing_events`, with forced RLS. The connector may delete nothing, and may change a session only to link its subscription. Applied on both step-20 databases (`npm run db:migrate`: 1 applied, 16 already applied, on each).
+- **`src/plans.ts`:** the three plans from prompt 2, and Stripe lookup keys for Pro and Team.
+- **`src/stripe.ts`:**
+  - creates Checkout sessions through Stripe's REST API with `fetch`, so no new package;
+  - checks the `Stripe-Signature` header: HMAC-SHA256 over `t.payload`, at most 5 minutes old, compared in constant time;
+  - refuses a live key;
+  - `BILLING_API=test` makes a made-up session with no network, for the tests (like `EMBEDDINGS=test`).
+- **`upgrade_plan`** (`src/billing-tools.ts`, scope `stockroom:admin`, role owner or admin):
+  - creates the session on the server;
+  - records its ID against the company in Neon before handing out the link;
+  - returns the link as plain text. The URL-mode elicitation comes in prompt 4;
+  - refuses a company already on that plan, and a move from one paid plan to another (see the gaps).
+- **`POST /stripe/webhook`** (`src/billing.ts`):
+  1. Answers 400 for a bad signature or a body that isn't an event. Nothing is read and nothing changes.
+  2. Finds the company only from our own record of the session (or the subscription it started). Event metadata is never read.
+  3. Then works as that company under RLS, as the service `billing-webhook`: locks the account row, checks the order (`last_event_at`), records the event ID once, and changes the plan.
+  4. Returns 500 if the database fails. Nothing was saved, so Stripe's retry is safe.
+- **Pages:** `/plans` (public, no checkout), `/billing/done` and `/billing/cancelled`.
+- **`npm run stripe:setup`** makes the products and prices, and with `--webhook` the production endpoint. It can be run again safely.
+
+### A change from the prompt 2 design: a policy, not SECURITY DEFINER functions
+
+Prompt 2 planned two `SECURITY DEFINER` functions for the webhook's lookup. Matrix 5 of `test/data-matrix.test.ts` forbids the connector from calling any such function, because it runs as the owner, who bypasses RLS. So the lookup is now a second, **SELECT-only** policy on `billing_checkout_sessions`, `webhook_lookup`:
+
+- It shows a row only to a transaction that names that exact session ID (`app.stripe_session`) or subscription ID (`app.stripe_subscription`).
+- Only `billingCompanyOf` in `src/db.ts` sets those settings, with no company set, and it returns only `org_id`.
+- An unset setting is NULL or `''`, and the CHECKs keep both IDs from ever being `''`, so a normal transaction sees nothing through it.
+- Matrix 1 now expects exactly this one extra policy, and matrix 3h tests that it shows only the named row, read only. `TENANCY.md` ("Billing") records it as the one exception.
+
+### Stripe objects (test mode, account "Stockroom bootcamp"; IDs, not secrets)
+
+| What | ID |
+| --- | --- |
+| Product and price, Pro ($29 a month, `stockroom_pro_monthly`) | `prod_VtR6CLFIgJBKIY`, `price_1UreEJEEWDPRij26ZxjoOKmG` |
+| Product and price, Team ($99 a month, `stockroom_team_monthly`) | `prod_VtR6iYCp1c2sSC`, `price_1UreELEEWDPRij268FH6r3jM` |
+| Webhook endpoint, `https://learn-mcp-step-20.learn-mcp-3.workers.dev/stripe/webhook` | `we_1UreELEEWDPRij26blqZYPon` |
+
+- The endpoint listens to `checkout.session.completed`, `customer.subscription.updated` and `customer.subscription.deleted`.
+- Its signing secret went straight into `.dev.vars`, without being printed.
+- Requests use the Stripe account's default API version. The webhook reads `current_period_end` from either the subscription or its first item, so it works with old and new versions.
+
+### Checks
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | passed |
+| Architecture check | passed, 6 rules (before the code existed it failed, as expected: "no longer finds anything in src/stripe.ts") |
+| `npm run test:unit` | 16 files, 240 tests passed, including the new `test/unit/stripe.test.ts` (signature checks and plans, 10 tests) |
+| `npm run evals -- --check` | 30 cases OK |
+| `npm run stripe:setup` a second time | found both prices, made nothing |
+| Local smoke (`cf dev`, step-20 Neon) | `/plans` 200; bad signature 400; GET `/stripe/webhook` 405; signed events for a session and a subscription that aren't ours, one with another company in its metadata, both answered `unknown_session`; `invoice.paid` answered `ignored_type`; a live-mode event answered `ignored_live` |
+
+The integration tests (the data matrix, cross-tenant and tenant tests, updated for the new tables and `upgrade_plan`) need a throwaway Neon branch. They run in CI after the push, because learn-mcp-2 has room for one test branch at a time.
+
+### Known gaps, for now
+
+- **No move between paid plans from the chat.** Pro to Team needs Stripe's billing portal, and a second Checkout would bill twice, so `upgrade_plan` refuses it.
+- **A subscription event that arrives before its `checkout.session.completed`** finds no linked subscription yet and is answered `unknown_session`. The completed event sets the plan anyway, and later updates find the link.
+- **Two checkouts paid at almost the same time** by two admins would make two subscriptions. The second completed event replaces the first, but the first still bills. The refusal above only covers a company that is already paying.

@@ -5,6 +5,8 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { consumeAuditQueue } from "./audit";
 import { createAuth } from "./auth";
+import { stripeWebhook } from "./billing";
+import { registerBillingTools } from "./billing-tools";
 import { guardCalls } from "./call-guard";
 import { registerCompanyTools } from "./company-tools";
 import { verifyRequestState, withToolCall } from "./confirm";
@@ -16,7 +18,7 @@ import { registerEventTools } from "./event-tools";
 import { registerEvents } from "./events";
 import { consumeImportQueues } from "./import-consumer";
 import { registerImportTools } from "./import-tools";
-import { consentPage, invitationsPage, selectCompanyPage, signInPage } from "./pages";
+import { billingCancelledPage, billingDonePage, consentPage, invitationsPage, plansPage, selectCompanyPage, signInPage } from "./pages";
 import { registerReportTasks } from "./report-tasks";
 import { registerReportTools } from "./report-tools";
 import { registerSalesTools } from "./sales-tools";
@@ -138,6 +140,8 @@ function buildServer(request: McpRequestContext): McpServer {
   registerImportTools(server, ctx);
   registerReportTools(server, ctx);
   registerReportTasks(server, ctx);
+  // Plans and payment (step 20): a Checkout link, never a payment in chat.
+  registerBillingTools(server, ctx);
 
   // The events (step 15): events/list and the capability that tells clients
   // they exist (src/events.ts), then events/poll, events/subscribe and
@@ -229,6 +233,21 @@ export default {
     if (request.method === "GET" && path === "/select-company") return selectCompanyPage();
     if (request.method === "GET" && path === "/consent") return consentPage();
     if (request.method === "GET" && path === "/invitations") return invitationsPage();
+
+    // Plans and payment (step 20). The plans page is public; Stripe's
+    // Checkout sends the payer back to /billing/done or /billing/cancelled.
+    // Neither page changes anything: only the webhook below does.
+    if (request.method === "GET" && path === "/plans") return plansPage();
+    if (request.method === "GET" && path === "/billing/done") return billingDonePage();
+    if (request.method === "GET" && path === "/billing/cancelled") return billingCancelledPage();
+
+    // Stripe's webhook: no token and no user. It is believed only once its
+    // Stripe-Signature checks out (src/stripe.ts), and the company comes
+    // only from our own record of the Checkout session (src/billing.ts).
+    if (path === "/stripe/webhook") {
+      if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+      return stripeWebhook(request);
+    }
 
     // Better Auth: sign-in, OAuth (authorize, token, consent), the signing
     // keys, and the discovery documents clients look for after a 401.

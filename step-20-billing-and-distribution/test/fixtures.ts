@@ -98,8 +98,19 @@ async function seedAudit(db: Client, org: string, userId: string): Promise<void>
 
 // Company a's rows, in the database `db` is connected to (inside the
 // caller's transaction).
+// One company's billing records (step 20): an account on Free, one Checkout
+// session it started and one Stripe event already handled. The IDs are new
+// each run, and only letters and digits, as Stripe's are.
+export async function seedBilling(db: Client, orgId: string): Promise<void> {
+  const id = crypto.randomUUID().replaceAll("-", "");
+  await db.query("INSERT INTO billing_accounts (org_id, plan, status) VALUES ($1, 'free', 'none')", [orgId]);
+  await db.query("INSERT INTO billing_checkout_sessions (session_id, org_id, plan, created_by) VALUES ($1, $2, 'pro', 'fixture')", [`cs_test_${id}`, orgId]);
+  await db.query("INSERT INTO billing_events (event_id, org_id, type, created, outcome) VALUES ($1, $2, 'checkout.session.completed', now(), 'not_paid')", [`evt_${id}`, orgId]);
+}
+
 export async function seedCompanyA(db: Client, a: string): Promise<void> {
   await seedCompany(db, a);
+  await seedBilling(db, a);
   await db.query(
     `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'PKR', 7, 1234.5, 'fixture')`,
     [a],
@@ -124,6 +135,7 @@ export async function seedCompanyB(db: Client, b: string): Promise<void> {
   // The owner has BYPASSRLS on Neon, so this sets the company only to keep
   // the habit: every write says whose row it is.
   await db.query("SELECT set_config('app.tenant_id', $1, true)", [b]);
+  await seedBilling(db, b);
   await db.query(`INSERT INTO categories (org_id, category_id, name) VALUES ($1, 1, 'Zebra Supplies')`, [b]);
   await db.query(
     `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'ZAR', 2, 98765.43, 'fixture')`,

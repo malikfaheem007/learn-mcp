@@ -35,6 +35,11 @@ export default defineConfig({
           CONFIRMATION_HMAC_KEY: "unit-test-only-confirmation-key-not-used-anywhere-else-0123456789",
           BETTER_AUTH_URL: "http://localhost",
           EMBEDDINGS: "test",
+          // Billing (step 20): no calls to Stripe, and test-only values that
+          // match no real key's shape. The tests sign webhook events with this one.
+          BILLING_API: "test",
+          STRIPE_SECRET_KEY: "unit-test-only-stripe-key-not-a-secret",
+          STRIPE_WEBHOOK_SECRET: "unit-test-only-webhook-secret-not-a-secret",
         },
       },
     }),

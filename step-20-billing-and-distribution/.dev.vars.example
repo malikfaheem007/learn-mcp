@@ -11,6 +11,16 @@ BETTER_AUTH_SECRET=replace-with-a-long-random-string
 # Worker gets its own value (`npx cf workers secrets update CONFIRMATION_HMAC_KEY`).
 CONFIRMATION_HMAC_KEY=replace-with-another-long-random-string
 
+# Stripe, TEST MODE ONLY (step 20). Use a bootcamp-only Stripe account, never
+# a live key (the server refuses one). The secret key is under Developers ->
+# API keys in Stripe's dashboard (sk_test_...). `npm run stripe:setup` makes
+# the products and prices, and with --webhook the production webhook endpoint,
+# writing its signing secret (whsec_...) here. The deployed Worker gets both
+# with `npx cf workers secrets update STRIPE_SECRET_KEY` and
+# `... STRIPE_WEBHOOK_SECRET`, run in your own terminal.
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+
 # The Worker's local address is in cloudflare.config.ts, for development only.
 
 # No database connection string here, on purpose: the Worker reaches Neon only

@@ -30,16 +30,21 @@ const B_MEMBER_EMAIL = `zebra-${crypto.randomUUID()}@example.com`;
 
 // The tables the connector can reach, and the five it may write.
 const READABLE = [
-  "public.audit_log", "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
+  "public.audit_log", "public.billing_accounts", "public.billing_checkout_sessions", "public.billing_events", "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
   "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports",
   "staging.flat_sales",
 ];
 // The connector may never delete from these (nor update import_rows), so
 // they have their own write checks below.
-const NO_DELETE_TABLES = ["public.audit_log", "public.company_settings", "public.company_playbook", "public.event_outbox", "public.imports", "public.import_rows", "public.reports"];
+const NO_DELETE_TABLES = ["public.audit_log", "public.billing_accounts", "public.billing_checkout_sessions", "public.billing_events", "public.company_settings", "public.company_playbook", "public.event_outbox", "public.imports", "public.import_rows", "public.reports"];
 const WRITABLE = READABLE.filter((t) => t.startsWith("public.") && !NO_DELETE_TABLES.includes(t));
 // The policy every company table must have, as Postgres prints it.
 const RULE = "(org_id = current_setting('app.tenant_id'::text, true))";
+// The one exception (0017_billing.sql, TENANCY.md): the Stripe webhook's
+// lookup, a second policy on billing_checkout_sessions that only reads, and
+// only the row whose session or subscription the transaction names.
+const WEBHOOK_LOOKUP =
+  "((session_id = current_setting('app.stripe_session'::text, true)) OR (stripe_subscription_id = current_setting('app.stripe_subscription'::text, true)))";
 
 beforeAll(async () => {
   await seedTwoCompanies(A.orgId, B.orgId);
@@ -69,15 +74,19 @@ describe("matrix 1: every company table has the policy", () => {
     // A new table with an org_id column shows up here by itself, and fails
     // until it gets the same policy.
     expect(tables.map((t) => t.t)).toEqual([
-      "public.audit_log", "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
+      "public.audit_log", "public.billing_accounts", "public.billing_checkout_sessions", "public.billing_events",
+      "public.categories", "public.company_playbook", "public.company_settings", "public.customers", "public.event_outbox", "public.import_rows", "public.imports",
       "public.order_items", "public.orders", "public.policy_documents", "public.policy_passages", "public.products", "public.reports", "public.tenants",
       "staging.flat_sales", "staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf",
     ]);
     for (const t of tables) {
       expect({ table: t.t, enabled: t.enabled, forced: t.forced }).toEqual({ table: t.t, enabled: true, forced: true });
       // One permissive policy, for every command and every role, whose
-      // WITH CHECK is the same rule as its USING.
-      expect(t.policies, t.t).toEqual([{ cmd: "ALL", roles: ["public"], qual: RULE, check: RULE }]);
+      // WITH CHECK is the same rule as its USING. billing_checkout_sessions
+      // also has the webhook's read-only lookup, and nothing else.
+      const expected: typeof t.policies = [{ cmd: "ALL", roles: ["public"], qual: RULE, check: RULE }];
+      if (t.t === "public.billing_checkout_sessions") expected.push({ cmd: "SELECT", roles: ["public"], qual: WEBHOOK_LOOKUP, check: null as unknown as string });
+      expect([...t.policies].sort((x, y) => x.cmd.localeCompare(y.cmd)), t.t).toEqual(expected);
     }
   });
 });
@@ -284,6 +293,54 @@ describe("matrix 3g: audit_log as company A", () => {
   });
 });
 
+describe("matrix 3h: billing as company A (step 20)", () => {
+  it("refuses billing rows for B, and moving A's to B", async () => {
+    const id = crypto.randomUUID().replaceAll("-", "");
+    expect((await asAThenUndo("INSERT INTO billing_accounts (org_id) VALUES ($1)", [B.orgId])).error).toContain("row-level security policy");
+    expect(
+      (await asAThenUndo("INSERT INTO billing_checkout_sessions (session_id, org_id, plan, created_by) VALUES ($2, $1, 'pro', 'x')", [B.orgId, `cs_test_${id}`])).error,
+    ).toContain("row-level security policy");
+    expect(
+      (await asAThenUndo("INSERT INTO billing_events (event_id, org_id, type, created, outcome) VALUES ($2, $1, 'x', now(), 'applied')", [B.orgId, `evt_${id}`])).error,
+    ).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE billing_accounts SET org_id = $2 WHERE org_id = $1", [A.orgId, B.orgId])).error).toContain("row-level security policy");
+    expect((await asAThenUndo("UPDATE billing_accounts SET plan = 'team' WHERE org_id = $1", [B.orgId])).rowCount).toBe(0);
+    // Positive control: A's own account is there to change.
+    expect((await asAThenUndo("UPDATE billing_accounts SET plan = 'team' WHERE org_id = $1", [A.orgId])).rowCount).toBe(1);
+  });
+
+  it("lets the connector delete nothing, change a session only to link its subscription, and never change an event", async () => {
+    for (const table of ["billing_accounts", "billing_checkout_sessions", "billing_events"]) {
+      expect((await asAThenUndo(`DELETE FROM ${table} WHERE org_id = $1`, [A.orgId])).error, table).toContain("permission denied");
+    }
+    expect((await asAThenUndo("UPDATE billing_checkout_sessions SET plan = 'team' WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+    expect((await asAThenUndo("UPDATE billing_events SET outcome = 'applied' WHERE org_id = $1", [A.orgId])).error).toContain("permission denied");
+  });
+
+  it("the webhook's lookup shows only the named session, only to read, and nothing when no session is named", async () => {
+    const [own] = await withOwner(async (db) => (await db.query<{ session_id: string }>("SELECT session_id FROM billing_checkout_sessions WHERE org_id = $1", [A.orgId])).rows);
+    const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+    client.on("error", () => undefined);
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      // No company, no session: nothing at all.
+      expect((await client.query("SELECT count(*)::int AS n FROM billing_checkout_sessions")).rows[0].n).toBe(0);
+      // A's session named: that one row, and only its own.
+      await client.query("SELECT set_config('app.stripe_session', $1, true)", [own!.session_id]);
+      const { rows } = await client.query<{ org_id: string }>("SELECT org_id FROM billing_checkout_sessions");
+      expect(rows).toEqual([{ org_id: A.orgId }]);
+      // Still read only: the lookup gives no right to change the row.
+      expect((await client.query("UPDATE billing_checkout_sessions SET completed_at = now()")).rowCount).toBe(0);
+      // And no other billing table opens up.
+      expect((await client.query("SELECT count(*)::int AS n FROM billing_accounts")).rows[0].n).toBe(0);
+    } finally {
+      await client.query("ROLLBACK").catch(() => undefined);
+      await client.end();
+    }
+  });
+});
+
 // --------------------------------------------------------------- 4. tools
 
 // before: a call to make first (submit_draft needs a draft to submit).
@@ -431,6 +488,9 @@ const CALLS: Record<string, Call[]> = {
       own: (r) => JSON.stringify(r).includes(approveArgs.run_id) && !JSON.stringify(r).includes("no report with this ID"),
     },
   ],
+  // A Checkout link for A (BILLING_API=test: no call to Stripe), recorded
+  // against A only; B's sessions are never touched.
+  upgrade_plan: [{ args: { plan: "pro" }, own: (r) => notError(r) && r.structuredContent?.status === "checkout_created" }],
   // B has a document with the same ID: A's call must add A's own, not replace B's.
   add_policy_document: [
     {

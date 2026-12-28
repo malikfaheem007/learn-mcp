@@ -174,6 +174,7 @@ export const SERVICES = {
   "event-delivery": "read a company's new events and post them to the webhooks of people who are still members, checked before each post",
   "event-reminder": "put a company's pending event delivery back on the queue",
   "audit-writer": "append the lines of the company's audit log; reads and changes nothing else",
+  "billing-webhook": "apply a payment event Stripe signed to the plan of the company whose Checkout session it is; reads and changes only that company's billing records",
 } as const;
 export type ServiceName = keyof typeof SERVICES;
 export type ServiceActor = `service:${ServiceName}`;
