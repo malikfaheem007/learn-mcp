@@ -227,3 +227,11 @@ The fallback and the proof (prompts 5 and 6):
   - **The proper fix** is an email provider for verification links, or SSO (prompt 6), where the company's identity provider vouches for the address.
 - **The settings cache can be a minute stale elsewhere.** Workers KV is eventually consistent. An update deletes the entry where it runs, but another Cloudflare location may serve the old settings for up to about 60 seconds, and never longer than the five-minute expiry. Neon stays the source of truth, and every write goes there.
 - **Switching company means reconnecting.** A token never changes company. A person in two companies reconnects and picks the other one; they can't hold two connections to the same server in one Claude or ChatGPT account.
+
+## The dashboard (step 19)
+
+- **The model picks panels, never data.** `show_dashboard` takes a title, a period of months and up to six metrics from a fixed list. No company, user, SQL or free text reaches the database: its input is strict, so an `org_id` is refused as on every tool.
+- **One transaction, one company.** Every panel is filled inside one `forTenant` call for the caller's company, with the same SQL as `answer_business_question`, `get_sales_summary` and `list_orders`, so it works the same on both tiers and under the same row-level security.
+- **The target is the company's own.** `target_progress` reads the caller's own playbook row; a company with no target gets "no target", never another company's.
+- **The screens hold no company data.** The dashboard, draft card and import status widgets are the same HTML for everyone; the data comes only in the caller's own tool result. The import status screen's Check again calls `get_import_status`, a read tool, with the user's own token through the host.
+- **Tests.** `show_dashboard` is in section 1 of `test/tenancy/cross-tenant.test.ts` (every metric, as A on the shared tier and B on its own database, over every month either has) and in matrix 4 of `test/data-matrix.test.ts`; `test/tenant.test.ts` checks it refuses an `org_id` or `user_id`.

@@ -1,3 +1,4 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -20,6 +21,7 @@ import { envelopeOf, type TenantContext } from "./tenant";
 import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
 import { checkWriteLimit } from "./user-state";
+import { WIDGETS } from "./widgets";
 
 // The bulk import tools (step 12). bulk_import_orders is the queue's
 // PRODUCER: it checks the file, records the import, puts the rows on the queue
@@ -133,12 +135,15 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
     },
   );
 
-  server.registerTool(
+  // Shown in the ImportStatus widget (step 19, src/widgets.ts), whose Check
+  // again button calls this same read-only tool, as the signed-in user.
+  registerAppTool(
+    server,
     "get_import_status",
     {
-      title: "Check on an order import",
+      title: "Check on an order import (status screen)",
       description:
-        "Shows how far an import started with bulk_import_orders is: how many orders were saved, how many rows failed and why, how many are still to do, and whether it is finished. Use it after starting an import, and whenever the user asks if their import is done. It shows only imports the signed-in user started. " +
+        "Shows how far an import started with bulk_import_orders is, on a status screen in the chat: how many orders were saved, how many rows failed and why, how many are still to do, and whether it is finished. Use it after starting an import, and whenever the user asks if their import is done. It shows only imports the signed-in user started. " +
         "If status is in_progress, tell the user the numbers so far and wait about 15 seconds before checking again; after a few checks, stop and offer to look later. When it is finished, report the saved and failed counts and the reasons. Failed rows are grouped by reason with a few row numbers each, so say how many there are rather than guessing the rest. It changes nothing.",
       inputSchema: z.strictObject({
         import_id: z.uuid().optional().describe("The import_id from bulk_import_orders. Leave it out for the user's latest import."),
@@ -162,6 +167,7 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
         other_failed_rows: z.number().describe("Failed rows whose reasons aren't in the list."),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: WIDGETS.importStatus.uri } },
     },
     // Not only for admins: someone demoted while their import ran may still
     // see why it stopped.

@@ -1,3 +1,4 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { confirmationArg, ConfirmationNeeded, confirmFirst } from "./confirm";
@@ -9,6 +10,7 @@ import { markdownTable } from "./sales-tools";
 import { envelopeOf, type TenantContext } from "./tenant";
 import { AMOUNTS_RULE, dataText, logFailure, toolError } from "./tool-result";
 import { checkWriteLimit, MAX_DRAFT_LINES, userStateOf, type DraftRefusal } from "./user-state";
+import { WIDGETS } from "./widgets";
 
 // The draft order tools (step 11): add_to_draft, view_draft, clear_draft and
 // submit_draft. A rep builds an order over several messages; the draft lives
@@ -133,14 +135,19 @@ export function registerDraftTools(server: McpServer, ctx: TenantContext): void 
 
   // ------------------------------------------------------------ view_draft
 
-  server.registerTool(
+  // Shown in the DraftCard widget (step 19, src/widgets.ts). The card only
+  // shows the draft: submitting and clearing stay with submit_draft and
+  // clear_draft, which the user confirms.
+  registerAppTool(
+    server,
     "view_draft",
     {
-      title: "View the draft order",
-      description: `Shows your draft order: its customer, date and products with today's list prices and an estimated total, and anything that must be fixed before it can be submitted. Use it when the user asks what is in their order so far, and to show them the draft before submit_draft. ${AMOUNTS_RULE}`,
+      title: "View the draft order (card)",
+      description: `Shows your draft order as a draft card in the chat: its customer, date and products with today's list prices and an estimated total, and anything that must be fixed before it can be submitted. Use it when the user asks what is in their order so far, and to show them the draft before submit_draft. The card only shows the draft; changes go through add_to_draft. ${AMOUNTS_RULE}`,
       inputSchema: z.strictObject({}),
       outputSchema: DraftView,
       annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: WIDGETS.draftCard.uri } },
     },
     async () => {
       try {

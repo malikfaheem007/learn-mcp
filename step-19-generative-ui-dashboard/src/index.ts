@@ -8,6 +8,7 @@ import { createAuth } from "./auth";
 import { guardCalls } from "./call-guard";
 import { registerCompanyTools } from "./company-tools";
 import { verifyRequestState, withToolCall } from "./confirm";
+import { registerDashboardTools } from "./dashboard-tools";
 import { registerDraftTools } from "./draft-tools";
 import { consumeEventQueue } from "./event-consumer";
 import { registerEventDelivery } from "./event-methods";
@@ -130,6 +131,8 @@ function buildServer(request: McpRequestContext): McpServer {
   // The company, sales and search tools all get the same tenant context.
   registerCompanyTools(server, ctx);
   registerSalesTools(server, ctx);
+  // The intent-driven dashboard (step 19).
+  registerDashboardTools(server, ctx);
   registerSearchTools(server, ctx);
   registerDraftTools(server, ctx);
   registerImportTools(server, ctx);

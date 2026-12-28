@@ -150,6 +150,20 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
       { args: { product_id: 77, page_size: 50 }, own: isA ? has('"total_matching":0') : notError },
     ],
     get_sales_summary: ["month", "product", "customer"].map((group_by) => ({ args: { group_by, limit: 25 }, own: notError })),
+    // Every metric, over every month either company has: B's names (Zebra)
+    // and figures must never reach A's dashboard, and A's never B's.
+    show_dashboard: [
+      { metrics: ["revenue", "orders", "target_progress", "top_customers", "top_products", "recent_orders"] },
+      { metrics: ["revenue_by_city", "revenue_by_category", "largest_orders", "slow_products", "lapsed_customers", "price_changes"] },
+      { metrics: ["sales_by_month", "forecast", "units", "avg_order_value"] },
+    ].map(({ metrics }) => ({
+      args: { title: "Isolation", period: { from: "2025-01", to: "2026-12" }, panels: metrics.map((metric) => ({ metric })) },
+      // Positive control: every panel is filled; B's first set shows its own order (Zebra Traders, June 2026).
+      own: (r: ToolResult) =>
+        notError(r) &&
+        ((r.structuredContent?.panels ?? []) as unknown[]).length === metrics.length &&
+        (isA || !metrics.includes("recent_orders") || has("Zebra Traders")(r)),
+    })),
     get_company_settings: [{ args: {}, own: has(isA ? "PKR" : "ZAR") }],
     update_company_settings: [{ args: { fiscal_year_start_month: isA ? 7 : 2 }, own: has(isA ? "PKR" : "ZAR") }],
     update_company_playbook: [{ args: { monthly_target: isA ? 250000 : 98765 }, own: has(isA ? "Mango juice ships" : "Zebra pens") }],
@@ -271,7 +285,7 @@ function callsFor(self: "A" | "B"): Record<string, Call[]> {
 // The tools the suite tries, which must be every tool the server lists.
 const TOOL_NAMES = [
   "list_company_members", "list_my_companies", "describe_schema", "answer_business_question", "compare_designs", "list_orders",
-  "get_sales_summary", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
+  "get_sales_summary", "show_dashboard", "get_company_settings", "update_company_settings", "invite_member", "remove_member", "create_order",
   "search_sales_policy", "find_products", "add_policy_document", "open_order_form", "update_company_playbook",
   "add_to_draft", "view_draft", "submit_draft", "clear_draft", "bulk_import_orders", "get_import_status",
   "start_sales_report", "get_report_status", "approve_report", "generate_sales_report", "list_recent_events",

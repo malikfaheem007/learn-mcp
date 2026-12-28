@@ -50,6 +50,7 @@ export const TOOL_SCOPES: Record<string, Scope> = {
   compare_designs: SCOPE.read,
   list_orders: SCOPE.read,
   get_sales_summary: SCOPE.read,
+  show_dashboard: SCOPE.read,
   open_order_form: SCOPE.read,
   search_sales_policy: SCOPE.read,
   find_products: SCOPE.read,

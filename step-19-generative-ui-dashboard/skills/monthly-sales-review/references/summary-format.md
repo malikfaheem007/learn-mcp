@@ -1,6 +1,6 @@
 # The shape of a monthly sales review
 
-Use this layout for the written part. Keep it to about 150 words: the chart and the table carry the detail.
+Use this layout for the written part. Keep it to about 150 words: the dashboard and the table carry the detail.
 
 ```
 ## <Month YYYY> sales review

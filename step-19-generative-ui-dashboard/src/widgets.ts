@@ -96,6 +96,30 @@ export const WIDGETS = {
       "Shown by generate_sales_report: a progress screen (report view) that follows the report through its stages, then shows the finished report as KPI cards and rankings of the top products and customers. Pick it for a report over many months; for a quick look at the same months the sales chart is faster.",
     parts: ["report-view", "kpi-card", "bar-chart"],
   },
+  dashboard: {
+    name: "dashboard",
+    uri: "ui://stockroom/dashboard.html",
+    title: "Sales dashboard",
+    description:
+      "Shown by show_dashboard: a dashboard of up to six panels for one period, the ones the model chose for the user's question: KPI cards with the change from the period before or progress to the monthly target, bar charts of trends, rankings and a forecast (estimates hatched), and short tables. Pick it for several figures at once, a target or a forecast; for one breakdown on its own the sales chart is enough.",
+    parts: ["kpi-card", "bar-chart", "data-table"],
+  },
+  draftCard: {
+    name: "draft-card",
+    uri: "ui://stockroom/draft-card.html",
+    title: "Draft order card",
+    description:
+      "Shown by view_draft: a card with the user's draft order (customer, date, products with today's list prices, the estimated total) and what must be fixed before it can be submitted. Pick it to show what is in the draft so far; to enter a whole order at once the order form is better.",
+    parts: ["kpi-card", "data-table"],
+  },
+  importStatus: {
+    name: "import-status",
+    uri: "ui://stockroom/import-status.html",
+    title: "Import status",
+    description:
+      "Shown by get_import_status: a status screen (report view) for a bulk order import: saved, failed and remaining rows, why rows failed, and a Check again button while it runs. Pick it to follow an import; for the orders it saved the orders table is better.",
+    parts: ["report-view", "kpi-card", "data-table"],
+  },
 } as const satisfies Record<string, Widget>;
 
 export function registerWidgets(server: McpServer): void {

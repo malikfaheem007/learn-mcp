@@ -16,9 +16,10 @@ import { formatAmount, formatCount } from "../format";
 export const PART_NAMES = ["kpi-card", "data-table", "bar-chart", "form-panel", "report-view"] as const;
 export type PartName = (typeof PART_NAMES)[number];
 
-// How a number is shown. Money comes from the database as a string (so no
-// cents are lost); counts and percents are numbers.
-export type ValueFormat = "money" | "count" | "percent";
+// How a value is shown. Money comes from the database as a string (so no
+// cents are lost); counts and percents are numbers; text (a customer, a date)
+// is shown as it is.
+export type ValueFormat = "money" | "count" | "percent" | "text";
 
 // The props every part takes.
 export interface PartProps {
@@ -41,8 +42,10 @@ const toNumber = (v: unknown): number => {
 //   formatValue("1703715.5", "money", "PKR") -> "PKR 1,703,715.50"
 //   formatValue(1234, "count")               -> "1,234"
 //   formatValue(12.5, "percent")             -> "12.5%"
+//   formatValue("Quetta Grocers", "text")    -> "Quetta Grocers"
 export function formatValue(value: string | number | null | undefined, format: ValueFormat, currency?: string | null): string {
   if (value === null || value === undefined || value === "") return "";
+  if (format === "text") return String(value);
   if (format === "money") {
     const amount = formatAmount(value);
     return currency && /^[A-Z]{3}$/.test(currency) ? `${currency} ${amount}` : amount;

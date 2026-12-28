@@ -127,3 +127,49 @@ The four screens were each drawing their own tables, totals and bars, with their
   - Unit suite: 13 files, 190 tests passed. It includes the new `test/unit/widget-parts.test.ts` (19 tests: number formats, change and target maths, the chart axis, and that every screen is built only from library parts, uses every part, and says when to pick it). The escaping test now checks the 8 library files too.
   - The widget tests over MCP (`widgets`, `widget-*`): 7 files, 75 tests passed on a throwaway Neon branch, which they deleted.
   - Widget sizes stayed about the same (457 to 466 KB each).
+
+## Tools, skill and screens for the ten intents (prompt 4)
+
+**New tool: `show_dashboard`** (`src/dashboard.ts`, `src/dashboard-tools.ts`, screen `widgets/dashboard/`). Read-only, `stockroom:read`. The model gives a title, a period of months (YYYY-MM, at most 24) and 1 to 6 panels, each one metric from a fixed list of 16:
+
+- KPI cards: `revenue`, `orders`, `units`, `avg_order_value` (each against the same number of months just before), `target_progress` (revenue against the playbook's monthly target times the months; "no target" when there is none).
+- Charts: `sales_by_month`, `top_products`, `top_customers`, `revenue_by_city`, `revenue_by_category`, `forecast`.
+- Tables: `largest_orders`, `slow_products`, `lapsed_customers`, `price_changes`, `recent_orders`.
+
+Every panel is filled in one `forTenant` transaction with the SQL the other sales tools already run (`salesSummary`, `runQuestion`, `listOrders`, `readPlaybook`, `readSettings`), so the dashboard and those tools always give the same figures. Rankings and tables show at most 10 rows. Each panel also comes back as one line of text, so ChatGPT or any client without the screen still gets the answer.
+
+**The forecast:** a straight trend line (least squares) through the recorded months up to the period's end (at most 6, starting at the first month with sales; a month with no sales counts as 0), carried 3 months forward, never below 0. It is hatched on the chart and called an estimate in the panel, the note and the text, with its method. With fewer than 3 months of sales it says so and estimates nothing.
+
+**Two changes from the design (prompt 2):**
+
+- A panel is only `{ metric }`, not `{ kind, metric }`: each metric has exactly one kind of panel, so the model can't ask for a shape that makes no sense (a forecast as a KPI card).
+- The dashboard screen calls no tools: everything it shows is in its own result. The one screen that calls back is the import status screen (Check again calls `get_import_status`, a read tool, with the user's own token through the host).
+
+**Screens for existing tools:** `view_draft` shows a draft card (KPI cards for customer, date and estimated total, a table of lines, what must be fixed); it changes nothing, and submitting stays with `submit_draft` and the user's confirmation. `get_import_status` shows a status screen (badge, progress, saved, failed and remaining counts, why rows failed, Check again while it runs). The library gained a `text` format, so a KPI card can show a name or a date.
+
+**Descriptions:** `get_sales_summary` is now for one breakdown and sends "several figures together" to `show_dashboard`; `answer_business_question` and `list_orders` name `show_dashboard` too. The words the screen tests pin ("Shows ...", "bar chart", "list_orders (a table)", "shows no screen") are kept.
+
+**Skill:** `monthly-sales-review` now starts with `show_dashboard` for the review month (revenue, orders, average order value, target progress, top products, top customers), then `list_orders`; `get_sales_summary` for the two months side by side and `answer_business_question` only when the review needs them.
+
+**The ten intents, as built:**
+
+| # | The user asks | Tool calls | Skill | Screens |
+|---|---|---|---|---|
+| 1 | "How did we do last quarter?" | `show_dashboard` (revenue, orders, sales_by_month, top_products) | none | KPI cards against the quarter before, chart, ranking |
+| 2 | "Show me last quarter's sales forecast" | `show_dashboard` (forecast, revenue) | none | chart with 3 hatched estimates, KPI card |
+| 3 | "Are we on track for this month's target?" | `show_dashboard` (target_progress, revenue) | `company-playbook` (optional) | KPI card with progress bar |
+| 4 | "Prepare the November sales review" | `get_company_settings`, `show_dashboard`, `list_orders` | `monthly-sales-review` | dashboard, orders table, written review |
+| 5 | "Biggest customers, and who stopped buying?" | `show_dashboard` (top_customers, lapsed_customers) | none | ranking, table |
+| 6 | "Which products are slow and which are growing?" | `show_dashboard` (top_products, slow_products, price_changes) | none | ranking, 2 tables |
+| 7 | "Quetta Grocers' orders in October" | `list_orders` (customer_id, from, to) | none | orders table |
+| 8 | "Sales by city and by category" | `show_dashboard` (revenue_by_city, revenue_by_category) | none | 2 rankings |
+| 9 | "Enter an order" / "show my draft" | `open_order_form`, or `add_to_draft` then `view_draft` | none | order form, draft card |
+| 10 | "Build the board report" / "how far is my import?" | `generate_sales_report` (a task), `get_import_status` | none | progress screen, import status screen |
+
+**Evals left as they are:** the tool-choice cases that ask for one breakdown or one question (tc-01 to tc-03, tc-06 to tc-08, tc-10) still expect `get_sales_summary` or `answer_business_question`, not `show_dashboard`. The new descriptions say one breakdown stays on the chart or as text, so a model that opens a dashboard for these would be a regression the eval should catch. Prompt 5 adds the dashboard prompts.
+
+- **Checks:**
+  - `npm run build:widgets` built 7 screens (dashboard 463 KB, draft card 458 KB, import status 460 KB, the others 457 to 466 KB). typecheck and the architecture check ("6 rules") passed.
+  - Unit suite: 14 files, 217 tests passed, with the new `test/unit/dashboard.test.ts` (schema limits, months and periods, the forecast maths, the text summary, the screens' readers).
+  - Full suite on a throwaway Neon branch: 64 files, 1,213 of 1,218 tests passed in 81 minutes. The 5 failures were network drops ("Connection terminated unexpectedly", "proxy request failed") in 4 older files (alarm, data-matrix, report-tools, search). Run again on their own, those 4 files passed: 148 of 148. Both runs deleted their test branch; only the step branches are left in learn-mcp-2.
+  - The new `test/dashboard.test.ts` checks the KPI cards against `get_sales_summary`'s totals, the target, the forecast months and estimates, the 10-row tables and the refusals; the cross-tenant suite and the data matrix now call `show_dashboard` as both companies, and company B saw none of company A's figures.

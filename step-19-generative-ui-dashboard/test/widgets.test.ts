@@ -57,6 +57,9 @@ describe("widgets: ui:// resources", () => {
     expect(WIDGETS.salesChart.description).toMatch(/^Shown by get_sales_summary:.*chart/);
     expect(WIDGETS.orderForm.description).toMatch(/^Shown by open_order_form:.*form/);
     expect(WIDGETS.taskStatus.description).toMatch(/^Shown by generate_sales_report:.*progress screen/);
+    expect(WIDGETS.dashboard.description).toMatch(/^Shown by show_dashboard:.*dashboard/);
+    expect(WIDGETS.draftCard.description).toMatch(/^Shown by view_draft:.*card/);
+    expect(WIDGETS.importStatus.description).toMatch(/^Shown by get_import_status:.*status screen/);
   });
 
   it("serves every company the same HTML: the screens hold no company's data", async () => {
@@ -81,6 +84,9 @@ describe("widgets: which tool shows which screen", () => {
     { tool: "get_sales_summary", uri: WIDGETS.salesChart.uri, title: /chart/, screen: /bar chart/, other: /list_orders \(a table\)/ },
     { tool: "open_order_form", uri: WIDGETS.orderForm.uri, title: /form/, screen: /order form/, other: /never call create_order/ },
     { tool: "generate_sales_report", uri: WIDGETS.taskStatus.uri, title: /progress screen/, screen: /progress screen/, other: /use get_sales_summary instead/ },
+    { tool: "show_dashboard", uri: WIDGETS.dashboard.uri, title: /dashboard/, screen: /sales dashboard/, other: /get_sales_summary is enough/ },
+    { tool: "view_draft", uri: WIDGETS.draftCard.uri, title: /card/, screen: /draft card/, other: /add_to_draft/ },
+    { tool: "get_import_status", uri: WIDGETS.importStatus.uri, title: /status screen/, screen: /status screen/, other: /bulk_import_orders/ },
   ];
 
   async function listedTools() {

@@ -1,6 +1,6 @@
 ---
 name: monthly-sales-review
-description: Prepare a monthly sales review for the user's company from Stockroom's live sales data, with a chart, the month's orders and a short written summary with recommendations. Use when the user asks for a monthly sales review, a month-end report, "how did we do last month", or how one month compares with the month before.
+description: Prepare a monthly sales review for the user's company from Stockroom's live sales data, with a dashboard, the month's orders and a short written summary with recommendations. Use when the user asks for a monthly sales review, a month-end report, "how did we do last month", or how one month compares with the month before.
 ---
 
 # Monthly sales review
@@ -15,23 +15,23 @@ A review of one calendar month of the user's company's sales: what was sold, how
 
 ## 2. Gather the figures
 
-Make these calls, with `from` the month's first day and `to` its last day (YYYY-MM-DD) unless a step says otherwise:
+Months are YYYY-MM for `show_dashboard`; dates are YYYY-MM-DD for the other tools (`from` the month's first day, `to` its last).
 
-1. `get_sales_summary` with `group_by: "month"`, `from` the first day of the **month before**, `to` the last day of the review month. This shows a chart of the two months side by side: the comparison the review is built on.
-2. `get_sales_summary` with `group_by: "product"` for the review month: which products earned the most.
-3. `get_sales_summary` with `group_by: "customer"` for the review month: who bought the most.
-4. `list_orders` for the review month: the month's orders as a table the user can page through.
-5. Only if the review needs it, `answer_business_question` for the same month: `price_changes` if a product's revenue moved oddly, `lapsed_customers` if a regular customer is missing, `largest_orders` if one order dominates.
+1. `show_dashboard` for the review month (`period` from and to both the review month), titled "<Month YYYY> sales review", with these panels in this order: `revenue`, `orders`, `avg_order_value`, `target_progress`, `top_products`, `top_customers`. One screen shows the headline figures against the month before (the KPI cards compare with it), progress to the company's monthly target, and who and what drove the month. Its text gives the same figures, panel by panel, for clients without the screen.
+2. `list_orders` for the review month: the month's orders as a table the user can page through.
+3. Only if the review needs it:
+   - `get_sales_summary` with `group_by: "month"`, `from` the first day of the month before, `to` the last day of the review month, if the user wants the two months side by side as a chart;
+   - `answer_business_question` for the same month: `price_changes` if a product's revenue moved oddly, `lapsed_customers` if a regular customer is missing, `largest_orders` if one order dominates.
 
-If the month has no sales, say so plainly after step 1 and stop: don't build a review of nothing.
+If the month has no sales (the dashboard's revenue is 0 and no orders), say so plainly after step 1 and stop: don't build a review of nothing.
 
 ## 3. Check the company's own playbook
 
-If this server also offers the **company-playbook** skill, load it. It holds the company's monthly target, product terms and sign-off steps, set by a company admin. Compare the month's revenue with that target, and end the review with its sign-off steps. If there is no playbook, leave both out and don't invent a target.
+If this server also offers the **company-playbook** skill, load it. It holds the company's monthly target, product terms and sign-off steps, set by a company admin. The dashboard's `target_progress` card already compares the month's revenue with that target; use its figures, and end the review with the sign-off steps. If there is no target (the card says so), leave the target out and don't invent one.
 
 ## 4. Write the review
 
-The chart and the table are on screen (their tools already say not to copy their rows), so write a short review under them, in this order (the shape is in [references/summary-format.md](references/summary-format.md)):
+The dashboard and the table are on screen (their tools already say not to copy their rows), so write a short review under them, in this order (the shape is in [references/summary-format.md](references/summary-format.md)):
 
 - **The month in one line:** revenue, orders and units, and the change from the month before, as an amount and a percentage.
 - **Against the target**, if the playbook has one: above or below, and by how much.

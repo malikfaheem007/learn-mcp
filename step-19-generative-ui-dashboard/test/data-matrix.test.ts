@@ -331,6 +331,15 @@ const CALLS: Record<string, Call[]> = {
     args: { group_by, limit: 25 },
     own: (r) => rows(r).length > 0,
   })),
+  // Every metric: A's own names and figures, and nothing of B's.
+  show_dashboard: [
+    ["revenue", "orders", "units", "avg_order_value", "target_progress", "recent_orders"],
+    ["sales_by_month", "top_products", "top_customers", "revenue_by_city", "revenue_by_category", "forecast"],
+    ["largest_orders", "slow_products", "lapsed_customers", "price_changes"],
+  ].map((metrics) => ({
+    args: { title: "Matrix", period: { from: "2025-01", to: "2026-12" }, panels: metrics.map((metric) => ({ metric })) },
+    own: (r: ToolResult) => notError(r) && ((r.structuredContent?.panels ?? []) as unknown[]).length === metrics.length,
+  })),
   open_order_form: [
     { args: {}, own: (r) => JSON.stringify(r).includes("Mango juice") },
     // IDs only B has: nothing of B's may be filled in.

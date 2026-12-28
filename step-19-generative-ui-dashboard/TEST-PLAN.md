@@ -63,6 +63,12 @@ The row passes if:
   - [ ] claude.ai
   - [ ] Claude Desktop
   - [ ] ChatGPT
+- **show_dashboard**: dashboard widget (step 19)
+  - Type: "How did we do last quarter? Give me a dashboard with the forecast."
+  - Expect: KPI cards with the change from the quarter before, a monthly chart, and a forecast whose last three bars are hatched and called estimates, in the company's currency.
+  - [ ] claude.ai
+  - [ ] Claude Desktop
+  - [ ] ChatGPT
 - **list_orders**: orders-table widget
   - Type: "Show me last week's orders."
   - Expect: a table of orders with date, customer and total. An empty week says so instead of showing an empty table.
