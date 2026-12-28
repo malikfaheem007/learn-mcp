@@ -1,6 +1,6 @@
 # Step 19 notes: Generative UI, an intent-driven sales dashboard
 
-**Live server:** not deployed yet. It will be https://learn-mcp-step-19.learn-mcp-3.workers.dev/mcp
+**Live server:** https://learn-mcp-step-19.learn-mcp-3.workers.dev/mcp (production, version `ad60eada`)
 
 ## Setting up (prompt 1)
 
@@ -217,3 +217,43 @@ Every panel is filled in one `forTenant` transaction with the SQL the other sale
 **Not changed yet:** the descriptions of `answer_business_question` and `show_dashboard`. Changing them now would make the two clients' runs incomparable. Prompt 6 decides whether they should change.
 
 **Test data left in production:** the run started 5 sales reports in the test company (di-10 and di-20 in both clients), all fictional and waiting for approval, and one draft.
+
+## Generative UI or a fixed UI? (prompt 6)
+
+**In short:** generative UI was the right choice for open questions about the numbers, where each manager wants a different mix of figures. A fixed UI is better for jobs done the same way every time: entering an order, a draft, an import, a report for the board, and the monthly review. The approach that worked here is a mix. The model chooses among fixed, tested screens and approved parts, but never draws the screen itself.
+
+### Where generative UI worked well
+
+- **Open questions got a screen that fits them.** The model picked the panels from a list of 16 for 20 different dashboards, and every one had the panels the question needed and the right months, apart from claude.ai's first di-03. "Just the headline numbers" got KPI cards only; "revenue, orders and our best-selling products" got exactly those; "the monthly trend" added the chart. With a fixed screen, the user would have had to find the right page and filters themselves, or a developer would have had to build a page for each mix.
+- **One call instead of many.** Where claude.ai did not use the dashboard, it answered the same question with 3 to 8 calls to `answer_business_question` and `get_sales_summary` (di-07 took 8). In the whole run, `answer_business_question` was called 76 times and `show_dashboard` 20 times. A dashboard answers a two-part question in one call of about 2 seconds (median 1.9 s, at most 3.2 s, from the audit log), and the user sees the figures instead of reading them.
+- **Figures only the dashboard has.** Target progress (di-03) and the forecast (di-05, and ChatGPT's di-04) are only in the dashboard. Without it the model would compute them in the chat, and nothing would check its arithmetic.
+- **It knew when NOT to build a dashboard.** Both clients chose the simple screen in all 16 of the requests that needed one (a chart, the orders table, the form, the draft card, the import status, the report). So the tool descriptions' "for one breakdown, get_sales_summary is enough" worked.
+- **Approved parts kept it safe.** The model chose names from a list; the server filled them inside the company's own transaction, with at most 6 panels and 10 rows each. So a generated screen could not show another company's data, run its own SQL or grow without limit, and the cross-tenant suite tests this. Every dashboard also came with a short text summary for clients that show no widget.
+- **The same screens in both clients.** The widgets use only the standard MCP Apps API, so claude.ai and ChatGPT showed the same dashboard, chart and cards.
+
+### Where a fixed UI would have been better
+
+- **A job done the same way every month: the monthly review.** claude.ai got it right only because the `monthly-sales-review` skill told it which six panels to show. ChatGPT gets no skills over MCP, and its first try started a long report task instead (di-10); only its retry opened the dashboard. A review that changes shape from month to month, or from client to client, can't be compared with last month's. Here a fixed review screen is better: the same panels every time, chosen by the client, not by the model.
+- **The same question, a different screen.** For "who are our biggest customers, and who stopped buying?", ChatGPT showed a dashboard but claude.ai answered in text, both times (di-06). The same happened for products, cities and categories, the forecast and the quarter comparison (di-04, di-07, di-08, di-11). claude.ai built a dashboard for only 6 of the 12 dashboard requests on the first try, and 7 of 12 in the end. A manager who saw a customers screen yesterday expects it again today. Where people need the same view every time, a fixed screen is more predictable than one the model picks.
+- **Entering and changing data.** The order form, the draft card and the confirmations are fixed on purpose. Their fields are checked by the server, and the user knows where everything is. A form generated on each request would be harder to trust and to test.
+- **Progress and reports to share.** The import status and the report's progress screen show the state of a job, which must look the same each time. The board report is shared and compared quarter to quarter, so its fixed layout from `generate_sales_report` is right. A generated layout would change between quarters.
+- **Long lists.** Paging through orders is a table's job; `list_orders` was chosen every time it was needed.
+- **Speed for one figure.** A dashboard takes about 1.9 s against about 1.1 s for one preset question. For a single number in a sentence, text is faster and enough.
+
+### Rule of thumb for Stockroom
+
+| The request | Best screen |
+|---|---|
+| An open question mixing several figures, a target or a forecast | Generative: `show_dashboard` with the panels the question needs |
+| One breakdown (a trend, a ranking) | A fixed screen: the sales chart |
+| A recurring review or a report people compare | A fixed layout: the review's six panels, the report |
+| Entering an order, the draft, an import, a long job | A fixed form or status screen |
+| One number in a sentence | Text |
+
+### What I would change next (not done in this step)
+
+Each of these changes a tool description or a screen, so all 30 tool-choice requests and these 20 would have to be run again in both clients afterwards, in a commit of its own:
+
+1. **Send two-part questions to the dashboard.** `answer_business_question` would say: "for two or more of these questions at once, use `show_dashboard`, which shows them together". This targets claude.ai's five final fails.
+2. **A fixed monthly review.** Add a `monthly_review` preset to `show_dashboard` that always shows the same six panels. Then ChatGPT, which gets no skills, shows the same review as claude.ai, and the skill only explains it.
+3. **Keep the model's choice for open questions.** Nothing else should become fixed. The run showed the chosen panels were right whenever a dashboard was built.
