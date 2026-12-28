@@ -51,3 +51,56 @@ Step 19's own resources, none shared with an earlier step:
 - The unit suite passed: 12 files, 163 tests. Step 18 had 164; the test that staging and production share nothing went with staging.
 - `cf build --mode production` built.
 - The cross-tenant and cross-user suites (`npx vitest run --maxWorkers=1 --testTimeout=120000 test/tenancy/`) passed: 2 files, 123 of 123 tests, in 21 minutes, on their own throwaway Neon branch, which they deleted (`learn-mcp-2` is back to 8 branches). Miniflare printed two "uncaught exception" lines from its local Workflow engine ("Engine was never started", "instance.not_found") at the end. They come from Workflow runs still settling when the suite closed, and no test failed.
+
+## Designing the dashboard (prompt 2)
+
+**The idea: approved parts.** The model never writes HTML or SQL. It picks from a fixed list of parts the server knows (book lesson 20.10), and the server fills each one with the caller's company data. So every widget shows only that company's data, payloads stay small, and the same answer works in Claude and in ChatGPT.
+
+**What step 18 already gave me:** 24 tools, four with widgets (`list_orders` → orders table, `get_sales_summary` → sales chart, `open_order_form` → order form, `generate_sales_report` → task status), ten ready questions in `answer_business_question`, and the `monthly-sales-review`, `company-playbook` and `stockroom-events` skills. **What was missing:** a KPI card, a dashboard that shows several parts together, a forecast, and widgets for `view_draft` and `get_import_status`.
+
+**1. A small widget library (prompt 3)** in `widgets/shared/`, every part with the same kind of props (`title`, `subtitle`, `currency`, ...) and the host's theme:
+
+| Part | Used for |
+|---|---|
+| `KpiCard` | one number, its change from the previous period, progress to a target |
+| `DataTable` | rows of orders, customers or products, with a next page |
+| `BarChart` / `TrendChart` | a monthly trend or a top N; a forecast is drawn dotted and labelled as an estimate |
+| `FormPanel` | the order form |
+| `ReportView` / `StatusBadge` | the state of a report, an import or a task |
+
+The four widgets I have are rebuilt on these parts. Their tools and `ui://` URIs stay the same, so the old tests and evals keep working.
+
+**2. One new tool, `show_dashboard` (prompt 4).** Read-only, with a new `ui://stockroom/dashboard.html` widget. Its input is a title, a period (`from` and `to` as YYYY-MM) and 1 to 6 panels. Each panel is a `kind` (kpi, chart or table) and a `metric` from a fixed list:
+
+- KPI: `revenue`, `orders`, `units`, `avg_order_value`, `target_progress` (the target comes from the company playbook)
+- Chart: `sales_by_month`, `top_products`, `top_customers`, `revenue_by_city`, `revenue_by_category`, `forecast`
+- Table: `largest_orders`, `slow_products`, `lapsed_customers`, `price_changes`, `recent_orders`
+
+The server fills the panels with the functions it already has (`salesSummary`, `runQuestion`, `readPlaybook`, `readSettings`) in one tenant transaction. No company or user ID in the input, no free SQL, at most 10 rows a table. The **forecast** is a straight trend line (least squares) over the last 6 months, projected 1 to 3 months ahead, labelled "estimate" with its method; with fewer than 3 months of data it says it can't forecast yet. Every panel also comes back as one line of text, so a client that shows no widget still gets the answer.
+
+**3. Widgets for two existing tools (prompt 4):** `view_draft` gets a draft card (the draft from the `UserState` Durable Object, as a table with a total), and `get_import_status` gets a status badge.
+
+**Ten intents mapped to tools, skills and widgets:**
+
+| # | The user asks | Tools | Skill | Widgets |
+|---|---|---|---|---|
+| 1 | "How did we do last quarter?" | `show_dashboard` (revenue and orders against the quarter before, `sales_by_month`, `top_products`) | none | 2 KPI cards, trend chart, table |
+| 2 | "Show me last quarter's sales forecast" | `show_dashboard` (`forecast`, `sales_by_month`) | none | trend chart with a dotted estimate, KPI card |
+| 3 | "Are we on track for this month's target?" | `show_dashboard` (`target_progress`, `revenue`) | `company-playbook` | KPI card with a progress bar |
+| 4 | "Prepare the November sales review" | `get_company_settings`, `show_dashboard`, `list_orders` | `monthly-sales-review` (with `company-playbook`) | dashboard, orders table and a written review |
+| 5 | "Who are our biggest customers, and who stopped buying?" | `show_dashboard` (`top_customers`, `lapsed_customers`) | none | bar chart, table |
+| 6 | "Which products are slow and which are growing?" | `show_dashboard` (`top_products`, `slow_products`, `price_changes`) | none | bar chart, 2 tables |
+| 7 | "Show customer X's orders in October" | `list_orders` (customer, from, to) | none | orders table |
+| 8 | "Sales by city and by category" | `show_dashboard` (`revenue_by_city`, `revenue_by_category`) | none | 2 bar charts |
+| 9 | "I want to enter an order" / "show my draft" | `open_order_form`, `view_draft`, `find_products` | none | order form, draft card |
+| 10 | "Build the board report" / "how far is my import?" | `generate_sales_report` (a Task) or `start_sales_report` with `get_report_status`; `get_import_status` | none | report view, status badge |
+
+**How the model chooses:** the tool descriptions say that one question goes to `get_sales_summary` or `answer_business_question`, an overview, "how did we do", a dashboard or a forecast goes to `show_dashboard`, and a list of orders goes to `list_orders`. The `monthly-sales-review` skill is changed to use `show_dashboard` first.
+
+**Governance and tenant isolation:**
+
+- The company comes only from the token (step 7's tenant module), and every panel is filled inside a row-level-security transaction.
+- A drill-down inside a widget calls only read tools, with the user's own token (lesson 20.4).
+- Text from the data (customer and product names) is escaped by React, never inserted as HTML (lesson 20.7).
+- Payload limits: 6 panels, 10 rows each.
+- The `ARCHITECTURE.md` rules don't change: the new tool doesn't import the database driver and goes through the tenant helper. `show_dashboard` joins the cross-tenant suite.
