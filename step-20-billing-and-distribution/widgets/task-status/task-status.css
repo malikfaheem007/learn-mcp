@@ -1,0 +1,20 @@
+/* TaskStatus. The parts' look is in ../shared/ui/parts.css; colours and
+   fonts come from theme.css (the host's tokens). Only what is this widget's
+   own is here: the size question and the "check again" line. */
+
+.ts-confirm {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.ts-confirm p {
+  margin: 0;
+}
+
+.ts-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

@@ -1,0 +1,89 @@
+# Step 20's CI. Step 20, like step 19, deploys one environment, production,
+# from my machine (environments.ts, NOTES.md), so this workflow only checks:
+#
+#   every push and pull request   checks (typecheck, architecture, unit tests,
+#                                 eval files): no secrets
+#   every push                    tenant-isolation (cross-tenant and cross-user
+#                                 suites on their own Neon branch, ~1 hour)
+#
+# No deploy job, so it needs no Cloudflare token. Repository secrets
+# (Settings > Secrets and variables > Actions): NEON_API_KEY and
+# NEON_PROJECT_ID, as in steps 17 and 18, for the test branch.
+
+name: step-20 ci
+
+on:
+  push:
+    paths:
+      - "step-20-billing-and-distribution/**"
+      - ".github/workflows/step-20-ci.yml"
+  pull_request:
+    paths:
+      - "step-20-billing-and-distribution/**"
+      - ".github/workflows/step-20-ci.yml"
+  # A run by hand (Actions > step-20 ci > Run workflow), for when a push
+  # started none.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: step-20-billing-and-distribution
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-20-billing-and-distribution/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Architecture check
+        run: bash scripts/check-architecture.sh
+      - name: Unit tests (no database)
+        run: npm run test:unit
+      - name: Retrieval question set (test embedder)
+        run: npm run eval:retrieval -- --embedder test --check
+      - name: Tool-choice cases are valid (no API call)
+        run: npm run evals -- --check
+
+  tenant-isolation:
+    # GitHub doesn't pass secrets to pull requests from forks, so push only.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # About an hour from GitHub's runner (step 17). If a run is stopped, delete
+    # its test-run-* branch in the Neon console.
+    timeout-minutes: 90
+    concurrency:
+      # Shared by steps 17 to 20: their tests all branch Neon's learn-mcp-2, which
+      # has room for only one throwaway branch beside the step branches.
+      group: neon-learn-mcp-2-test-branch
+      cancel-in-progress: false
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-20-billing-and-distribution/package-lock.json
+      - name: Check the Neon secrets are set
+        run: |
+          if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ]; then
+            echo "::error::Add the repository secrets NEON_API_KEY and NEON_PROJECT_ID (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run build:widgets && npm run build:skills
+      - name: Cross-tenant and cross-user suites (own Neon branch)
+        run: npx vitest run --maxWorkers=1 --reporter=verbose --testTimeout=120000 test/tenancy/
+

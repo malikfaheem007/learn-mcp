@@ -85,7 +85,9 @@ jobs:
     # its test-run-* branch in the Neon console.
     timeout-minutes: 90
     concurrency:
-      group: step-18-tenant-isolation
+      # Shared by steps 17 to 20: their tests all branch Neon's learn-mcp-2, which
+      # has room for only one throwaway branch beside the step branches.
+      group: neon-learn-mcp-2-test-branch
       cancel-in-progress: false
     env:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}

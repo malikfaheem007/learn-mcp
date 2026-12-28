@@ -67,7 +67,9 @@ jobs:
     timeout-minutes: 90
     # One run at a time, so two pushes don't hold two test branches at once.
     concurrency:
-      group: step-17-tenant-isolation
+      # Shared by steps 17 to 20: their tests all branch Neon's learn-mcp-2, which
+      # has room for only one throwaway branch beside the step branches.
+      group: neon-learn-mcp-2-test-branch
       cancel-in-progress: false
     defaults:
       run:
