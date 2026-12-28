@@ -38,6 +38,8 @@ export default defineConfig({
           // Billing (step 20): no calls to Stripe, and test-only values that
           // match no real key's shape. The tests sign webhook events with this one.
           BILLING_API: "test",
+          // Every test company is on Team unless a billing test gives it a plan.
+          DEFAULT_PLAN: "team",
           STRIPE_SECRET_KEY: "unit-test-only-stripe-key-not-a-secret",
           STRIPE_WEBHOOK_SECRET: "unit-test-only-webhook-secret-not-a-secret",
         },

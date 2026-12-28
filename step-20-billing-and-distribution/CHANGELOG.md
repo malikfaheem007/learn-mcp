@@ -11,8 +11,12 @@ Commit and Worker version: filled in when released.
 - `upgrade_plan` (owners and admins): a link to Stripe Checkout (test mode), made on the server and recorded against the company. The plan changes only through the webhook.
 - `POST /stripe/webhook`: checks Stripe's signature, finds the company only from the recorded Checkout session, applies each event once and never an older one over a newer one.
 - Migration `0017_billing.sql` (`billing_accounts`, `billing_checkout_sessions`, `billing_events`) and `npm run stripe:setup`.
+- Monthly usage per company in a `CompanyUsage` Durable Object (`org:<orgId>`), checked on every tool call: at the limit a call is refused with `Plan limit reached (402)` and the `/plans` link, and the audit log says `plan_limit` (migration `0018_audit_plan_limit.sql`).
+- `get_my_plan` and its plan-card screen: the plan, this month's usage and when it starts again. No checkout in it.
+- Reports and imports count their size (report-months, imported rows), and one that uses 25% or more of the monthly limit asks the user first.
 
 **Changed**
+- `upgrade_plan` opens Stripe Checkout with a URL-mode elicitation where the client supports it, and gives the plain link otherwise.
 - The server is `learn-mcp-step-20`, with its own D1, KV, queues, Workflow, Hyperdrive configs and Neon branches; nothing is shared with step 19.
 
 ## 1.1.0, 28 December 2026 (step 19)

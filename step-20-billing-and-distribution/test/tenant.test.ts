@@ -123,6 +123,7 @@ describe("no tool takes a company or a user from its arguments", () => {
     ["generate_sales_report", { from: "2025-01", to: "2025-02" }],
     ["list_recent_events", {}],
     ["upgrade_plan", { plan: "pro" }],
+    ["get_my_plan", {}],
   ])("%s refuses an org_id or user_id that names another company", async (tool, args) => {
     const caller = newIdentity("admin");
     const other = newIdentity("admin");

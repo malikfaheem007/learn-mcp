@@ -20,6 +20,9 @@ import {
 import { envelopeOf, type TenantContext } from "./tenant";
 import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
+import { allowanceOf, chargeWork } from "./billing";
+import { limitMessage } from "./company-usage";
+import { isLargeShare, shareSentence } from "./usage-gate";
 import { checkWriteLimit } from "./user-state";
 import { WIDGETS } from "./widgets";
 
@@ -77,20 +80,38 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
         const rows = readImportFile(csv);
         const sha = await fingerprint(rows);
 
+        // The plan (step 20): one imported row per row. No room: refused
+        // before the user is asked anything.
+        const allowance = await allowanceOf(ctx, "import_rows");
+        if (rows.length > allowance.left) return toolError(limitMessage(ctx, "import_rows", allowance, rows.length));
+        // A large share of the month's rows is said in the same confirmation.
+        const share = isLargeShare(rows.length, allowance) ? ` ${shareSentence("import_rows", rows.length, allowance)}` : "";
+
         // The file is checked; now the user confirms it themselves (step 16),
         // by typing how many orders it has, which shows they saw the count.
         const count = rows.length === 1 ? "1 order" : `${rows.length} orders`;
         const gate = await confirmFirst(extra, ctx, confirmation, {
           tool: "bulk_import_orders",
-          what: `Import ${count} from this file into your company's sales data. Imported orders can't be removed here.`,
+          what: `Import ${count} from this file into your company's sales data. Imported orders can't be removed here.${share}`,
           word: String(rows.length),
           preview: { status: "confirmation_needed", total_rows: rows.length, batches: 0 },
         });
         if (!gate.go) return gate.result;
 
+        // Counted in one step, so two imports at once can't both take the
+        // last of the month's rows.
+        const charged = await chargeWork(ctx, "import_rows", rows.length);
+        if (!charged.ok) return toolError(limitMessage(ctx, "import_rows", charged.spend, rows.length));
+
         // The import is recorded, and committed, BEFORE anything is sent, so
         // the consumer always finds the import a message belongs to.
-        const begun = await forTenant(ctx, (db) => beginImport(db, ctx.orgId, ctx.userId, sha, rows.length), { write: true });
+        const begun = await forTenant(ctx, (db) => beginImport(db, ctx.orgId, ctx.userId, sha, rows.length), { write: true }).catch(async (error: unknown) => {
+          await charged.refund();
+          throw error;
+        });
+        // Only a newly started import uses the plan: the same file again,
+        // another admin's import or picking up an unfinished one doesn't.
+        if (begun.kind !== "started") await charged.refund();
         if (begun.kind === "someone_else") {
           return toolError(
             "Another admin of your company has already imported this same file, or is importing it now, so nothing was sent. Tell the user to check with their colleagues. If some rows are still missing, import only those, in a new file.",
@@ -114,6 +135,8 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
           logFailure("bulk_import_orders send", error);
           // Stopped, so get_import_status doesn't show it as running. If even
           // this fails, sending the file again still picks the import up.
+          // Nothing was imported, so nothing is counted.
+          if (begun.kind === "started") await charged.refund();
           await forTenant(ctx, (db) => stopImport(db, ctx.orgId, begun.importId, ctx.userId, "failed", "The rows couldn't be put on the background queue. Send the same file again to continue."), {
             write: true,
           }).catch((e) => logFailure("bulk_import_orders stop", e));

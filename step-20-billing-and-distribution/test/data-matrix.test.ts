@@ -491,6 +491,8 @@ const CALLS: Record<string, Call[]> = {
   // A Checkout link for A (BILLING_API=test: no call to Stripe), recorded
   // against A only; B's sessions are never touched.
   upgrade_plan: [{ args: { plan: "pro" }, own: (r) => notError(r) && r.structuredContent?.status === "checkout_created" }],
+  // A's own plan and usage, from A's usage object (org:<A>), never B's.
+  get_my_plan: [{ args: {}, own: (r) => notError(r) && typeof r.structuredContent?.plan === "string" }],
   // B has a document with the same ID: A's call must add A's own, not replace B's.
   add_policy_document: [
     {

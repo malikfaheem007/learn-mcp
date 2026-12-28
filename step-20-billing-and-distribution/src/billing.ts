@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { companyUsageOf, defaultPlan, usageMonth, type Spend, type UsageKind } from "./company-usage";
 import { billingCompanyOf, forBilling, type Db } from "./db";
 import { requireAdmin } from "./members";
 import { PAID_STATUSES, planOfLookupKey, PLANS, type PaidPlanId, type PlanId } from "./plans";
@@ -48,6 +49,29 @@ async function accountOf(db: Db, orgId: string, { lock = false } = {}): Promise<
 // The caller's company's plan, as the database has it now. No row: Free.
 export async function readPlan(ctx: Pick<TenantContext, "orgId">): Promise<BillingAccount> {
   return forBilling({ orgId: ctx.orgId }, (db) => accountOf(db, ctx.orgId));
+}
+
+// ------------------------------------------------------- the plan's copy
+
+// The plan from Neon, copied into the company's object. Used when the copy
+// is missing or old, and by get_my_plan, which always shows Neon's answer.
+// A company that has never paid (no Stripe status) is on the default plan,
+// Free when deployed (src/company-usage.ts).
+export async function refreshPlan(ctx: Pick<TenantContext, "orgId">): Promise<{ plan: PlanId; account: BillingAccount }> {
+  const account = await readPlan(ctx);
+  const plan = account.status === "none" ? defaultPlan() : account.plan;
+  await companyUsageOf(ctx).setPlan(plan, account.last_event_at ? account.last_event_at.getTime() : 0);
+  return { plan, account };
+}
+
+// Counts usage for the caller's company, reading the plan from Neon first if
+// the object's copy is missing or old.
+export async function spendUsage(ctx: Pick<TenantContext, "orgId">, kind: UsageKind, units: number): Promise<Spend> {
+  const usage = companyUsageOf(ctx);
+  const first = await usage.spend(kind, units);
+  if (first.status !== "plan_unknown") return first;
+  await refreshPlan(ctx);
+  return usage.spend(kind, units);
 }
 
 // --------------------------------------------------------- starting a checkout
@@ -213,6 +237,7 @@ export async function applyStripeEvent(event: StripeEvent): Promise<{ outcome: W
 
   // 2. Then everything as that company, under row-level security, as the
   //    billing-webhook service: no person is behind this request.
+  let newPlan: PlanId | null = null;
   const outcome = await forBilling(
     { orgId, actor: serviceActor("billing-webhook") },
     async (db): Promise<WebhookOutcome> => {
@@ -244,10 +269,21 @@ export async function applyStripeEvent(event: StripeEvent): Promise<{ outcome: W
           [CheckoutCompleted.parse(object).id, change.subscription, orgId],
         );
       }
+      newPlan = change.plan;
       return "applied";
     },
     { write: true },
   );
+  // 3. Once it is committed, the company's usage object gets the new plan
+  //    at once, so an upgrade works on the very next call. If this fails,
+  //    the object reads Neon again within 10 minutes anyway.
+  if (newPlan) {
+    try {
+      await companyUsageOf({ orgId }).setPlan(newPlan, handled.created * 1000);
+    } catch (error) {
+      logFailure("billing plan push", error);
+    }
+  }
   return { outcome, orgId };
 }
 
@@ -293,3 +329,50 @@ export async function stripeWebhook(request: Request): Promise<Response> {
 }
 
 export { StripeError };
+
+// ------------------------------------------------ work counted by its size
+
+// What is left of one kind of usage this month, for the caller's company.
+export interface Allowance {
+  readonly plan: PlanId;
+  readonly limit: number;
+  readonly used: number;
+  readonly left: number;
+}
+
+export async function allowanceOf(ctx: Pick<TenantContext, "orgId">, kind: UsageKind): Promise<Allowance> {
+  const usage = companyUsageOf(ctx);
+  let snapshot = await usage.snapshot();
+  if (!snapshot.plan) {
+    await refreshPlan(ctx);
+    snapshot = await usage.snapshot();
+  }
+  const plan = snapshot.plan ?? defaultPlan();
+  const limit = PLANS[plan].limits[kind];
+  const used = snapshot.used[kind];
+  return { plan, limit, used, left: Math.max(0, limit - used) };
+}
+
+// Counts `units` for work that is about to start. On success, `refund` gives
+// them back if the work then doesn't start after all (a report that was
+// already running, a file already imported).
+export async function chargeWork(
+  ctx: Pick<TenantContext, "orgId">,
+  kind: UsageKind,
+  units: number,
+): Promise<{ ok: true; refund: () => Promise<void> } | { ok: false; spend: Extract<Spend, { status: "limit" }> }> {
+  const month = usageMonth();
+  const spend = await spendUsage(ctx, kind, units);
+  if (spend.status === "limit") return { ok: false, spend };
+  if (spend.status !== "ok") throw new Error("plan still unknown after a refresh");
+  return {
+    ok: true,
+    refund: async () => {
+      try {
+        await companyUsageOf(ctx).refund(kind, units, month);
+      } catch (error) {
+        logFailure("usage refund", error);
+      }
+    },
+  };
+}

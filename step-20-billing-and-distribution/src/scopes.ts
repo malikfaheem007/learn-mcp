@@ -58,6 +58,7 @@ export const TOOL_SCOPES: Record<string, Scope> = {
   get_import_status: SCOPE.read,
   get_report_status: SCOPE.read,
   list_recent_events: SCOPE.read,
+  get_my_plan: SCOPE.read,
   // Changing sales data
   create_order: SCOPE.write,
   add_to_draft: SCOPE.write,

@@ -6,10 +6,11 @@ import { forTenant } from "./db";
 import { MemberError, requireAdmin } from "./members";
 import { describeReport, findReport, isWorking, periodOf, RUN_REASONS, statusOf, type RunState } from "./report-status";
 import { APPROVAL_EVENT, type ApprovalEvent, type ReportParams } from "./report-workflow";
-import { beginReport, MAX_ORDERS, periodLabel, stopReport, yearPeriod, type Period } from "./sales-report";
+import { beginReport, MAX_ORDERS, monthCount, periodLabel, stopReport, yearPeriod, type Period } from "./sales-report";
 import { envelopeOf, isAdmin, type TenantContext } from "./tenant";
 import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
+import { gateWork } from "./usage-gate";
 import { checkWriteLimit } from "./user-state";
 
 // The sales report tools (step 13). start_sales_report records the report in
@@ -106,6 +107,7 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
         `It answers straight away with a run_id, while the report is built in the background, which takes from a few seconds to a minute: when it returns, the report is NOT ready, so don't give any figures yet. Then call get_report_status with the run_id to follow it. ` +
         `Any member may start one. A finished report waits for an admin of the company to approve it before the whole company can see it. ` +
         `Calling it again for the same year while that report is unfinished returns the same run_id and starts nothing new. A year with more than ${MAX_ORDERS.toLocaleString("en-US")} orders can't be reported. ` +
+        `Each month a report covers counts against the company plan's monthly report-months. If the report would use a quarter or more of them, the user confirms first: their app shows a form asking them to type the number of months, or, if it can't show forms, the first call starts nothing and returns a confirmation token. ` +
         `For a quick look at sales right now, use get_sales_summary instead.`,
       inputSchema: z.strictObject({
         year: z
@@ -113,24 +115,43 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
           .min(FIRST_YEAR)
           .max(thisYear)
           .describe(`The calendar year, for example ${thisYear - 1}. The current year gives the year so far.`),
+        confirmation: confirmationArg,
       }),
       outputSchema: z.object({
-        run_id: z.string().describe("Pass this to get_report_status."),
+        run_id: z.string().optional().describe("Pass this to get_report_status. Missing while it waits for confirmation."),
         year: z.number(),
         status: z
-          .enum(["started", "already_running", "already_built"])
-          .describe("started: a new run began. already_running: this year's report was already being built, and this is its run. already_built: it is finished and waiting for an admin's approval."),
+          .enum(["started", "already_running", "already_built", "confirmation_needed"])
+          .describe("started: a new run began. already_running: this year's report was already being built, and this is its run. already_built: it is finished and waiting for an admin's approval. confirmation_needed: nothing started; the user must confirm how much of the plan it uses."),
+        confirmation: ConfirmationNeeded,
       }),
       // It adds a report and changes nothing that exists: not destructive. The
       // same year again gives the same run: idempotent.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ year }) => {
+    async ({ year, confirmation }, extra) => {
       // Rate limit first (step 11): a refused call changes nothing.
       const limited = await checkWriteLimit(ctx, "start_sales_report");
       if (limited) return limited;
       try {
-        const { reportId, outcome } = await startRun(ctx, yearPeriod(year));
+        // The plan (step 20): one report-month per month covered, refused
+        // if there is no room, confirmed first if it is a large share.
+        const period = yearPeriod(year);
+        const months = monthCount(period);
+        const gate = await gateWork(extra, ctx, confirmation, {
+          tool: "start_sales_report",
+          kind: "report_months",
+          units: months,
+          what: `Build the ${year} sales report, which covers ${months} month${months === 1 ? "" : "s"}.`,
+          preview: { year, status: "confirmation_needed" },
+        });
+        if (!gate.go) return gate.result;
+        const { reportId, outcome } = await startRun(ctx, period).catch(async (error: unknown) => {
+          await gate.refund();
+          throw error;
+        });
+        // Only a new run uses the plan; the same report again doesn't.
+        if (outcome !== "started") await gate.refund();
         const text = {
           started: `The ${year} sales report has started, run ID ${reportId}. It is being built in the background and is NOT ready yet. Call get_report_status with this run_id in about 10 seconds.`,
           already_running: `The ${year} sales report was already being built, run ID ${reportId}, so nothing new was started. Call get_report_status with this run_id to see how far it is.`,

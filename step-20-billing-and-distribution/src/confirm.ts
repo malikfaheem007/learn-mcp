@@ -70,9 +70,11 @@ export const ConfirmationNeeded = z
 // secret. The word is shown to the user in the form anyway.
 // - mode: "elicit" for a form's requestState, "token" for the fallback's
 //   token, so one can never be used as the other (a form's state sent back as
-//   a token would skip typing the word).
+//   a token would skip typing the word). "url" (step 20) for a page the user
+//   was asked to open (askToOpenUrl, below): it confirms nothing, and every
+//   check above refuses it.
 // - nonce: a random ID, used once (see redeem, below).
-type Sealed = { mode: "elicit" | "token"; tool: string; word: string; nonce: string };
+type Sealed = { mode: "elicit" | "token" | "url"; tool: string; word: string; nonce: string };
 
 // The call being made, read from the JSON-RPC body before the MCP handler
 // runs (see toolCallOf) and carried in authInfo.extra, where bindingOf can
@@ -337,4 +339,43 @@ export async function confirmFirst(
   if (!typed) return refuse(REFUSED.badAnswer);
   if (!same(typed.confirm_text, spec.word)) return refuse(REFUSED.mismatch(spec.word));
   return (await redeem(tenant, state.nonce)) ?? { go: true };
+}
+
+// --------------------------------------------- opening a page (step 20)
+
+// URL-mode elicitation: the client offers to open a page in the user's own
+// browser, outside the chat, such as Stripe's Checkout page. Nothing typed on
+// that page passes through the client or the model, which is why a payment
+// uses this and never a form (the elicitation spec forbids asking for card
+// details in form mode).
+
+// Whether this request's client can open a page for the user.
+export function clientCanOpenUrls(extra: ServerContext): boolean {
+  const envelope: Record<string, unknown> = extra.mcpReq.envelope ?? {};
+  const parsed = Capabilities.safeParse(envelope[CLIENT_CAPABILITIES_META_KEY]);
+  return parsed.success && parsed.data.elicitation?.url !== undefined;
+}
+
+export const OPEN_KEY = "open_page";
+
+// The answer to a page the client was asked to open, when this call is that
+// retry: the state is the server's own, sealed for this user, tool and
+// arguments, so the tool knows it already made the page and must not make
+// another. null when this call is not such a retry.
+export function openedUrlAnswer(extra: ServerContext, tool: string): "accept" | "decline" | "cancel" | "missing" | null {
+  const state = extra.mcpReq.requestState<Sealed>();
+  if (state === undefined || state.mode !== "url" || state.tool !== tool) return null;
+  const answer = inputResponse(extra.mcpReq.inputResponses, OPEN_KEY);
+  return answer.kind === "elicit" ? answer.action : "missing";
+}
+
+// Asks the client to open `url` for the user, with a sealed requestState so
+// the retry can be recognised (openedUrlAnswer). Only call it when
+// clientCanOpenUrls is true; otherwise give the link as plain text.
+export async function askToOpenUrl(extra: ServerContext, spec: { tool: string; message: string; url: string }): Promise<InputRequiredResult> {
+  const requestState = await confirmationCodec().mint({ mode: "url", tool: spec.tool, word: "", nonce: crypto.randomUUID() }, extra);
+  return inputRequired({
+    inputRequests: { [OPEN_KEY]: inputRequired.elicitUrl({ message: spec.message, url: spec.url }) },
+    requestState,
+  });
 }

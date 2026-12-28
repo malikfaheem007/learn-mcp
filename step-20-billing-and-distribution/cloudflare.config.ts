@@ -202,6 +202,10 @@ export default defineConfig(({ mode }) => {
         // "test" (a made-up Checkout session, no network: the tests).
         BILLING_API: bindings.text("stripe"),
 
+        // The plan of a company that has never paid (src/company-usage.ts).
+        // The tests set "team", so only the billing tests meet Free's limits.
+        DEFAULT_PLAN: bindings.text("free"),
+
         // Picks the embedder: "workers-ai" (bge-m3, the real model) or "test"
         // (the test embedder: no network, for the tests).
         EMBEDDINGS: bindings.text("workers-ai"),
@@ -227,6 +231,13 @@ export default defineConfig(({ mode }) => {
         // the delivery ledger, so the consumer finds every subscriber of a
         // company-wide event in one place, and sends each event once.
         CompanyEvents: exports.durableObject({ storage: "sqlite" }),
+
+        // Plans (step 20, src/company-usage.ts): one CompanyUsage Durable
+        // Object per company, named org:<orgId>. It counts the company's
+        // monthly usage and keeps a copy of its plan, so the check at the
+        // start of every tool call is one step that twenty calls at once
+        // can't get past together.
+        CompanyUsage: exports.durableObject({ storage: "sqlite" }),
       },
       triggers: [
         // Bulk order imports (step 12). This one Worker is both sides of the

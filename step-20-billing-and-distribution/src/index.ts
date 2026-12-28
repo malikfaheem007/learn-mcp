@@ -44,6 +44,7 @@ export { SalesReportWorkflow } from "./report-workflow";
 // exported for the same reason. Reached only through companyEventsOf in
 // src/company-events.ts.
 export { CompanyEvents } from "./company-events";
+export { CompanyUsage } from "./company-usage";
 
 // Stockroom's sales server (since step 5). Business data lives in
 // Neon Postgres, reached only through Hyperdrive and src/db.ts as the

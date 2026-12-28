@@ -124,9 +124,11 @@ export function tenantKey(ctx: Pick<TenantContext, "orgId">, ...parts: string[])
 // A Durable Object name (step 11 on). Per user by default, for drafts and
 // rate limits: "org:<orgId>:user:<userId>". Company-wide state, such as a
 // company's quota, uses "company": "org:<orgId>".
-export function tenantObjectName(ctx: Pick<TenantContext, "orgId" | "userId">, scope: "user" | "company" = "user"): string {
+// A company-wide name needs only the company (the Stripe webhook has no
+// user); a user's name without a user fails, as an invalid part does.
+export function tenantObjectName(ctx: Pick<TenantContext, "orgId"> & Partial<Pick<TenantContext, "userId">>, scope: "user" | "company" = "user"): string {
   const company = `org:${part(ctx.orgId, "orgId")}`;
-  return scope === "company" ? company : `${company}:user:${part(ctx.userId, "userId")}`;
+  return scope === "company" ? company : `${company}:user:${part(ctx.userId ?? "", "userId")}`;
 }
 
 // What every queue message, Workflow run, task and event carries (step 12

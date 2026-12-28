@@ -91,6 +91,7 @@ describe("resultOf reads only the shape of a result", () => {
     [{ content: [{ type: "text", text: "Done." }] }, "ok"],
     [{ isError: true, content: [{ type: "text", text: "Not allowed (403)" }] }, "error"],
     [{ isError: true, content: [{ type: "text", text: "Rate limit reached: ..." }] }, "rate_limited"],
+    [{ isError: true, content: [{ type: "text", text: "Plan limit reached (402): ..." }] }, "plan_limit"],
     [{ content: [], structuredContent: { status: "confirmation_needed" } }, "confirmation_needed"],
     [{ content: [], structuredContent: { cleared: false, confirmation: { token: "t", expires_at: "x" } } }, "confirmation_needed"],
     [{ resultType: "input_required" }, "input_required"],

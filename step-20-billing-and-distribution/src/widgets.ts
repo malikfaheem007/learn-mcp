@@ -120,6 +120,14 @@ export const WIDGETS = {
       "Shown by get_import_status: a status screen (report view) for a bulk order import: saved, failed and remaining rows, why rows failed, and a Check again button while it runs. Pick it to follow an import; for the orders it saved the orders table is better.",
     parts: ["report-view", "kpi-card", "data-table"],
   },
+  planCard: {
+    name: "plan-card",
+    uri: "ui://stockroom/plan-card.html",
+    title: "Plan and usage",
+    description:
+      "Shown by get_my_plan: your company's plan and this month's usage against its limits (tool calls, report-months, imported rows), as KPI cards with a meter each, and when the counts start again. It only shows: there is no checkout in it. Pick it whenever the user asks about their plan, usage or limits.",
+    parts: ["kpi-card"],
+  },
 } as const satisfies Record<string, Widget>;
 
 export function registerWidgets(server: McpServer): void {

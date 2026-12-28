@@ -23,6 +23,8 @@ import { envelopeOf, type TenantContext } from "./tenant";
 import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
 import { WIDGETS } from "./widgets";
+import { gateWork } from "./usage-gate";
+import { confirmationArg } from "./confirm";
 import { checkReadLimit, checkWriteLimit } from "./user-state";
 
 // generate_sales_report as an MCP task (step 14): the Tasks extension,
@@ -264,7 +266,9 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
         `If your client follows MCP tasks, it gets a task and fetches the finished report itself. Otherwise this returns a run_id, and the report is NOT ready yet: don't give any figures, and call get_report_status with the run_id to follow it. ` +
         `Any member may start one, and asking again for the same months while that report is unfinished gives the same report and starts nothing new. A period with more than ${MAX_ORDERS.toLocaleString("en-US")} orders can't be reported. ` +
         `A report longer than ${CONFIRM_ABOVE_MONTHS} months needs the user to confirm its size first: a client that follows tasks asks them with a form; otherwise this tool says the size and starts nothing, and you call it again with confirm_large: true only after the user has said yes. ` +
-        `A finished report waits for an admin of the company to approve it before the whole company can see it. For a quick look at sales right now, use get_sales_summary instead.`,
+        `A finished report waits for an admin of the company to approve it before the whole company can see it. ` +
+        `Each month a report covers counts against the company plan's monthly report-months. If it would use a quarter or more of them, the user confirms that too: their app shows a form asking them to type the number of months, or, if it can't show forms, this tool starts nothing and returns a confirmation token to send back once they agree. ` +
+        `For a quick look at sales right now, use get_sales_summary instead.`,
       inputSchema: z.strictObject({
         from: Month.describe("The first month, as YYYY-MM, for example 2025-07."),
         to: Month.describe(
@@ -276,6 +280,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
           .describe(
             `Only for a report longer than ${CONFIRM_ABOVE_MONTHS} months, when this tool asked you to confirm its size: true once the user has said yes to that size. Never set it on your own.`,
           ),
+        confirmation: confirmationArg,
       }),
       // No outputSchema: a task is not a structured result, and the SDK would
       // refuse one from a tool that promises structured content. The finished
@@ -286,7 +291,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: WIDGETS.taskStatus.uri } },
     },
-    async ({ from, to, confirm_large }, extra): Promise<CallToolResult> => {
+    async ({ from, to, confirm_large, confirmation }, extra): Promise<CallToolResult> => {
       const period = Period.safeParse({ from, to });
       if (!period.success) {
         return toolError(`That period can't be reported: ${period.error.issues.map((i) => i.message).join("; ")}. Give from and to as YYYY-MM, from no later than to.`);
@@ -322,7 +327,23 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
             structuredContent: { period: period.data, months, orders: scope.orders, status: "needs_confirmation" },
           };
         }
-        started = await startRun(ctx, period.data, confirmedHere);
+        // The plan (step 20): one report-month per month, refused if there
+        // is no room, confirmed first if it is a large share of the month's.
+        const months = monthCount(period.data);
+        const gate = await gateWork(extra, ctx, confirmation, {
+          tool: "generate_sales_report",
+          kind: "report_months",
+          units: months,
+          what: `Build the ${periodLabel(period.data)} sales report, which covers ${months} month${months === 1 ? "" : "s"}.`,
+          preview: { period: period.data, months, status: "confirmation_needed" },
+        });
+        if (!gate.go) return gate.result as CallToolResult;
+        started = await startRun(ctx, period.data, confirmedHere).catch(async (error: unknown) => {
+          await gate.refund();
+          throw error;
+        });
+        // Only a new run uses the plan; the same report again doesn't.
+        if (started.outcome !== "started") await gate.refund();
         // The same months may already be waiting for this person's answer
         // (asked through a task, say): the yes given here answers it.
         if (confirmedHere) {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { errorTypeOf } from "../../src/call-guard";
 import { errorName, inSpan } from "../../src/observability";
 import { logFailure, toolError } from "../../src/tool-result";
+import { PLAN_LIMIT } from "../../src/company-usage";
 import { RATE_LIMITED } from "../../src/user-state";
 
 // Observability (step 17, OBSERVABILITY.md) without the database: the error
@@ -15,6 +16,7 @@ describe("errorTypeOf: the kind of failure a tool call is logged with", () => {
 
   it("names each kind of refusal from its fixed first words", () => {
     expect(errorTypeOf(toolError(`${RATE_LIMITED}: too many calls.`), false)).toBe("rate_limited");
+    expect(errorTypeOf(toolError(`${PLAN_LIMIT}: you have used 500 of 500 tool calls this month on Free.`), false)).toBe("plan_limit");
     expect(errorTypeOf(toolError('Not allowed (403): only company admins can invite members, and your role is "member".'), false)).toBe("not_allowed");
     expect(errorTypeOf(toolError("Stockroom couldn't answer just now. Try again in a moment."), false)).toBe("unavailable");
     expect(errorTypeOf(toolError("No customer with customer_id 999."), false)).toBe("refused");

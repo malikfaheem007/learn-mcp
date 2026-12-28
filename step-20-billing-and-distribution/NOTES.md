@@ -221,3 +221,40 @@ The integration tests (the data matrix, cross-tenant and tenant tests, updated f
 - **No move between paid plans from the chat.** Pro to Team needs Stripe's billing portal, and a second Checkout would bill twice, so `upgrade_plan` refuses it.
 - **A subscription event that arrives before its `checkout.session.completed`** finds no linked subscription yet and is answered `unknown_session`. The completed event sets the plan anyway, and later updates find the link.
 - **Two checkouts paid at almost the same time** by two admins would make two subscriptions. The second completed event replaces the first, but the first still bills. The refusal above only covers a company that is already paying.
+
+## Plan checks (prompt 4)
+
+### What was built
+
+- **`CompanyUsage`** (`src/company-usage.ts`): a Durable Object per company, named `org:<orgId>` with `tenantObjectName(ctx, "company")`. It keeps the month's usage (`calls`, `report_months`, `import_rows`) and a copy of the plan in its own SQLite. `spend` checks and counts in one step, so calls at the same moment can't pass the limit together. Months older than 13 are deleted.
+- **Every tool call is counted** in `guardCalls` (`src/call-guard.ts`) before the user's rate limit and before the tool runs. At the limit the tool doesn't run and the model gets `Plan limit reached (402): ...` with the plan, the count, the date it starts again and the `/plans` link, which opens in the browser. The audit line says `plan_limit` (migration `0018_audit_plan_limit.sql`). If the usage object can't be reached, the call is refused (fail closed).
+- **Not counted:** `get_my_plan` and `upgrade_plan`, so a company at its limit can still see its plan and upgrade.
+- **Where the plan comes from:** Neon is the record. The usage object keeps a copy for 10 minutes, then reads Neon again. The webhook tells the object as soon as a plan changes, and an older event never overwrites a newer one there either.
+- **`DEFAULT_PLAN`:** the plan of a company that never paid. `free` on the server; `team` in the tests, so the earlier report and import tests still run (Free has no reports).
+- **`get_my_plan`** (any member): the plan, its price, its status, this month's usage of each kind, when it starts again, the `/plans` link, and whether the caller may upgrade. Its screen (`widgets/plan-card/`) shows the same with KPI cards. It has no checkout and no link that buys anything.
+- **`upgrade_plan`** now returns `input_required` with a **URL-mode elicitation** that opens Stripe Checkout, when the client says it can open URLs. The retry says whether the user opened it (`checkout_opened` or `checkout_not_opened`) and makes no new session. A client without URL elicitation gets the link as plain text, as in prompt 3. The plan still changes only through the webhook. The sealed `requestState` is step 16's, now with a `url` mode.
+- **Big work asks first** (`src/usage-gate.ts`): `start_sales_report`, `generate_sales_report` and `bulk_import_orders` count their size (one report-month per month, one row per imported row). Work the plan has no room for is refused before the user is asked anything. Work that uses 25% or more of the monthly limit asks first with step 16's form-mode confirmation (or the two-call token), saying for example "It will use 12 of your company's 24 report-months this month on Pro (50%), leaving 12." The import adds that sentence to the confirmation it already had, so the user is asked once.
+- **Refunds:** the same report again, an import of a file already imported, another admin's import, a resumed import, or a failure before the work starts gives the units back.
+
+### Changes from the prompt 2 design
+
+- **The limit message links to the public `/plans` page for everyone,** and tells an owner or admin they can call `upgrade_plan`. A Checkout session is made only when someone asks to upgrade, not for every refused call, so refusals don't fill Stripe and Neon with unused sessions.
+- **Every call counts, both halves of a confirmation too.** A confirmed action uses two calls.
+- **A long report can ask twice** in a client without forms: once for its size (more than 12 months, step 13) and once for its share of the plan, if it is 25% or more.
+
+### Checks
+
+| Check | Result |
+| --- | --- |
+| `npx tsc` | passed |
+| Architecture check | passed, 6 rules |
+| `npm run test:unit` | 17 files, 252 tests passed, including the new `test/unit/usage.test.ts` (usage month, the limit message, the 25% rule) and `plan_limit` in the observability test |
+| `npm run evals -- --check` | 30 cases OK |
+| `npm run db:migrate` | `0018` applied on the shared step-20 database and on retail's |
+
+The integration tests (`get_my_plan` added to the data matrix, the cross-tenant suite and the `org_id` refusal list; `plan_limit` in the audit test) need a throwaway Neon branch. learn-mcp-2 has room for one, and CI was using it, so they run in CI after the push.
+
+### Known gaps, for now
+
+- **A resumed import after a queue failure isn't counted again.** The first try gave its rows back when the queue refused them, and the resume is treated like the same import.
+- **A cancelled plan doesn't yet stop queued work.** That run-time check (`plan_ended`) comes with the billing tests in prompt 5.

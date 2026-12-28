@@ -34,6 +34,7 @@ export const AUDIT_RESULTS = [
   "ok", // it did what was asked
   "error", // it refused or failed, with a message (not allowed, not found, Neon away...)
   "rate_limited", // refused by a rate limit, before it did anything
+  "plan_limit", // refused because the company's plan had none left (step 20)
   "confirmation_needed", // a destructive tool waiting for the user (src/confirm.ts)
   "input_required", // the same, through an elicitation form
   "task_created", // a long job started as a task (src/report-tasks.ts)
