@@ -46,3 +46,113 @@ Step 20's own resources, none shared with an earlier step:
 - The cross-tenant and cross-user suites were not run on my machine: `learn-mcp-2` had no room for their throwaway branch while step 19's CI was using it. They run in step 20's CI after the push.
 
 **A fix in the copied manual pass sheet.** In step 19's `evals/dashboard-manual-pass.md`, filling in the results by script also wrote some results into the request table above them (the panel or screen column of di-07 and di-10 to di-20). Step 19 is tagged, so I left it as it is. Step 20's copy has the request table as it was first written (commit `ae236ea`).
+
+## Designing the plans (prompt 2)
+
+**What the book asks** (lesson 17.9 and lesson 20.15, "Where does the check of who has paid go?"):
+
+- The server checks the plan on every call, after the token check, never in a skill or a description.
+- A company without a plan gets a **tool error with a link to the plans page**, not an HTTP 403, so the model can pass the link on.
+- Payment happens outside the AI, on the payment provider's page, which tells the server by webhook.
+- Calls made from a screen take the same path as the model's, so they get the same check. A screen holds no checkout and no plan check ("anyone who uses the page can read it", lesson 20.15).
+
+### What it costs to run (official pricing pages, 28 December 2026)
+
+| Service | Free plan | Paid |
+| --- | --- | --- |
+| Workers | 100,000 requests a day | Workers Paid, $5 a month: 10M requests included, then $0.30 per million |
+| Durable Objects | 100,000 requests a day | 1M requests a month included, then $0.15 per million |
+| Hyperdrive | 100,000 queries a day | included in Workers Paid |
+| Workers AI (`bge-m3`) | 10,000 neurons a day | $0.011 per 1,000 neurons; a search of about 100 tokens costs almost nothing |
+| Workflows | 3,000 steps a day | 500,000 steps a month included |
+| Neon (Launch) | 100 CU-hours a month | $0.106 per CU-hour, storage $0.35 per GB-month |
+
+The real cost is Neon's compute, not the requests. Neon bills while the database is awake, and it stays awake 5 minutes after a query (at 0.25 CU here).
+
+- **Worst case:** every call arrives alone and wakes the database. One call then costs about 0.0208 CU-hours, about **$0.0022**.
+- **Usual case:** calls come in bursts (3 to 10 in one chat), so the real cost is far lower.
+- **Fixed cost:** Workers Paid's $5 is shared by every company.
+
+### Three plans (USD, because Stockroom sells abroad)
+
+| | Free | Pro | Team |
+| --- | --- | --- | --- |
+| Price | $0 | $29 a month | $99 a month |
+| Tool calls a month | 500 | 10,000 | 30,000 |
+| Report-months a month (`generate_sales_report`, `start_sales_report`) | 0 (reports are paid) | 24 | 120 |
+| Import rows a month (`bulk_import_orders`) | 200 | 5,000 | 50,000 |
+| Neon cost in the worst case | about $1.10 | about $22 | about $65 |
+
+- Every price is above its plan's worst case, and far above the usual case.
+- A report over 12 months uses 12 report-months, because a longer report is more work.
+- A dedicated database (its own Neon project) is not in these plans. It is an enterprise deal with its own price, because it has its own compute.
+- The month is the calendar month in UTC: counts start again on the 1st. `get_my_plan` and the plans page say so.
+- `get_my_plan` is not counted, so a company at its limit can still see its plan.
+
+### The check on every call (prompt 4)
+
+- **Where:** in `guardCalls` (`src/call-guard.ts`), which wraps every tool (step 16), so no tool can skip it and calls from widgets pass through it too.
+- **Order:**
+  1. the token (already);
+  2. **the plan and the company's usage (new)**;
+  3. the user's rate limit (already);
+  4. the tool;
+  5. the audit line (already).
+- **Where usage is counted:** a new Durable Object, `CompanyUsage`, named `org:<orgId>` with `tenantObjectName(ctx, "company")`.
+  - Its SQLite table is `usage(month, kind, used)`, where `kind` is `calls`, `report_months` or `import_rows`.
+  - `spend(kind, units, limit)` checks and counts in one step with no `await` in between.
+  - The object runs one call at a time, so twenty calls at once can't pass the limit.
+- **Where the plan comes from:**
+  - Neon is the record.
+  - `CompanyUsage` keeps a copy. The webhook that changes the plan in Neon tells the object straight away.
+  - If the object has no plan, or its copy is more than 10 minutes old, the guard reads it from Neon again.
+  - Not KV: it can be a minute stale, and a company that just paid shouldn't wait.
+- **At the limit:**
+  - the tool doesn't run, and the call gets a recoverable tool error: `Plan limit reached (402): you have used 500 of 500 tool calls this month on Free. ...`;
+  - an **owner or admin** gets a Stripe Checkout link for the next plan up, created on the server and recorded against the company;
+  - a **member** gets the public `/plans` link and is told to ask an owner or admin;
+  - the audit line says `plan_limit`.
+- **Large work asks first:**
+  - a report or import that uses **25% or more** of a monthly limit asks first with a form-mode elicitation, for example "This 12-month report uses 12 of your 24 report-months this month (50%)";
+  - it reuses step 16's `confirmFirst` and sealed `requestState` (`src/confirm.ts`), with the two-call fallback for clients without elicitation.
+
+### Payment outside the chat (prompts 3 and 4)
+
+- **Stripe in test mode:** two products, Pro and Team, each with a monthly price (lookup keys `stockroom_pro_monthly` and `stockroom_team_monthly`). `scripts/stripe-setup.ts` makes them. It reads the key from `.dev.vars` and prints no secret.
+- **`upgrade_plan`** (`plan: pro | team`):
+  - owners and admins only;
+  - creates the Checkout session on the server and records its ID against the company in Neon;
+  - returns `input_required` with a URL-mode elicitation that opens Stripe Checkout. There is never a form that asks for card details;
+  - a client without URL elicitation gets the same link as plain text;
+  - only the webhook changes the plan.
+- **`POST /stripe/webhook`**, a route of its own beside `/mcp`:
+  - It verifies Stripe's signature (HMAC-SHA256 over `t.payload`, 5-minute tolerance) with Web Crypto, and calls Stripe's REST API with `fetch`. No new package.
+  - **Events:** `checkout.session.completed`, `customer.subscription.updated` and `customer.subscription.deleted` (back to Free).
+  - **Finding the company:** only from our own record, never from metadata.
+    - `billing_org_for_session(session_id)` and `billing_org_for_subscription(subscription_id)` are `SECURITY DEFINER` functions that return the `org_id` and nothing else. The connector may only `EXECUTE` them.
+    - Then the step 6 helper sets the tenant, and the plan changes under row-level security.
+  - **Once per event:** `billing_events(event_id PRIMARY KEY)`, `INSERT ... ON CONFLICT DO NOTHING`.
+  - **Older events:** one older than `billing_accounts.last_event_at` is ignored.
+  - **Identity:** no person is behind a webhook, so it runs as the service identity `billing-webhook` (book lesson 20.14), and the audit log says so.
+- **Pages:**
+  - `/plans` lists the plans and prices and says how to upgrade. It has no checkout;
+  - `/billing/done` and `/billing/cancelled` are where Stripe sends the user back.
+- **A cancellation stops queued work:** the report Workflow and the import consumer already re-check the user (`resumeTenant`) at run time. They will also check that the company is still on the plan the work started under, and stop with the reason `plan_ended` if not.
+
+### Data (migration `0017_billing.sql`, in the shared database for every company, like `tenants`)
+
+| Table | Holds |
+| --- | --- |
+| `billing_accounts` | `org_id` (key), `plan` (`free`, `pro` or `team`), `status`, Stripe customer and subscription IDs, `current_period_end`, `last_event_at` |
+| `billing_checkout_sessions` | `session_id` (key), `org_id`, `plan`, `created_by`, `created_at` |
+| `billing_events` | `event_id` (key), `org_id`, `type`, `created` |
+
+All three have row-level security forced (`USING` and `WITH CHECK` on `app.tenant_id`). The plan list itself (prices and limits) lives in code, `src/plans.ts`; Neon holds only which plan each company is on.
+
+### Rules first
+
+`ARCHITECTURE.md` rule 4 gets two rows (`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, read only in `src/stripe.ts`), and the architecture check gets the matching check. This goes in a commit of its own, before the code it governs.
+
+### For a ChatGPT listing (prompt 6)
+
+A plain setting, `BILLING_LINKS` (`on` or `off`). With `off`, the limits stay the same, but the limit message has no upgrade link and `upgrade_plan` isn't registered, as OpenAI's plugin guidelines (section 5.1) require. Step 20's own server keeps `on`.
