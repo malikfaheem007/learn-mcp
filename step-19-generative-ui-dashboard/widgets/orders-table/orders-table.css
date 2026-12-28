@@ -1,0 +1,66 @@
+/* OrdersTable. Colours and fonts come from theme.css (the host's tokens). */
+
+.ot-summary {
+  margin: 0 0 8px;
+}
+
+/* The table scrolls inside the widget past a few dozen rows, so a long list
+   doesn't push the conversation away, and sideways on a narrow phone. */
+.ot-scroll {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+}
+
+.ot-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-table th,
+.ot-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--sr-border);
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.ot-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--sr-bg-subtle);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.ot-table tbody tr:last-child th,
+.ot-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.ot-table tbody tr:hover {
+  background: var(--sr-bg-subtle);
+}
+
+.ot-order {
+  font-family: var(--sr-mono);
+  font-weight: var(--font-weight-normal, 400);
+}
+
+.ot-num {
+  text-align: right !important;
+}
+
+.ot-city {
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.ot-actions {
+  margin-top: 8px;
+}
+
+.ot-more-error {
+  margin: 8px 0 0;
+}

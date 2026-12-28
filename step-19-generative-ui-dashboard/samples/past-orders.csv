@@ -1,0 +1,61 @@
+order_date,customer_email,product,quantity,unit_price
+2025-01-06,buying@lahoremart.example,Basmati rice 5kg,2,1750.00
+2025-01-11,sana@multankiryana.example,Wheat flour 10kg,9,1320.00
+2025-01-16,hs@hyderabadstore.example,Chocolate biscuits 12-pack,16,450.00
+2025-01-21,orders@karachifoods.example,Cooking oil 5L,4,2800.00
+2025-01-26,info@peshawarwholesale.example,Mango juice 1L,11,310.00
+2025-01-31,hello@cornershop.example,Salted crisps 100g,18,85.00
+2025-02-05,ali@quettagrocers.example,Black tea 950g,6,1550.00
+2025-02-30,accounts@faisalabadtraders.example,Mineral water 6x1.5L,13,400.00
+2025-02-15,buying@lahoremart.example,Dishwashing liquid 1L,20,495.00
+2025-02-20,sana@multankiryana.example,Sugar 1kg,8,145.00
+2025-02-25,hs@hyderabadstore.example,Laundry powder 2kg,15,940.00
+2025-03-02,orders@karachifoods.example,Basmati rice 5kg,3,1750.00
+2025-03-07,info@peshawarwholesale.example,Wheat flour 10kg,10,1320.00
+2025-03-12,hello@cornershop.example,Chocolate biscuits 12-pack,17,450.00
+2025-03-17,ali@quettagrocers.example,Cooking oil 5L,5,2800.00
+2025-03-22,accounts@faisalabadtraders.example,Mango juice 1L,12,310.00
+2025-03-27,orders@sialkotmart.example,Salted crisps 100g,19,85.00
+2025-04-01,sana@multankiryana.example,Black tea 950g,7,1550.00
+2025-04-06,hs@hyderabadstore.example,Mineral water 6x1.5L,14,400.00
+2025-04-11,orders@karachifoods.example,Dishwashing liquid 1L,2,495.00
+2025-04-16,info@peshawarwholesale.example,Sugar 1kg,9,145.00
+2025-04-21,hello@cornershop.example,Laundry powder 2kg,16,940.00
+2025-04-26,ali@quettagrocers.example,Basmati rice 5kg,4,1750.00
+2025-05-01,accounts@faisalabadtraders.example,Wheat flour 10kg,11,1320.00
+2025-05-06,buying@lahoremart.example,Chocolate biscuits 12-pack,18,450.00
+2025-05-11,sana@multankiryana.example,Basmati rice 50kg,6,2800.00
+2025-05-16,hs@hyderabadstore.example,Mango juice 1L,13,310.00
+2025-05-21,orders@karachifoods.example,Salted crisps 100g,20,85.00
+2025-05-26,info@peshawarwholesale.example,Black tea 950g,8,1550.00
+2025-05-31,hello@cornershop.example,Mineral water 6x1.5L,15,400.00
+2025-06-05,ali@quettagrocers.example,Dishwashing liquid 1L,3,495.00
+2025-06-10,accounts@faisalabadtraders.example,Sugar 1kg,10,145.00
+2025-06-15,buying@lahoremart.example,Laundry powder 2kg,17,940.00
+2025-06-20,sana@multankiryana.example,Basmati rice 5kg,5,1750.00
+2025-06-25,hs@hyderabadstore.example,Wheat flour 10kg,0,1320.00
+2025-06-30,orders@karachifoods.example,Chocolate biscuits 12-pack,19,450.00
+2025-07-05,info@peshawarwholesale.example,Cooking oil 5L,7,2800.00
+2025-07-10,hello@cornershop.example,Mango juice 1L,14,310.00
+2025-07-15,ali@quettagrocers.example,Salted crisps 100g,2,85.00
+2025-07-20,accounts@faisalabadtraders.example,Black tea 950g,9,1550.00
+2025-07-25,buying@lahoremart.example,Mineral water 6x1.5L,16,400.00
+2025-07-30,sana@multankiryana.example,Dishwashing liquid 1L,4,495.00
+2025-08-04,hs@hyderabadstore.example,Sugar 1kg,11,145.00
+2025-08-09,orders@karachifoods.example,Laundry powder 2kg,18,Rs 940
+2025-08-14,info@peshawarwholesale.example,Basmati rice 5kg,6,1750.00
+2025-08-19,hello@cornershop.example,Wheat flour 10kg,13,1320.00
+2025-08-24,ali@quettagrocers.example,Chocolate biscuits 12-pack,20,450.00
+2025-08-29,accounts@faisalabadtraders.example,Cooking oil 5L,8,2800.00
+2025-09-03,buying@lahoremart.example,Mango juice 1L,15,310.00
+2025-09-08,sana@multankiryana.example,Salted crisps 100g,3,85.00
+2025-09-13,hs@hyderabadstore.example,Black tea 950g,10,1550.00
+2025-09-18,orders@karachifoods.example,Mineral water 6x1.5L,17,400.00
+2025-09-23,info@peshawarwholesale.example,Dishwashing liquid 1L,5,495.00
+2025-09-28,hello@cornershop.example,Sugar 1kg,12
+2025-10-03,ali@quettagrocers.example,Laundry powder 2kg,19,940.00
+2025-10-08,accounts@faisalabadtraders.example,Basmati rice 5kg,7,1750.00
+2025-10-13,buying@lahoremart.example,Wheat flour 10kg,14,1320.00
+2025-10-18,sana@multankiryana.example,Chocolate biscuits 12-pack,2,450.00
+2025-10-23,hs@hyderabadstore.example,Cooking oil 5L,9,2800.00
+2025-10-28,orders@karachifoods.example,Mango juice 1L,16,310.00

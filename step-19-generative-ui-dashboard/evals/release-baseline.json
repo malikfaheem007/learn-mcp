@@ -1,0 +1,10 @@
+{
+  "about": "The pass rates a release must not fall below (scripts/release-gate.ts). Raise them only after a release that did better; never lower them to let a release through.",
+  "manual": {
+    "of": 30,
+    "claude": 22,
+    "chatgpt": 29,
+    "source": "Step 17's manual pass, Final column (step-17-testing-and-observability/evals/manual-pass.md, 22 and 23 December 2026)"
+  },
+  "automated": null
+}
