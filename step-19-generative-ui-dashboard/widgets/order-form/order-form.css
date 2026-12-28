@@ -1,49 +1,6 @@
-/* OrderForm. Colours and fonts come from theme.css (the host's tokens). */
-
-.of-fieldset {
-  margin: 0;
-  padding: 0;
-  border: none;
-  min-width: 0;
-}
-
-.of-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.of-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 220px;
-  font-size: var(--font-text-xs-size, 12px);
-  color: var(--sr-text-muted);
-}
-
-.of-date {
-  flex: 0 1 160px;
-}
-
-select,
-input {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--sr-border);
-  border-radius: var(--sr-radius);
-  background: var(--sr-bg);
-  color: var(--sr-text);
-  font: inherit;
-  font-size: var(--font-text-sm-size, 14px);
-}
-
-select:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--sr-accent);
-  outline-offset: 1px;
-}
+/* OrderForm. The form panel, fields and inputs are styled by
+   ../shared/ui/parts.css; only the order lines and totals are this widget's
+   own. Colours and fonts come from theme.css (the host's tokens). */
 
 .of-lines {
   width: 100%;
@@ -88,24 +45,8 @@ input:focus-visible {
   font-size: var(--font-text-xs-size, 12px);
 }
 
-.of-submit {
-  margin-top: 6px;
-  border-color: var(--sr-accent);
-  background: var(--sr-accent);
-  color: #fff;
-  font-weight: var(--font-weight-semibold, 600);
-}
-
 .of-created-lines {
   margin: 0 0 8px;
   padding-left: 18px;
 }
 
-.of-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}

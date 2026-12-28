@@ -104,3 +104,26 @@ The server fills the panels with the functions it already has (`salesSummary`, `
 - Text from the data (customer and product names) is escaped by React, never inserted as HTML (lesson 20.7).
 - Payload limits: 6 panels, 10 rows each.
 - The `ARCHITECTURE.md` rules don't change: the new tool doesn't import the database driver and goes through the tenant helper. `show_dashboard` joins the cross-tenant suite.
+
+## The widget library (prompt 3)
+
+The four screens were each drawing their own tables, totals and bars, with their own CSS. Now they are put together from one small library in `widgets/shared/ui/`:
+
+| Part | File | What it shows |
+|---|---|---|
+| KPI card (`KpiCard`, `KpiRow`) | `KpiCard.tsx` | one headline number, its change from a previous period (arrow and colour, so it doesn't rest on colour alone) and its progress towards a target |
+| Table (`DataTable`) | `DataTable.tsx` | rows of records, sticky header, numbers right-aligned, a footer for Load more |
+| Bar chart (`BarChart`) | `BarChart.tsx` | a trend (`layout="columns"`) or a ranking (`layout="rows"`); a point marked `estimate` is hatched and labelled, ready for the forecast; a hidden table for screen readers |
+| Form (`FormPanel`, `Field`, `FieldRow`) | `FormPanel.tsx` | a form the user sends themselves; everything is disabled while it sends, so an order can't go twice |
+| Report view (`ReportView`, `StatusBadge`) | `ReportView.tsx` | a badge, a progress bar that moves with the work's steps, the steps, then the result |
+
+- **Same props everywhere:** every part takes `title`, `subtitle` and, for money, `currency` (`PartProps` in `parts.ts`), and formats numbers with one function, `formatValue` (money, count or percent).
+- **Same theme everywhere:** the parts' CSS (`parts.css`) uses only the `--sr-*` tokens from `theme.css`, which take the host's own variables first, so the parts match each other in Claude and ChatGPT, light and dark.
+- **Frames:** `WidgetShell` (heading, then connecting, waiting or the tool's error) and `PartFrame` (a part's own title and subtitle).
+- **The screens now:** orders table = a table; sales chart = KPI cards and a bar chart; order form = a form panel; task status = a report view with KPI cards and two ranking charts. Their tools and `ui://` URIs didn't change.
+- **Descriptions for the model:** `PARTS` in `src/widgets.ts` says what each part shows, when it is right and when it is wrong. Each screen's resource description now says what it shows, which parts it is made of, and when another screen is better ("Pick it to see or look up orders themselves; for totals or a trend the sales chart is better"). The tool descriptions are unchanged; prompt 4 changes them with the new tools.
+- **Checks:**
+  - typecheck and architecture check ("6 rules") passed.
+  - Unit suite: 13 files, 190 tests passed. It includes the new `test/unit/widget-parts.test.ts` (19 tests: number formats, change and target maths, the chart axis, and that every screen is built only from library parts, uses every part, and says when to pick it). The escaping test now checks the 8 library files too.
+  - The widget tests over MCP (`widgets`, `widget-*`): 7 files, 75 tests passed on a throwaway Neon branch, which they deleted.
+  - Widget sizes stayed about the same (457 to 466 KB each).

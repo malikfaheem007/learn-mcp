@@ -1,7 +1,6 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../shared/theme.css";
-import "./orders-table.css";
 import {
   appendOrders,
   describeFilters,
@@ -13,18 +12,38 @@ import {
   type OrderRow,
   type OrdersPage,
 } from "../shared/format";
-import { Status } from "../shared/Status";
+import { DataTable, WidgetShell, type Column } from "../shared/ui";
 import { resultText, useStockroomApp } from "../shared/useStockroomApp";
 
 // OrdersTable: the screen for list_orders (src/sales-tools.ts). The host
 // renders it in a sandboxed iframe and hands it the tool's result; the widget
-// only reads structuredContent, the same data the model got.
+// only reads structuredContent, the same data the model got. It is one part
+// from the widget library: a DataTable, with Load more in its footer.
 //
 // Load more asks for the next page itself, with app.callServerTool: the
 // request goes through the host to this server's list_orders, with the
 // signed-in user's own token, so it can only ever return that user's
 // company's orders. The widget never talks to the server directly (the
 // sandbox would block it) and never holds a token.
+
+const COLUMNS: Column<OrderRow>[] = [
+  { key: "order", header: "Order", cell: (o) => o.order_no, rowHeader: true },
+  { key: "date", header: "Date", cell: (o) => formatDate(o.order_date) },
+  {
+    key: "customer",
+    header: "Customer",
+    cell: (o) => (
+      <>
+        {o.customer}
+        <span className="sr-muted sr-small"> {o.city}</span>
+      </>
+    ),
+  },
+  { key: "lines", header: "Lines", cell: (o) => formatCount(o.lines), align: "end" },
+  { key: "units", header: "Units", cell: (o) => formatCount(o.units), align: "end" },
+  { key: "total", header: "Total", cell: (o) => formatAmount(o.order_total), align: "end" },
+];
+
 function OrdersTable() {
   const state = useStockroomApp("Stockroom OrdersTable");
   const { app, result } = state;
@@ -69,73 +88,36 @@ function OrdersTable() {
   }
 
   const filters = last ? describeFilters(last.filters) : "";
+  const shown =
+    total !== null
+      ? `Showing ${formatCount(rows.length)} of ${formatCount(total)} order${total === 1 ? "" : "s"}, newest first`
+      : `Showing ${formatCount(rows.length)} orders, newest first`;
 
   return (
-    <main className="sr-widget">
-      <h1 className="sr-heading">Orders</h1>
-      {/* Connecting, waiting for list_orders, or its error; nothing once
-          there is a good result. */}
-      <Status state={state} waiting="Loading orders…" />
+    <WidgetShell title="Orders" state={state} waiting="Loading orders…">
       {result && !result.isError && last && (
-        <>
-          <p className="sr-muted ot-summary">
-            {rows.length === 0
-              ? "No orders match."
-              : total !== null
-                ? `Showing ${formatCount(rows.length)} of ${formatCount(total)} order${total === 1 ? "" : "s"}, newest first`
-                : `Showing ${formatCount(rows.length)} orders, newest first`}
-            {filters && ` · ${filters}`}
-          </p>
-          {rows.length > 0 && (
-            <div className="ot-scroll">
-              <table className="ot-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Order</th>
-                    <th scope="col">Date</th>
-                    <th scope="col">Customer</th>
-                    <th scope="col" className="ot-num">
-                      Lines
-                    </th>
-                    <th scope="col" className="ot-num">
-                      Units
-                    </th>
-                    <th scope="col" className="ot-num">
-                      Total
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((o) => (
-                    <tr key={o.order_no}>
-                      <th scope="row" className="ot-order">
-                        {o.order_no}
-                      </th>
-                      <td className="ot-date">{formatDate(o.order_date)}</td>
-                      <td>
-                        {o.customer}
-                        <span className="sr-muted ot-city"> {o.city}</span>
-                      </td>
-                      <td className="ot-num">{formatCount(o.lines)}</td>
-                      <td className="ot-num">{formatCount(o.units)}</td>
-                      <td className="ot-num">{formatAmount(o.order_total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {moreError && <p className="sr-error ot-more-error">{moreError}</p>}
-          {last.next_cursor && (
-            <div className="ot-actions">
-              <button type="button" className="sr-button" onClick={loadMore} disabled={loading || !app}>
-                {loading ? "Loading…" : "Load more"}
-              </button>
-            </div>
-          )}
-        </>
+        <DataTable
+          subtitle={rows.length === 0 ? filters || undefined : filters ? `${shown} · ${filters}` : shown}
+          columns={COLUMNS}
+          rows={rows}
+          rowKey={(o) => o.order_no}
+          caption="Orders: number, date, customer, lines, units and total"
+          empty="No orders match."
+          footer={
+            <>
+              {moreError && <p className="sr-error sr-table-footer">{moreError}</p>}
+              {last.next_cursor && (
+                <div className="sr-table-footer">
+                  <button type="button" className="sr-button" onClick={loadMore} disabled={loading || !app}>
+                    {loading ? "Loading…" : "Load more"}
+                  </button>
+                </div>
+              )}
+            </>
+          }
+        />
       )}
-    </main>
+    </WidgetShell>
   );
 }
 

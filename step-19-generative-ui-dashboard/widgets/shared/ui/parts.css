@@ -1,0 +1,437 @@
+/* The Stockroom widget library's look. Every colour, font and radius comes
+   from the --sr-* tokens in ../theme.css, which take the host's own MCP Apps
+   variables first. So a part looks at home in Claude and ChatGPT, in light
+   and dark, and two parts side by side always match. */
+
+/* ------------------------------------------------------------ frames */
+
+.sr-part + .sr-part,
+.sr-kpi-row + .sr-part,
+.sr-part + .sr-kpi-row {
+  margin-top: 14px;
+}
+
+.sr-part-title {
+  margin: 0 0 2px;
+  font-size: var(--font-text-sm-size, 14px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.sr-part-subtitle {
+  margin: 0 0 8px;
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.sr-small {
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+/* Read by screen readers, not shown. Put it on a block (a div) or a caption,
+   never on a <table>, which ignores height and overflow. */
+.sr-visually-hidden {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sr-button-primary {
+  border-color: var(--sr-accent);
+  background: var(--sr-accent);
+  color: #fff;
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+/* ------------------------------------------------------------ KPI card */
+
+.sr-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 0 0 4px;
+}
+
+.sr-kpi {
+  padding: 8px 10px;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  background: var(--sr-bg-subtle);
+}
+
+.sr-kpi dd {
+  margin: 0;
+}
+
+.sr-kpi-label {
+  color: var(--sr-text-muted);
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.sr-kpi-value {
+  font-size: var(--font-heading-sm-size, 18px);
+  font-weight: var(--font-weight-semibold, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-kpi-change,
+.sr-kpi-target,
+.sr-kpi-note {
+  font-size: var(--font-text-xs-size, 12px);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Up and down by colour and by arrow, so the meaning never rests on colour
+   alone. */
+.sr-kpi-up {
+  color: var(--color-text-success, light-dark(#1a7f37, #57d364));
+}
+
+.sr-kpi-down {
+  color: var(--sr-text-danger);
+}
+
+.sr-kpi-target {
+  display: grid;
+  gap: 3px;
+  margin-top: 4px !important;
+}
+
+/* A horizontal meter: KPI targets and report progress. */
+.sr-meter {
+  height: 8px;
+  overflow: hidden;
+  border: 1px solid var(--sr-border);
+  border-radius: 999px;
+  background: var(--sr-bg);
+}
+
+.sr-meter-fill {
+  height: 100%;
+  background: var(--sr-accent);
+  transition: width 0.4s ease;
+}
+
+.sr-meter-stopped .sr-meter-fill {
+  background: var(--sr-text-danger);
+}
+
+/* ------------------------------------------------------------ data table */
+
+/* Scrolls inside the widget past a few dozen rows, so a long list doesn't
+   push the conversation away, and sideways on a narrow phone. */
+.sr-table-scroll {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+}
+
+.sr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-table th,
+.sr-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--sr-border);
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.sr-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--sr-bg-subtle);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.sr-table tbody tr:last-child th,
+.sr-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.sr-table tbody tr:hover {
+  background: var(--sr-bg-subtle);
+}
+
+.sr-table .sr-num {
+  text-align: right;
+}
+
+.sr-row-header {
+  font-family: var(--sr-mono);
+  font-weight: var(--font-weight-normal, 400);
+}
+
+.sr-table-footer {
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------------------ bar chart */
+
+.sr-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sr-chart-grid {
+  stroke: var(--sr-border);
+  stroke-width: 1;
+}
+
+.sr-chart-axis {
+  fill: var(--sr-text-muted);
+  font-size: 11px;
+  font-family: var(--sr-font);
+}
+
+.sr-chart-bar {
+  fill: var(--sr-accent);
+}
+
+.sr-chart-bar:hover {
+  opacity: 0.8;
+}
+
+/* An estimate (a forecast): hatched, with an outline, never solid. */
+.sr-chart-bar-estimate {
+  fill: url(#sr-estimate);
+  stroke: var(--sr-accent);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+
+.sr-chart-estimate-bg {
+  fill: var(--sr-bg);
+}
+
+.sr-chart-estimate-line {
+  stroke: var(--sr-accent);
+  stroke-width: 2;
+}
+
+.sr-chart-legend {
+  margin: 4px 0 0;
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.sr-chart-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sr-chart-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.2fr) 2fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.sr-chart-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr-chart-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--sr-bg-subtle);
+}
+
+.sr-chart-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--sr-accent);
+}
+
+.sr-chart-fill-estimate {
+  background: repeating-linear-gradient(45deg, var(--sr-accent) 0 3px, transparent 3px 6px);
+  outline: 1px dashed var(--sr-accent);
+}
+
+.sr-chart-row-value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* On a narrow phone, the bar goes under the name. */
+@media (max-width: 420px) {
+  .sr-chart-row {
+    grid-template-columns: 1fr auto;
+  }
+  .sr-chart-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+/* ------------------------------------------------------------ form panel */
+
+.sr-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.sr-fieldset > .sr-error {
+  margin: 8px 0;
+}
+
+.sr-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.sr-field {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--sr-text-muted);
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.sr-field-narrow {
+  flex: 0 1 160px;
+}
+
+.sr-form select,
+.sr-form input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  background: var(--sr-bg);
+  color: var(--sr-text);
+  font: inherit;
+  font-size: var(--font-text-sm-size, 14px);
+}
+
+.sr-form select:focus-visible,
+.sr-form input:focus-visible {
+  outline: 2px solid var(--sr-accent);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------ report view */
+
+.sr-report > .sr-badge {
+  margin-bottom: 6px;
+}
+
+.sr-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--sr-border);
+  border-radius: 999px;
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.sr-badge-working,
+.sr-badge-done {
+  border-color: var(--sr-accent);
+  color: var(--sr-accent);
+}
+
+.sr-badge-waiting {
+  color: var(--sr-text-muted);
+}
+
+.sr-badge-stopped {
+  border-color: var(--sr-text-danger);
+  color: var(--sr-text-danger);
+}
+
+.sr-report-meter {
+  margin: 4px 0 10px;
+}
+
+.sr-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.sr-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sr-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--sr-border);
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.sr-step-done .sr-step-mark,
+.sr-step-now .sr-step-mark {
+  border-color: var(--sr-accent);
+  color: var(--sr-accent);
+}
+
+.sr-step-now {
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.sr-step-next {
+  color: var(--sr-text-muted);
+}
+
+.sr-step-stopped .sr-step-mark {
+  border-color: var(--sr-text-danger);
+  color: var(--sr-text-danger);
+}
+
+/* Moving gently while a step runs, unless the user asks for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .sr-step-now .sr-step-mark {
+    animation: sr-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes sr-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Two rankings side by side, one under the other on a phone. */
+.sr-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.sr-columns > .sr-part + .sr-part {
+  margin-top: 0;
+}
+
+.sr-fieldset > .sr-button-primary {
+  margin-top: 6px;
+}

@@ -15,7 +15,7 @@ import {
   type Draft,
   type OrderFormData,
 } from "../shared/order-form";
-import { Status } from "../shared/Status";
+import { Field, FieldRow, FormPanel, WidgetShell } from "../shared/ui";
 import { resultText, useStockroomApp } from "../shared/useStockroomApp";
 
 // OrderForm: the screen for open_order_form (src/sales-tools.ts). The person
@@ -30,6 +30,9 @@ import { resultText, useStockroomApp } from "../shared/useStockroomApp";
 //
 // After it succeeds, app.updateModelContext tells the model quietly what was
 // created, so it can answer a follow-up and won't create the order again.
+//
+// Built from the widget library's FormPanel and Field parts: the panel
+// disables everything while the order is sent, so it can't be sent twice.
 
 type Phase = { name: "editing" } | { name: "sending" } | { name: "created"; order: CreatedOrder };
 
@@ -93,14 +96,20 @@ function OrderForm() {
   }
 
   return (
-    <main className="sr-widget">
-      <h1 className="sr-heading">New order</h1>
-      <Status state={state} waiting="Loading the order form…" />
+    <WidgetShell title="New order" state={state} waiting="Loading the order form…">
       {form && draft && phase.name === "created" && <Created order={phase.order} onAnother={enterAnother} />}
       {form && draft && phase.name !== "created" && (
-        <Editor form={form} draft={draft} setDraft={setDraft} sending={phase.name === "sending"} problem={problem} onSubmit={submit} canSend={!!app} />
+        <Editor
+          form={form}
+          draft={draft}
+          setDraft={setDraft}
+          sending={phase.name === "sending"}
+          problem={problem}
+          onSubmit={submit}
+          canSend={!!app}
+        />
       )}
-    </main>
+    </WidgetShell>
   );
 }
 
@@ -122,120 +131,107 @@ function Editor(props: {
   const total = estimateTotal(draft, form);
 
   return (
-    <form
-      className="of-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        props.onSubmit();
-      }}
+    <FormPanel
+      onSubmit={props.onSubmit}
+      sending={sending}
+      canSend={props.canSend}
+      submitLabel="Create order"
+      sendingLabel="Creating the order…"
+      problem={problem}
     >
-      <fieldset disabled={sending} className="of-fieldset">
-        <div className="of-row">
-          <label className="of-field">
-            <span>Customer</span>
-            <select value={draft.customer_id} onChange={(e) => setDraft({ ...draft, customer_id: e.target.value })}>
-              <option value="">Choose a customer…</option>
-              {form.customers.map((c) => (
-                <option key={c.customer_id} value={String(c.customer_id)}>
-                  {c.name} ({c.city})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="of-field of-date">
-            <span>Date</span>
-            <input
-              type="date"
-              value={draft.order_date}
-              min={earliestDate(form)}
-              max={form.today}
-              onChange={(e) => setDraft({ ...draft, order_date: e.target.value })}
-            />
-          </label>
-        </div>
-
-        <table className="of-lines">
-          <thead>
-            <tr>
-              <th scope="col">Product</th>
-              <th scope="col" className="of-qty">
-                Quantity
-              </th>
-              <th scope="col">
-                <span className="of-visually-hidden">Remove</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {draft.lines.map((line, i) => (
-              <tr key={i}>
-                <td>
-                  <select aria-label={`Product on line ${i + 1}`} value={line.product_id} onChange={(e) => setLine(i, { product_id: e.target.value })}>
-                    <option value="">Choose a product…</option>
-                    {form.products.map((p) => (
-                      <option key={p.product_id} value={String(p.product_id)}>
-                        {p.name} · {formatAmount(p.list_price)}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="of-qty">
-                  <input
-                    aria-label={`Quantity on line ${i + 1}`}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={form.limits.max_quantity}
-                    step={1}
-                    value={line.quantity}
-                    onChange={(e) => setLine(i, { quantity: e.target.value })}
-                  />
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="sr-button of-remove"
-                    aria-label={`Remove line ${i + 1}`}
-                    disabled={draft.lines.length === 1}
-                    onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, j) => j !== i) })}
-                  >
-                    ×
-                  </button>
-                </td>
-              </tr>
+      <FieldRow>
+        <Field label="Customer">
+          <select value={draft.customer_id} onChange={(e) => setDraft({ ...draft, customer_id: e.target.value })}>
+            <option value="">Choose a customer…</option>
+            {form.customers.map((c) => (
+              <option key={c.customer_id} value={String(c.customer_id)}>
+                {c.name} ({c.city})
+              </option>
             ))}
-          </tbody>
-        </table>
+          </select>
+        </Field>
+        <Field label="Date" narrow>
+          <input
+            type="date"
+            value={draft.order_date}
+            min={earliestDate(form)}
+            max={form.today}
+            onChange={(e) => setDraft({ ...draft, order_date: e.target.value })}
+          />
+        </Field>
+      </FieldRow>
 
-        <div className="of-actions">
-          <button
-            type="button"
-            className="sr-button"
-            disabled={draft.lines.length >= form.limits.max_lines}
-            onClick={() => setDraft({ ...draft, lines: [...draft.lines, { product_id: "", quantity: "1" }] })}
-          >
-            Add line
-          </button>
-          <span className="of-total">
-            Estimated total <strong>{formatAmount(total)}</strong>
-          </span>
-        </div>
-        <p className="sr-muted of-note">
-          Prices are today's list prices; the server sets the final price when it saves the order.
-          {form.truncated && " Only the first 200 customers and products are listed."}
-        </p>
+      <table className="of-lines">
+        <thead>
+          <tr>
+            <th scope="col">Product</th>
+            <th scope="col" className="of-qty">
+              Quantity
+            </th>
+            <th scope="col">
+              <span className="sr-visually-hidden">Remove</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {draft.lines.map((line, i) => (
+            <tr key={i}>
+              <td>
+                <select aria-label={`Product on line ${i + 1}`} value={line.product_id} onChange={(e) => setLine(i, { product_id: e.target.value })}>
+                  <option value="">Choose a product…</option>
+                  {form.products.map((p) => (
+                    <option key={p.product_id} value={String(p.product_id)}>
+                      {p.name} · {formatAmount(p.list_price)}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              <td className="of-qty">
+                <input
+                  aria-label={`Quantity on line ${i + 1}`}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={form.limits.max_quantity}
+                  step={1}
+                  value={line.quantity}
+                  onChange={(e) => setLine(i, { quantity: e.target.value })}
+                />
+              </td>
+              <td>
+                <button
+                  type="button"
+                  className="sr-button of-remove"
+                  aria-label={`Remove line ${i + 1}`}
+                  disabled={draft.lines.length === 1}
+                  onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, j) => j !== i) })}
+                >
+                  ×
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
-        {problem && (
-          <p className="sr-error" role="alert">
-            {problem}
-          </p>
-        )}
-
-        <button type="submit" className="sr-button of-submit" disabled={sending || !props.canSend}>
-          {sending ? "Creating the order…" : "Create order"}
+      <div className="of-actions">
+        <button
+          type="button"
+          className="sr-button"
+          disabled={draft.lines.length >= form.limits.max_lines}
+          onClick={() => setDraft({ ...draft, lines: [...draft.lines, { product_id: "", quantity: "1" }] })}
+        >
+          Add line
         </button>
-      </fieldset>
-    </form>
+        <span className="of-total">
+          Estimated total <strong>{formatAmount(total)}</strong>
+        </span>
+      </div>
+      <p className="sr-muted of-note">
+        Prices are today's list prices; the server sets the final price when it saves the order.
+        {form.truncated && " Only the first 200 customers and products are listed."}
+      </p>
+    </FormPanel>
   );
 }
 

@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../shared/theme.css";
 import "./task-status.css";
-import { formatAmount, formatCount } from "../shared/format";
+import { formatCount } from "../shared/format";
 import {
   GIVE_UP_AFTER_MS,
   isBuilt,
@@ -11,7 +11,6 @@ import {
   periodText,
   pollEvery,
   progressOf,
-  rankedText,
   readPeriod,
   readReportStatus,
   readStart,
@@ -21,7 +20,9 @@ import {
   type Start,
 } from "../shared/report";
 import { monthLabel } from "../shared/sales";
-import { Status } from "../shared/Status";
+// The library part is ReportPanel here: ReportView is also the name of the
+// report status type above.
+import { BarChart, KpiCard, KpiRow, ReportView as ReportPanel, WidgetShell, formatValue, type ChartPoint, type Tone } from "../shared/ui";
 import { resultText, useStockroomApp } from "../shared/useStockroomApp";
 import type { App } from "@modelcontextprotocol/ext-apps/react";
 
@@ -45,6 +46,9 @@ import type { App } from "@modelcontextprotocol/ext-apps/react";
 // Those are tasks/cancel and tasks/update, which the client sends itself; a
 // widget can only call tools. Without Tasks, the size question is a tool
 // result, and the widget's Build it button answers it with a tool call.
+//
+// Built from the widget library: a ReportView (badge, progress, steps) and,
+// once the report is built, KPI cards and two ranking BarCharts inside it.
 
 type Follow = { runId: string; pollMs: number | null };
 
@@ -118,13 +122,10 @@ function TaskStatus() {
   const period: Period | null = view?.period ?? (start?.kind === "confirm" ? start.period : null) ?? readPeriod(input);
 
   return (
-    <main className="sr-widget">
-      <h1 className="sr-heading">Sales report{period ? `: ${periodText(period)}` : ""}</h1>
-      <Status state={state} waiting="Starting the report…" />
+    <WidgetShell title={`Sales report${period ? `: ${periodText(period)}` : ""}`} state={state} waiting="Starting the report…">
       {start?.kind === "confirm" && !follow && <ConfirmSize app={app} start={start} onStarted={setFollow} />}
       {follow && !view && !paused && <p className="sr-muted">Checking the report…</p>}
       {view && <Progress view={view} />}
-      {view && isBuilt(view.status) && view.summary && <Report summary={view.summary} />}
       {paused && (
         <p className="ts-paused">
           <span className="sr-muted">{paused} You can ask in the chat how the report is doing, or </span>
@@ -133,10 +134,8 @@ function TaskStatus() {
           </button>
         </p>
       )}
-      {result && !result.isError && !start && (
-        <p className="sr-muted">The report's details are in the chat's reply.</p>
-      )}
-    </main>
+      {result && !result.isError && !start && <p className="sr-muted">The report's details are in the chat's reply.</p>}
+    </WidgetShell>
   );
 }
 
@@ -170,8 +169,8 @@ function ConfirmSize({ app, start, onStarted }: { app: App | null; start: Extrac
   return (
     <section className="ts-confirm">
       <p>
-        This report covers <strong>{start.months} months</strong> and <strong>{formatCount(start.orders)} orders</strong>, more than the
-        usual year. Nothing has started yet.
+        This report covers <strong>{start.months} months</strong> and <strong>{formatCount(start.orders)} orders</strong>, more than the usual year.
+        Nothing has started yet.
       </p>
       <button type="button" className="sr-button" onClick={build} disabled={sending || !app}>
         {sending ? "Starting…" : "Build it"}
@@ -181,92 +180,76 @@ function ConfirmSize({ app, start, onStarted }: { app: App | null; start: Extrac
   );
 }
 
-// The bar and the stages. The bar is a real progressbar for screen readers,
-// and moves with the Workflow's steps, not with the clock.
+// The badge, the bar and the stages, then the finished report. The bar
+// moves with the Workflow's steps, not with the clock.
+const BADGE: Record<ReportView["status"], string> = {
+  building: "Building",
+  awaiting_confirmation: "Waiting for your yes",
+  awaiting_approval: "Built, waiting for approval",
+  published: "Published",
+  refused: "Refused",
+  expired: "Expired",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+function toneOf(view: ReportView): Tone {
+  if (view.status === "awaiting_confirmation" || view.status === "awaiting_approval") return "waiting";
+  if (isWorking(view.status)) return "working";
+  return isBuilt(view.status) ? "done" : "stopped";
+}
+
 function Progress({ view }: { view: ReportView }) {
   const { fraction, stages } = progressOf(view);
-  const percent = Math.round(fraction * 100);
-  const working = isWorking(view.status);
-  const stopped = !working && !isBuilt(view.status);
   return (
-    <section className="ts-progress">
-      <div
-        className={`ts-track${stopped ? " ts-track-stopped" : ""}`}
-        role="progressbar"
-        aria-label="Report progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-      >
-        <div className="ts-fill" style={{ width: `${percent}%` }} />
-      </div>
-      <ol className="ts-stages">
-        {stages.map((s) => (
-          <li key={s.label} className={`ts-stage ts-${s.state}`}>
-            <span className="ts-mark" aria-hidden="true">
-              {{ done: "✓", now: "•", next: "", stopped: "×" }[s.state]}
-            </span>
-            {s.label}
-          </li>
-        ))}
-      </ol>
-      <p className={stopped ? "sr-error" : "sr-muted"} aria-live="polite">
-        {outcomeText(view)}
-      </p>
-    </section>
+    <ReportPanel fraction={fraction} steps={stages} tone={toneOf(view)} badge={BADGE[view.status]} outcome={outcomeText(view)}>
+      {isBuilt(view.status) && view.summary && <Report summary={view.summary} />}
+    </ReportPanel>
   );
 }
+
+const ranked = (rows: Ranked[]): ChartPoint[] =>
+  rows.map((r, i) => ({ key: `${i}:${r.name}`, label: r.name, value: Number(r.revenue) || 0, valueText: r.revenue, share: r.share }));
 
 // The finished report: the same short summary get_report_status gives the
 // model. The full monthly figures are in the chat's reply.
 function Report({ summary }: { summary: NonNullable<ReportView["summary"]> }) {
   return (
-    <section className="ts-report">
-      <dl className="ts-totals">
-        <div>
-          <dt>Revenue</dt>
-          <dd>{formatAmount(summary.revenue)}</dd>
-        </div>
-        <div>
-          <dt>Orders</dt>
-          <dd>{formatCount(summary.orders)}</dd>
-        </div>
-        <div>
-          <dt>Units</dt>
-          <dd>{formatCount(summary.units)}</dd>
-        </div>
-        <div>
-          <dt>Customers</dt>
-          <dd>{formatCount(summary.customers)}</dd>
-        </div>
-      </dl>
+    <>
+      <KpiRow>
+        <KpiCard label="Revenue" value={summary.revenue} format="money" />
+        <KpiCard label="Orders" value={summary.orders} format="count" />
+        <KpiCard label="Units" value={summary.units} format="count" />
+        <KpiCard label="Customers" value={summary.customers} format="count" />
+      </KpiRow>
       {summary.bestMonth && (
         <p className="sr-muted">
-          Best month: {monthLabel(summary.bestMonth.month)}, {formatAmount(summary.bestMonth.revenue)}
+          Best month: {monthLabel(summary.bestMonth.month)}, {formatValue(summary.bestMonth.revenue, "money")}
         </p>
       )}
-      <div className="ts-tops">
-        <Top title="Top products" rows={summary.topProducts} />
-        <Top title="Top customers" rows={summary.topCustomers} />
+      <div className="sr-columns">
+        {summary.topProducts.length > 0 && (
+          <BarChart
+            title="Top products"
+            points={ranked(summary.topProducts)}
+            layout="rows"
+            format="money"
+            caption="Top products and revenue"
+            labelHeader="Product"
+          />
+        )}
+        {summary.topCustomers.length > 0 && (
+          <BarChart
+            title="Top customers"
+            points={ranked(summary.topCustomers)}
+            layout="rows"
+            format="money"
+            caption="Top customers and revenue"
+            labelHeader="Customer"
+          />
+        )}
       </div>
-    </section>
-  );
-}
-
-function Top({ title, rows }: { title: string; rows: Ranked[] }) {
-  if (rows.length === 0) return null;
-  return (
-    <div>
-      <h2 className="ts-subheading">{title}</h2>
-      <ol className="ts-ranked">
-        {rows.map((r) => (
-          <li key={r.name}>
-            <span>{r.name}</span>
-            <span className="sr-muted">{rankedText(r)}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
+    </>
   );
 }
 

@@ -1,4 +1,5 @@
 import { MONTHS } from "./format";
+import type { ChartPoint } from "./ui/parts";
 
 // Plain functions for the SalesChart widget: read get_sales_summary's result
 // and work out the bars. No React and no DOM (tested in
@@ -45,8 +46,7 @@ export function readSalesSummary(structured: unknown): SalesChartData | null {
   if (groupBy !== "month" && groupBy !== "product" && groupBy !== "customer") return null;
   const period = isRecord(structured.period) ? structured.period : {};
   const bars = structured.rows.filter(isRecord).map((row, i): Bar => {
-    const label =
-      groupBy === "month" ? monthLabel(String(row.month ?? "")) : String((groupBy === "product" ? row.product : row.customer) ?? "");
+    const label = groupBy === "month" ? monthLabel(String(row.month ?? "")) : String((groupBy === "product" ? row.product : row.customer) ?? "");
     return {
       key: `${i}:${String(row.month ?? row.product_id ?? row.customer_id ?? label)}`,
       label,
@@ -68,23 +68,18 @@ export function readSalesSummary(structured: unknown): SalesChartData | null {
   };
 }
 
-// The top of the value axis: the biggest bar rounded up to 1, 2, 2.5 or 5
-// times a power of ten, so the gridlines fall on round numbers.
-export function niceMax(value: number): number {
-  if (!(value > 0)) return 1;
-  const power = 10 ** Math.floor(Math.log10(value));
-  for (const step of [1, 2, 2.5, 5, 10]) {
-    if (value <= step * power) return step * power;
-  }
-  return 10 * power;
-}
+// The axis helpers moved into the widget library (step 19), where every chart
+// uses them; they are re-exported here so older imports keep working.
+export { barFraction, compactAmount, niceMax } from "./ui/parts";
 
-// A bar's length as a share of the axis, 0 to 1.
-export function barFraction(value: number, max: number): number {
-  return max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
-}
-
-// 1703715 -> "1.7M", 25400 -> "25.4K": short labels for the axis.
-export function compactAmount(value: number): string {
-  return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+// The bars as the library's BarChart draws them.
+export function chartPoints(data: SalesChartData): ChartPoint[] {
+  return data.bars.map((bar) => ({
+    key: bar.key,
+    label: bar.label,
+    detail: bar.detail || undefined,
+    value: bar.revenue,
+    valueText: bar.revenueText,
+    share: bar.share,
+  }));
 }

@@ -10,6 +10,7 @@ Commit and Worker version: filled in when released.
 - The server is `learn-mcp-step-19`, with its own D1, KV, queues, Workflow, Hyperdrive configs and Neon branches; nothing is shared with step 18.
 - One deployed environment, production. Step 18's staging environment and its scripts are gone (`environments.ts`), and `npm run dev` uses the step-19 Neon branches.
 - The eval variables are `MCP_URL` and `MCP_ACCESS_TOKEN` (they were `STAGING_MCP_URL` and `STAGING_ACCESS_TOKEN`).
+- The four screens are built from one widget library (`widgets/shared/ui/`: KPI card, table, bar chart, form, report view) with the same props and the host's theme. They look and behave as before; the sales chart's totals are now KPI cards. Each screen's resource description says which parts it is made of and when to pick it (`PARTS` and `WIDGETS` in `src/widgets.ts`).
 
 **Fixed**
 - `scripts/rollout.ts` runs cf straight through node, so a rollback works on Windows. Found by the practice rollback on staging. Release tooling only; the server is unchanged. REVIEW.md, finding 9.
