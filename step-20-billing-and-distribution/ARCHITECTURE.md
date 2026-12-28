@@ -48,6 +48,7 @@ Tools, resources, consumers and widgets never import `pg`. They use the `Db` typ
 |---|---|
 | `BETTER_AUTH_SECRET` | `src/auth.ts` (`src/auth.cli.ts` holds a fake one, only for generating the schema) |
 | `CONFIRMATION_HMAC_KEY` | `src/confirm.ts` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | `src/stripe.ts` (step 20) |
 | a Hyperdrive `connectionString` | `src/db.ts` |
 | `ANTHROPIC_API_KEY`, `MCP_ACCESS_TOKEN` | never in `src/` or `widgets/`: only `scripts/evals.ts` |
 

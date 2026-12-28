@@ -106,6 +106,7 @@ done <<< "$(search 'env\.CACHE\.' src | cut -d: -f1 | sort -u)"
 # Rule 4: each secret is read in one place.
 only_in "rule 4" "BETTER_AUTH_SECRET" "src/auth.ts src/auth.cli.ts" src widgets
 only_in "rule 4" "CONFIRMATION_HMAC_KEY" "src/confirm.ts" src widgets
+only_in "rule 4" "STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET" "src/stripe.ts" src widgets
 only_in "rule 4" "\.connectionString\b" "src/db.ts" src widgets
 only_in "rule 4" "ANTHROPIC_API_KEY|MCP_ACCESS_TOKEN" "-" src widgets
 
