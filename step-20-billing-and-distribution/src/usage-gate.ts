@@ -2,7 +2,7 @@ import type { CallToolResult, InputRequiredResult, ServerContext } from "@modelc
 import { allowanceOf, chargeWork, type Allowance } from "./billing";
 import { limitMessage, type UsageKind } from "./company-usage";
 import { confirmFirst } from "./confirm";
-import { PLANS } from "./plans";
+import { PLANS, type PlanId } from "./plans";
 import type { TenantContext } from "./tenant";
 import { toolError } from "./tool-result";
 
@@ -35,7 +35,7 @@ export function shareSentence(kind: UsageKind, units: number, allowance: Allowan
 export const isLargeShare = (units: number, allowance: Allowance): boolean => allowance.limit > 0 && units / allowance.limit >= LARGE_SHARE;
 
 export type WorkGate =
-  | { go: true; refund: () => Promise<void> }
+  | { go: true; refund: () => Promise<void>; plan: PlanId }
   | { go: false; result: CallToolResult | InputRequiredResult };
 
 export async function gateWork(
@@ -59,5 +59,5 @@ export async function gateWork(
   }
   const charged = await chargeWork(ctx, spec.kind, spec.units);
   if (!charged.ok) return { go: false, result: toolError(limitMessage(ctx, spec.kind, charged.spend, spec.units)) };
-  return { go: true, refund: charged.refund };
+  return { go: true, refund: charged.refund, plan: allowance.plan };
 }

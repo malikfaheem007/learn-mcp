@@ -85,12 +85,12 @@ describe("the Tasks extension", () => {
     expect(Object.keys(extensions)).toEqual(expect.arrayContaining([TASKS_EXTENSION, "io.modelcontextprotocol/skills"]));
   });
 
-  it("lists generate_sales_report as writing, destroying nothing, and taking only from, to and confirm_large", async () => {
+  it("lists generate_sales_report as writing, destroying nothing, and taking only from, to, confirm_large and the plan confirmation", async () => {
     const { tools } = await (await connectAs(newIdentity("member"))).listTools();
     const tool = tools.find((t) => t.name === "generate_sales_report")!;
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });
     expect(tool.inputSchema).toMatchObject({ required: ["from", "to"], additionalProperties: false });
-    expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(["from", "to", "confirm_large"]);
+    expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(["from", "to", "confirm_large", "confirmation"]);
     // A task isn't structured content, so the tool promises none.
     expect(tool.outputSchema).toBeUndefined();
     // Its screen: the TaskStatus widget.

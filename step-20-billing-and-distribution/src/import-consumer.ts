@@ -1,8 +1,10 @@
 import { env } from "cloudflare:workers";
+import { planEndedSince } from "./billing";
 import { forTenant } from "./db";
 import { announceEvents } from "./event-outbox";
 import { giveUpRows, ImportMessage, saveRows, stopImport, type BatchResult } from "./order-imports";
 import { queueRole } from "./queues";
+import { PLANS } from "./plans";
 import { isAdmin, resumeAsService, resumeTenant, serviceActor, type ServiceName } from "./tenant";
 import { logFailure } from "./tool-result";
 
@@ -55,7 +57,7 @@ export async function consumeImportQueues(batch: MessageBatch<unknown>): Promise
 async function importMessage(body: unknown): Promise<void> {
   const parsed = ImportMessage.safeParse(body);
   if (!parsed.success) return logOutcome("malformed");
-  const { tenant, importId, rows } = parsed.data;
+  const { tenant, importId, rows, plan } = parsed.data;
 
   // Whose work is this, and may they STILL do it? The import may have started
   // minutes ago, and its admin may have been removed or demoted since. So the
@@ -72,6 +74,17 @@ async function importMessage(body: unknown): Promise<void> {
     const company = await resumeAsService("import-refusal", tenant);
     if (company) await forTenant(company, (db) => stopImport(db, company.orgId, importId, tenant.userId, "refused", reason), { write: true });
     return logOutcome("refused", tenant, importId, undefined, "import-refusal");
+  }
+
+  // Step 20: is the company still on the plan this import started under? A
+  // cancelled subscription drops it to a smaller plan, and the rest of the
+  // file is not imported on a plan the company no longer has (plan_ended).
+  const droppedTo = await planEndedSince(ctx, plan);
+  if (droppedTo) {
+    const reason = `Your company's plan changed to ${PLANS[droppedTo].name} while this import was running, and it was started on a larger plan, so the rows not yet saved were not imported. Ask an owner or admin to check the plan with get_my_plan.`;
+    const company = await resumeAsService("import-refusal", tenant);
+    if (company) await forTenant(company, (db) => stopImport(db, company.orgId, importId, tenant.userId, "refused", reason), { write: true });
+    return logOutcome("plan_ended", tenant, importId, undefined, "import-refusal");
   }
 
   const result = await forTenant(ctx, (db) => saveRows(db, ctx.orgId, ctx.userId, importId, rows, ctx.requestId), { write: true });

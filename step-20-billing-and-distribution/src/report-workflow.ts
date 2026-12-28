@@ -1,7 +1,9 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig, type WorkflowStepEvent } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { z } from "zod";
+import { planEndedSince } from "./billing";
 import { forTenant, type Db } from "./db";
+import { PLAN_IDS, PLANS } from "./plans";
 import {
   addUp,
   askConfirmation,
@@ -49,8 +51,10 @@ import { logFailure } from "./tool-result";
 // The period is checked as the tools check it (Period in src/sales-report.ts).
 // confirmed: the starter already said yes to a long report (the two-call
 // fallback of generate_sales_report), so the run doesn't ask again.
+// plan: the company's plan when the report started (step 20). Optional, so
+// runs started before plans existed still parse.
 export const ReportParams = z
-  .strictObject({ tenant: TenantEnvelope, reportId: z.uuid(), from: Month, to: Month, confirmed: z.boolean().optional() })
+  .strictObject({ tenant: TenantEnvelope, reportId: z.uuid(), from: Month, to: Month, confirmed: z.boolean().optional(), plan: z.enum(PLAN_IDS).optional() })
   .refine((p) => Period.safeParse({ from: p.from, to: p.to }).success, "The period isn't 1 to 24 whole months.");
 export type ReportParams = z.infer<typeof ReportParams>;
 
@@ -111,6 +115,10 @@ export const REPORT_REASONS = {
   badAnswer: "The confirmation didn't come from the person who started this report in this company, so the report was cancelled and no orders were read.",
   cancelledByUser: "You cancelled this report before it was built.",
 } as const;
+
+// Step 20: the company's plan dropped while the report was being built (plan_ended).
+export const planEndedReason = (now: keyof typeof PLANS): string =>
+  `Your company's plan changed to ${PLANS[now].name} while this report was being built, and it was started on a larger plan, so it was stopped before it finished. Nothing was published. Ask an owner or admin to check the plan with get_my_plan.`;
 
 export type ReportOutcome = { report_id: string; status: "published" | StoppedStatus };
 
@@ -322,6 +330,9 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     return this.safely(name, async () => {
       const ctx = await resumeTenant(this.env.DB, params.tenant);
       if (!ctx) return stopped("refused", REPORT_REASONS.starterLeft);
+      // Step 20: still on the plan the report started under?
+      const droppedTo = await planEndedSince(ctx, params.plan);
+      if (droppedTo) return stopped("cancelled", planEndedReason(droppedTo));
       return forTenant(ctx, (db) => work(db, ctx), { write: true });
     });
   }

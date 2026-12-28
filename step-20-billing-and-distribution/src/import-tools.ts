@@ -126,7 +126,7 @@ export function registerImportTools(server: McpServer, ctx: TenantContext): void
           };
         }
 
-        const messages = messagesFor(envelopeOf(ctx), begun.importId, rows);
+        const messages = messagesFor(envelopeOf(ctx), begun.importId, rows, allowance.plan);
         try {
           await inSpan("queue.send", { queue: "order-imports", org: ctx.orgId, messages: messages.length }, () =>
             env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body }))),

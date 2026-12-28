@@ -10,6 +10,10 @@
 export const PLAN_IDS = ["free", "pro", "team"] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 
+// Smallest to largest. A company whose plan drops below the one queued work
+// started under no longer has that plan (prompt 5: plan_ended).
+export const PLAN_RANK: Readonly<Record<PlanId, number>> = { free: 0, pro: 1, team: 2 };
+
 // The plans a company can buy. Free is what every company starts on.
 export const PAID_PLAN_IDS = ["pro", "team"] as const;
 export type PaidPlanId = (typeof PAID_PLAN_IDS)[number];

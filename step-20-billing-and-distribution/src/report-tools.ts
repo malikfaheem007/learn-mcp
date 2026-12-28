@@ -7,6 +7,7 @@ import { MemberError, requireAdmin } from "./members";
 import { describeReport, findReport, isWorking, periodOf, RUN_REASONS, statusOf, type RunState } from "./report-status";
 import { APPROVAL_EVENT, type ApprovalEvent, type ReportParams } from "./report-workflow";
 import { beginReport, MAX_ORDERS, monthCount, periodLabel, stopReport, yearPeriod, type Period } from "./sales-report";
+import type { PlanId } from "./plans";
 import { envelopeOf, isAdmin, type TenantContext } from "./tenant";
 import { inSpan } from "./observability";
 import { logFailure, toolError } from "./tool-result";
@@ -67,7 +68,10 @@ export type Started = { reportId: string; outcome: "started" | "already_running"
 // starts it (create with the same ID is safe: Cloudflare refuses a second run).
 // confirmed: the starter has already said yes to a long report (the two-call
 // fallback in src/report-tasks.ts), so the run won't ask them again.
-export async function startRun(ctx: TenantContext, period: Period, confirmed = false, retried = false): Promise<Started> {
+// plan: the plan the report was counted against (step 20), carried by the
+// run so it can stop if the company's plan drops meanwhile.
+export async function startRun(ctx: TenantContext, period: Period, options: { confirmed?: boolean; plan?: PlanId } = {}, retried = false): Promise<Started> {
+  const { confirmed = false, plan } = options;
   const begun = await forTenant(ctx, (db) => beginReport(db, ctx.orgId, ctx.userId, period), { write: true });
   if (begun.status === "awaiting_approval") {
     // Built, and its run should be waiting for approval. If the run has ended
@@ -75,10 +79,17 @@ export async function startRun(ctx: TenantContext, period: Period, confirmed = f
     const run = await runState(begun.reportId);
     if (run === "alive" || run === "unknown" || retried) return { reportId: begun.reportId, outcome: "already_built" };
     await forTenant(ctx, (db) => stopReport(db, ctx.orgId, begun.reportId, "failed", RUN_REASONS.ended), { write: true });
-    return startRun(ctx, period, confirmed, true);
+    return startRun(ctx, period, options, true);
   }
 
-  const params: ReportParams = { tenant: envelopeOf(ctx), reportId: begun.reportId, from: period.from, to: period.to, ...(confirmed ? { confirmed } : {}) };
+  const params: ReportParams = {
+    tenant: envelopeOf(ctx),
+    reportId: begun.reportId,
+    from: period.from,
+    to: period.to,
+    ...(confirmed ? { confirmed } : {}),
+    ...(plan ? { plan } : {}),
+  };
   try {
     await inSpan("workflow.create", { workflow: "sales-reports", org: ctx.orgId }, () => env.SALES_REPORTS.create({ id: begun.reportId, params }));
     return { reportId: begun.reportId, outcome: "started" };
@@ -90,7 +101,7 @@ export async function startRun(ctx: TenantContext, period: Period, confirmed = f
   // start a new report in its place (once).
   if ((await runState(begun.reportId)) !== "broken" || retried) return { reportId: begun.reportId, outcome: "already_running" };
   await forTenant(ctx, (db) => stopReport(db, ctx.orgId, begun.reportId, "failed", RUN_REASONS.broken), { write: true });
-  return startRun(ctx, period, confirmed, true);
+  return startRun(ctx, period, options, true);
 }
 
 export function registerReportTools(server: McpServer, ctx: TenantContext): void {
@@ -146,7 +157,7 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
           preview: { year, status: "confirmation_needed" },
         });
         if (!gate.go) return gate.result;
-        const { reportId, outcome } = await startRun(ctx, period).catch(async (error: unknown) => {
+        const { reportId, outcome } = await startRun(ctx, period, { plan: gate.plan }).catch(async (error: unknown) => {
           await gate.refund();
           throw error;
         });

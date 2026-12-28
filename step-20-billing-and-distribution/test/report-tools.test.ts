@@ -56,11 +56,11 @@ const watchRuns = async () => {
 // --------------------------------------------------------------- the tools
 
 describe("the tools as listed", () => {
-  it("start_sales_report writes but destroys nothing, and takes only a year up to this one", async () => {
+  it("start_sales_report writes but destroys nothing, and takes only a year up to this one and the plan confirmation", async () => {
     const { tools } = await (await connectAs(newIdentity("member"))).listTools();
     const startTool = tools.find((t) => t.name === "start_sales_report")!;
     expect(startTool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-    expect(Object.keys(startTool.inputSchema.properties ?? {})).toEqual(["year"]);
+    expect(Object.keys(startTool.inputSchema.properties ?? {})).toEqual(["year", "confirmation"]);
     const statusTool = tools.find((t) => t.name === "get_report_status")!;
     expect(statusTool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(Object.keys(statusTool.inputSchema.properties ?? {})).toEqual(["run_id"]);

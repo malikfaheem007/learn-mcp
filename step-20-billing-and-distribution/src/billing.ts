@@ -3,7 +3,7 @@ import { z } from "zod";
 import { companyUsageOf, defaultPlan, usageMonth, type Spend, type UsageKind } from "./company-usage";
 import { billingCompanyOf, forBilling, type Db } from "./db";
 import { requireAdmin } from "./members";
-import { PAID_STATUSES, planOfLookupKey, PLANS, type PaidPlanId, type PlanId } from "./plans";
+import { PAID_STATUSES, PLAN_RANK, planOfLookupKey, PLANS, type PaidPlanId, type PlanId } from "./plans";
 import { createCheckoutSession, isFromStripe, StripeError } from "./stripe";
 import { serviceActor, type TenantContext } from "./tenant";
 import { logFailure } from "./tool-result";
@@ -62,6 +62,18 @@ export async function refreshPlan(ctx: Pick<TenantContext, "orgId">): Promise<{ 
   const plan = account.status === "none" ? defaultPlan() : account.plan;
   await companyUsageOf(ctx).setPlan(plan, account.last_event_at ? account.last_event_at.getTime() : 0);
   return { plan, account };
+}
+
+// Queued work (a report run, an import's queue messages) carries the plan it
+// started under. Each run-time check asks this: has the company dropped to a
+// smaller plan since, say because its subscription was cancelled? Then the
+// work stops (plan_ended) instead of finishing on a plan the company no
+// longer has. Read from Neon, the record, not the object's copy. Work queued
+// before plans existed carries no plan and is never stopped for this.
+export async function planEndedSince(ctx: Pick<TenantContext, "orgId">, startedOn: PlanId | undefined): Promise<PlanId | null> {
+  if (!startedOn) return null;
+  const { plan } = await refreshPlan(ctx);
+  return PLAN_RANK[plan] < PLAN_RANK[startedOn] ? plan : null;
 }
 
 // Counts usage for the caller's company, reading the plan from Neon first if

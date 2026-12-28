@@ -4,6 +4,7 @@ import { CsvError, parseCsv, type CsvRow } from "./csv";
 import type { Db } from "./db";
 import { recordOrderEvents } from "./event-outbox";
 import { EMAIL } from "./members";
+import { PLAN_IDS, type PlanId } from "./plans";
 import { TenantEnvelope } from "./tenant";
 
 // Bulk order imports (step 12): the file's rules, the queue message and the
@@ -39,17 +40,21 @@ const MessageRow = z.strictObject({
 // What travels on the queue. The tenant envelope (src/tenant.ts) says whose
 // import it is and who started it, from the verified token. It carries no
 // role on purpose: the consumer looks that up again when it does the work.
+// plan: the company's plan when the import started (step 20), so the
+// consumer can stop if it drops meanwhile. Optional: messages queued before
+// plans existed have none.
 export const ImportMessage = z.strictObject({
   tenant: TenantEnvelope,
   importId: z.uuid(),
   rows: z.array(MessageRow).min(1).max(ROWS_PER_MESSAGE),
+  plan: z.enum(PLAN_IDS).optional(),
 });
 export type ImportMessage = z.infer<typeof ImportMessage>;
 
-export function messagesFor(tenant: TenantEnvelope, importId: string, rows: CsvRow[]): ImportMessage[] {
+export function messagesFor(tenant: TenantEnvelope, importId: string, rows: CsvRow[], plan?: PlanId): ImportMessage[] {
   const messages: ImportMessage[] = [];
   for (let i = 0; i < rows.length; i += ROWS_PER_MESSAGE) {
-    messages.push({ tenant, importId, rows: rows.slice(i, i + ROWS_PER_MESSAGE) });
+    messages.push({ tenant, importId, rows: rows.slice(i, i + ROWS_PER_MESSAGE), ...(plan ? { plan } : {}) });
   }
   return messages;
 }

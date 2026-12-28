@@ -257,4 +257,33 @@ The integration tests (`get_my_plan` added to the data matrix, the cross-tenant 
 ### Known gaps, for now
 
 - **A resumed import after a queue failure isn't counted again.** The first try gave its rows back when the queue refused them, and the resume is treated like the same import.
-- **A cancelled plan doesn't yet stop queued work.** That run-time check (`plan_ended`) comes with the billing tests in prompt 5.
+- ~~A cancelled plan doesn't yet stop queued work.~~ Done in prompt 5 (below).
+
+## Billing tests (prompt 5)
+
+### What was built
+
+- **Queued work stops when the plan ends (`plan_ended`).** A report run's parameters and each import message now carry the plan the work was counted against. At each run-time check, right after the user's membership and role, the plan is read again from Neon (`planEndedSince` in `src/billing.ts`). If the company has dropped to a smaller plan (a cancelled subscription goes back to Free), the report is cancelled and the import refused, with a reason naming the new plan. Runs and messages queued before this change carry no plan and are never stopped for it.
+- **`test/billing.test.ts`**, through the real paths: tools through `/mcp`, Stripe events through `POST /stripe/webhook` signed with the test webhook secret, queue batches through the Worker's `queue()` handler, report runs through the local Workflows engine.
+
+| # | Test | What it shows |
+| --- | --- | --- |
+| 1 | A member tries `upgrade_plan` | `Not allowed (403)`, no link, no session row; the admin of the same company gets one, recorded with their user ID |
+| 2 | A's Checkout completes, with `org_id`, `orgId` and `company` set to B in its metadata | A goes to Pro, B's plan and status are exactly as before, and B has no billing event; a later update naming B changes only A |
+| 2b | A completed event for a session the server never made, naming B | `unknown_session`, B unchanged |
+| 3 | The same event sent twice, one after the other and both at the same moment | `applied` once and `duplicate` once, one row in `billing_events`; a repeated cancellation can't end a plan paid for since |
+| 4 | Pro, then Team (newer), then a cancellation created between them arrives last | `stale`; the company stays on Team, in Neon and in its usage object |
+| 5 | 20 `list_my_companies` calls at once with 5 calls left on Free | exactly 5 run, 15 get `Plan limit reached (402)` with the `/plans` link, the count ends at 500, `get_my_plan` still works and isn't counted, 15 audit lines say `plan_limit` |
+| 6a | A Pro company's report is queued, then the subscription is cancelled | the run ends `cancelled` at its first step, no page read, no summary, reason "plan changed to Free" |
+| 6b | A 120-row import: the first message is saved, then the subscription is cancelled | the other two messages are acknowledged, not retried; 50 rows stay, the import is `refused` with the same reason |
+
+### Results
+
+| Run | Result |
+| --- | --- |
+| `npx tsc`, architecture check | passed, 6 rules |
+| `npm run test:unit` | 17 files, 252 tests passed |
+| First run: `billing`, `import-consumer`, `report-workflow`, `report-tools`, `report-tasks`, `bulk-import` | 146 passed, 3 failed. All three were my tests' old expectations, not the billing: two listings still expected the report tools' inputs without prompt 4's `confirmation`, and test 5 expected `get_my_plan` to show the usage object's copy (Free) instead of Neon's plan (Team, the tests' default). |
+| After fixing those three | `test/billing.test.ts` 9 of 9 passed; the two listing tests passed. Test 5 now counts the `plan_limit` audit lines, because the audit queue writes `audit_log` a moment after the call. |
+
+The full suite and the cross-tenant suites run in CI after the push. learn-mcp-2 has room for one test branch, so I ran these locally only after the prompt 4 CI run had finished (it passed: checks and tenant-isolation).
