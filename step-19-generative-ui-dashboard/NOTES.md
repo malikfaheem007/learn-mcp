@@ -173,3 +173,26 @@ Every panel is filled in one `forTenant` transaction with the SQL the other sale
   - Unit suite: 14 files, 217 tests passed, with the new `test/unit/dashboard.test.ts` (schema limits, months and periods, the forecast maths, the text summary, the screens' readers).
   - Full suite on a throwaway Neon branch: 64 files, 1,213 of 1,218 tests passed in 81 minutes. The 5 failures were network drops ("Connection terminated unexpectedly", "proxy request failed") in 4 older files (alarm, data-matrix, report-tools, search). Run again on their own, those 4 files passed: 148 of 148. Both runs deleted their test branch; only the step branches are left in learn-mcp-2.
   - The new `test/dashboard.test.ts` checks the KPI cards against `get_sales_summary`'s totals, the target, the forecast months and estimates, the 10-row tables and the refusals; the cross-tenant suite and the data matrix now call `show_dashboard` as both companies, and company B saw none of company A's figures.
+
+## The dashboard eval (prompt 5)
+
+**What it measures:** for 20 realistic requests, does the model choose the right screen, and for a dashboard the right panels? Twelve requests need a dashboard and eight need a simpler screen (the sales chart, the orders table, the order form, the draft card, the import status, the report task). Generative UI should also know when NOT to build a dashboard. Every one of the ten intents (prompt 2) has at least one request.
+
+**The files:**
+
+- `evals/dashboard-intents.json`: the 20 requests. Each has the first tool expected (and any "or" tools, with the reason), the screen, the panels the dashboard must have, panels it must not have (a forecast nobody asked for), and the number of months where the request names them.
+- `evals/dashboard-intents.ts`: the schema and the scoring. The first call decides the tool; the panels are checked on the first `show_dashboard` call, so for the monthly review they are checked after `get_company_settings`. Extra fitting panels are allowed.
+- `npm run eval:dashboard` (`scripts/eval-dashboard.ts`): part 1 sends each request to the Claude API with the deployed server's tools and scores the first call; part 2 runs the 19 read-only requests through the MCP connector with only read-only tools switched on. It writes a table to `evals/results/`. With `-- --check` it checks the case file only, at no cost.
+- `test/unit/dashboard-intents.test.ts`: on every push, checks every tool, screen and metric still exists, that the connector run is read-only, and the scoring.
+- `evals/dashboard-manual-pass.md`: the same 20 requests, typed by hand into claude.ai and ChatGPT, with a results table.
+
+**No API credits,** so the script's two parts don't run (as in steps 17 and 18). The manual pass replaces them.
+
+**Scored from the server, not screenshots:** `show_dashboard` now writes one `dashboard.shown` log line with the panel names and the number of months. These are names from the server's fixed list, like a tool name: never the title, the dates or a figure. A unit test checks this. With the `audit_log` (first tool, client, time), that is enough to score each request.
+
+**One old case changed:** tool-choice tc-22 ("Have we reached this month's sales target yet?") also accepts `show_dashboard` now, because its target card answers exactly that.
+
+- **Checks:**
+  - `npm run eval:dashboard -- --check`: 20 cases (12 want a dashboard), 19 in the connector run. OK.
+  - typecheck and the architecture check ("6 rules") passed. Unit suite: 15 files, 229 tests passed.
+  - `test/dashboard.test.ts` over MCP: 11 of 11 passed, with the log line in place.

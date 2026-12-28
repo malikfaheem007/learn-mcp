@@ -9,11 +9,14 @@ Commit and Worker version: filled in when released.
 **Added**
 - `show_dashboard`: an intent-driven sales dashboard of up to six panels (KPI cards, charts, tables) chosen by the model from a fixed list of 16 metrics, including progress to the playbook's monthly target and a three-month revenue forecast from a straight trend line, labelled as an estimate (`src/dashboard.ts`, `src/dashboard-tools.ts`, `widgets/dashboard/`).
 - Screens for `view_draft` (a draft card) and `get_import_status` (a status screen with Check again).
+- A dashboard eval: 20 requests with the expected tool, screen and panels (`evals/dashboard-intents.json`), `npm run eval:dashboard` and a manual pass for claude.ai and ChatGPT (`evals/dashboard-manual-pass.md`).
+- A `dashboard.shown` log line with the metric names and month count of each dashboard, so the eval is scored from Workers Logs.
 
 **Changed**
 - The server is `learn-mcp-step-19`, with its own D1, KV, queues, Workflow, Hyperdrive configs and Neon branches; nothing is shared with step 18.
 - One deployed environment, production. Step 18's staging environment and its scripts are gone (`environments.ts`), and `npm run dev` uses the step-19 Neon branches.
 - The eval variables are `MCP_URL` and `MCP_ACCESS_TOKEN` (they were `STAGING_MCP_URL` and `STAGING_ACCESS_TOKEN`).
+- tool-choice case tc-22 ("have we reached this month's target?") also accepts `show_dashboard`.
 - `get_sales_summary`, `answer_business_question` and `list_orders` say when `show_dashboard` is the better screen. The `monthly-sales-review` skill starts with a dashboard of the month.
 - The four screens are built from one widget library (`widgets/shared/ui/`: KPI card, table, bar chart, form, report view) with the same props and the host's theme. They look and behave as before; the sales chart's totals are now KPI cards. Each screen's resource description says which parts it is made of and when to pick it (`PARTS` and `WIDGETS` in `src/widgets.ts`).
 

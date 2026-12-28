@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DashboardInput,
   FORECAST_HORIZON,
@@ -11,7 +11,7 @@ import {
   previousPeriod,
   shiftMonth,
 } from "../../src/dashboard";
-import { describeDashboard } from "../../src/dashboard-tools";
+import { describeDashboard, logDashboard } from "../../src/dashboard-tools";
 import { importProgress, readDashboard, readDraft, readImport } from "../../widgets/shared/dashboard";
 
 // Step 19: show_dashboard's plain parts (src/dashboard.ts), which need no
@@ -124,7 +124,17 @@ const result = {
   previous: { from: "2026-07", to: "2026-09", label: "Jul 2026 to Sep 2026" },
   currency: "PKR",
   panels: [
-    { kind: "kpi", metric: "revenue", label: "Revenue", value: "1200.00", format: "money", previous: { value: "1000.00", label: "Jul 2026 to Sep 2026" }, target: null, note: null, summary: "Revenue: 1200.00 (up 20%)." },
+    {
+      kind: "kpi",
+      metric: "revenue",
+      label: "Revenue",
+      value: "1200.00",
+      format: "money",
+      previous: { value: "1000.00", label: "Jul 2026 to Sep 2026" },
+      target: null,
+      note: null,
+      summary: "Revenue: 1200.00 (up 20%).",
+    },
     {
       kind: "chart",
       metric: "forecast",
@@ -159,6 +169,21 @@ describe("the dashboard as text, for every client", () => {
   });
 });
 
+describe("the log line for the dashboard evals", () => {
+  it("holds the metric names and the number of months, never the title, a figure or a name", () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void lines.push(String(line)));
+    logDashboard({ orgId: "org-1", requestId: "req-1" }, structuredClone(result) as never, 3);
+    spy.mockRestore();
+    expect(lines).toHaveLength(1);
+    const line = JSON.parse(lines[0]!) as Record<string, unknown>;
+    expect(line).toEqual({ event: "dashboard.shown", org: "org-1", request: "req-1", metrics: result.panels.map((p) => p.metric), months: 3 });
+    expect(lines[0]).not.toContain("Q4");
+    expect(lines[0]).not.toContain("1200");
+    expect(lines[0]).not.toContain("<img");
+  });
+});
+
 describe("the widgets read the results they are given", () => {
   it("puts KPI cards first and keeps charts and tables in order", () => {
     const view = readDashboard(result)!;
@@ -188,7 +213,9 @@ describe("the widgets read the results they are given", () => {
   });
 
   it("reads a draft, and says when it is empty", () => {
-    expect(readDraft({ customer_id: null, customer: null, city: null, order_date: null, lines: [], estimated_total: null, problems: [] })!.empty).toBe(true);
+    expect(
+      readDraft({ customer_id: null, customer: null, city: null, order_date: null, lines: [], estimated_total: null, problems: [] })!.empty,
+    ).toBe(true);
     const draft = readDraft({
       customer_id: 1,
       customer: "Quetta Grocers",
@@ -203,11 +230,24 @@ describe("the widgets read the results they are given", () => {
   });
 
   it("shows an import's state on the status screen", () => {
-    const base = { import_id: "i-1", total_rows: 10, saved: 4, failed: 1, remaining: 5, stalled: false, stopped_because: null, failures: [], other_failed_rows: 0 };
+    const base = {
+      import_id: "i-1",
+      total_rows: 10,
+      saved: 4,
+      failed: 1,
+      remaining: 5,
+      stalled: false,
+      stopped_because: null,
+      failures: [],
+      other_failed_rows: 0,
+    };
     expect(importProgress(readImport({ ...base, status: "in_progress" })!)).toMatchObject({ tone: "working", fraction: 0.5 });
     expect(importProgress(readImport({ ...base, status: "in_progress", stalled: true })!)).toMatchObject({ tone: "stopped", badge: "Stuck" });
     expect(importProgress(readImport({ ...base, status: "finished", saved: 9, remaining: 0 })!)).toMatchObject({ tone: "waiting", fraction: 1 });
-    expect(importProgress(readImport({ ...base, status: "refused", stopped_because: "Your role changed." })!)).toMatchObject({ tone: "stopped", outcome: "Your role changed." });
+    expect(importProgress(readImport({ ...base, status: "refused", stopped_because: "Your role changed." })!)).toMatchObject({
+      tone: "stopped",
+      outcome: "Your role changed.",
+    });
     const failures = readImport({ ...base, status: "finished", failures: [{ reason: "Unknown product.", rows: 4, row_numbers: [2, 5] }] })!.failures;
     expect(failures[0]!.rowNumbers).toBe("2, 5 and 2 more");
   });

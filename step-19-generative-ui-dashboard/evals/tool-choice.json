@@ -163,8 +163,8 @@
     "id": "tc-22",
     "role": "manager",
     "prompt": "Have we reached this month's sales target yet?",
-    "expected": { "tool": "list_recent_events", "also_ok": ["get_sales_summary"], "arguments": { "name": "sales.threshold_reached" }, "widget": null },
-    "note": "Summing this month's sales and comparing with the target also answers it."
+    "expected": { "tool": "list_recent_events", "also_ok": ["get_sales_summary", "show_dashboard"], "arguments": { "name": "sales.threshold_reached" }, "widget": null },
+    "note": "Summing this month's sales and comparing with the target also answers it, and from step 19 so does the dashboard's target card."
   },
   {
     "id": "tc-23",

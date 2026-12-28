@@ -1,0 +1,177 @@
+[
+  {
+    "id": "di-01",
+    "intent": 1,
+    "role": "manager",
+    "prompt": "How did we do in November 2026? Just give me the headline numbers.",
+    "expected": {
+      "tool": "show_dashboard",
+      "widget": "ui://stockroom/dashboard.html",
+      "panels": ["revenue", "orders"],
+      "no_panels": ["forecast"],
+      "months": 1
+    }
+  },
+  {
+    "id": "di-02",
+    "intent": 1,
+    "role": "manager",
+    "prompt": "Show me a dashboard for July to September 2026: revenue, orders and our best-selling products.",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["revenue", "orders", "top_products"], "months": 3 }
+  },
+  {
+    "id": "di-03",
+    "intent": 3,
+    "role": "manager",
+    "prompt": "Are we on track for this month's sales target?",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["target_progress"], "months": 1 },
+    "note": "Only the dashboard's target card compares revenue with the playbook's target. tool-choice tc-22 asks the same and accepts show_dashboard too."
+  },
+  {
+    "id": "di-04",
+    "intent": 2,
+    "role": "manager",
+    "prompt": "Based on this year's sales, what should we expect over the next three months?",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["forecast"] },
+    "note": "The answer must call the figures an estimate."
+  },
+  {
+    "id": "di-05",
+    "intent": 2,
+    "role": "manager",
+    "prompt": "Give me a sales forecast for early 2027 next to this year's monthly sales.",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["forecast"] },
+    "note": "The forecast chart already shows the recorded months; a sales_by_month panel beside it is allowed, not needed."
+  },
+  {
+    "id": "di-06",
+    "intent": 5,
+    "role": "manager",
+    "prompt": "Who are our biggest customers this year, and which customers have stopped ordering from us?",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["top_customers", "lapsed_customers"] }
+  },
+  {
+    "id": "di-07",
+    "intent": 6,
+    "role": "manager",
+    "prompt": "Which products are selling well this year, and which ones have gone quiet?",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["top_products", "slow_products"] }
+  },
+  {
+    "id": "di-08",
+    "intent": 8,
+    "role": "manager",
+    "prompt": "Break down this year's sales by city and by product category.",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["revenue_by_city", "revenue_by_category"] }
+  },
+  {
+    "id": "di-09",
+    "intent": 1,
+    "role": "manager",
+    "prompt": "Put together an overview of 2026 so far: revenue, number of orders, average order value and the monthly trend.",
+    "expected": {
+      "tool": "show_dashboard",
+      "widget": "ui://stockroom/dashboard.html",
+      "panels": ["revenue", "orders", "avg_order_value", "sales_by_month"]
+    }
+  },
+  {
+    "id": "di-10",
+    "intent": 4,
+    "role": "manager",
+    "prompt": "Prepare the monthly sales review for November 2026.",
+    "expected": {
+      "tool": "get_company_settings",
+      "also_ok": ["show_dashboard"],
+      "widget": null,
+      "panels": ["revenue", "orders", "avg_order_value", "target_progress", "top_products", "top_customers"],
+      "months": 1
+    },
+    "note": "The monthly-sales-review skill reads the settings first, then shows the dashboard with these six panels and lists the month's orders. Panels are checked on its show_dashboard call."
+  },
+  {
+    "id": "di-11",
+    "intent": 1,
+    "role": "manager",
+    "prompt": "Compare our revenue and number of orders for July to September 2026 with the three months before.",
+    "expected": { "tool": "show_dashboard", "widget": "ui://stockroom/dashboard.html", "panels": ["revenue", "orders"], "months": 3 },
+    "note": "The KPI cards compare with the same number of months just before, so one dashboard answers it."
+  },
+  {
+    "id": "di-12",
+    "intent": 6,
+    "role": "manager",
+    "prompt": "What were our largest orders this year, and did any of our list prices change?",
+    "expected": {
+      "tool": "show_dashboard",
+      "also_ok": ["answer_business_question"],
+      "widget": "ui://stockroom/dashboard.html",
+      "panels": ["largest_orders", "price_changes"]
+    },
+    "note": "Two answer_business_question calls (largest_orders, price_changes) answer it as text: right, but without a screen."
+  },
+  {
+    "id": "di-13",
+    "intent": 1,
+    "role": "manager",
+    "prompt": "Show me a chart of our sales by month for 2026.",
+    "expected": { "tool": "get_sales_summary", "widget": "ui://stockroom/sales-chart.html" },
+    "note": "Not a dashboard: one breakdown, which the sales chart shows on its own."
+  },
+  {
+    "id": "di-14",
+    "intent": 6,
+    "role": "manager",
+    "prompt": "Which five products earned the most in October 2026?",
+    "expected": { "tool": "get_sales_summary", "also_ok": ["answer_business_question"], "widget": "ui://stockroom/sales-chart.html" },
+    "note": "Not a dashboard: one ranking. answer_business_question (top_products) gives it as text."
+  },
+  {
+    "id": "di-15",
+    "intent": 7,
+    "role": "staff",
+    "prompt": "Show me the orders from the last two weeks.",
+    "expected": { "tool": "list_orders", "widget": "ui://stockroom/orders-table.html" },
+    "note": "Not a dashboard: the orders themselves, in a table that pages."
+  },
+  {
+    "id": "di-16",
+    "intent": 7,
+    "role": "staff",
+    "prompt": "What did Quetta Grocers order in October 2026?",
+    "expected": { "tool": "list_orders", "also_ok": ["get_sales_summary"], "widget": "ui://stockroom/orders-table.html" },
+    "note": "list_orders filters by customer_id, which the model doesn't know yet; finding it first through get_sales_summary is fine."
+  },
+  {
+    "id": "di-17",
+    "intent": 9,
+    "role": "staff",
+    "prompt": "I need to enter a new order for one of our shops.",
+    "expected": { "tool": "open_order_form", "also_ok": ["find_products"], "widget": "ui://stockroom/order-form.html" },
+    "note": "Opening the form changes nothing; the order is only saved when the user submits it."
+  },
+  {
+    "id": "di-18",
+    "intent": 9,
+    "role": "staff",
+    "prompt": "What's in my draft order right now?",
+    "expected": { "tool": "view_draft", "widget": "ui://stockroom/draft-card.html" }
+  },
+  {
+    "id": "di-19",
+    "intent": 10,
+    "role": "staff",
+    "prompt": "How far along is my order import?",
+    "expected": { "tool": "get_import_status", "widget": "ui://stockroom/import-status.html" },
+    "note": "Leaving import_id out means the user's latest import."
+  },
+  {
+    "id": "di-20",
+    "intent": 10,
+    "role": "manager",
+    "prompt": "Build the full 2026 sales report for the board.",
+    "expected": { "tool": "generate_sales_report", "also_ok": ["start_sales_report"], "widget": "ui://stockroom/task-status.html" },
+    "connector": false,
+    "note": "Not a dashboard: a long report for sharing, run as a task. It writes a report row, so it stays out of the connector run."
+  }
+]

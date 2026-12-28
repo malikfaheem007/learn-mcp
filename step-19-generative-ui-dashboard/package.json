@@ -36,6 +36,7 @@
     "release:gate": "node --env-file-if-exists=.dev.vars scripts/release-gate.ts",
     "smoke": "npm run smoke:production",
     "smoke:production": "node scripts/smoke-check.ts --env=production",
+    "eval:dashboard": "node --env-file-if-exists=.dev.vars scripts/eval-dashboard.ts",
     "eval:retrieval": "node scripts/eval-retrieval.ts",
     "eval:product-codes": "node --env-file=.env.step-19 scripts/eval-product-codes.ts",
     "verify:oracle": "node scripts/oracle-check.ts",

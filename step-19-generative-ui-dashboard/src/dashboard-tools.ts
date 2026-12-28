@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { buildDashboard, DashboardInput, FORECAST_HORIZON, MAX_PANEL_ROWS, MAX_PANELS, METRIC_NAMES, METRICS, type Dashboard } from "./dashboard";
 import { forTenant } from "./db";
+import { monthCount } from "./sales-report";
 import type { TenantContext } from "./tenant";
 import { AMOUNTS_RULE, DATA_NOTE, logFailure, SCREEN_ROWS_RULE, toolError } from "./tool-result";
 import { WIDGETS } from "./widgets";
@@ -70,6 +71,14 @@ export function describeDashboard(d: Dashboard): string {
   return `${d.title}: ${d.period.label} (compared with ${d.previous.label} where shown).\n${lines.join("\n")}${names ? `\n\n${DATA_NOTE}` : ""}`;
 }
 
+// One log line per dashboard shown, so the dashboard evals (evals/dashboard-intents.json)
+// can be scored from Workers Logs instead of screenshots. It holds the metric
+// names only: names from the server's own fixed list, like the tool name in the
+// audit line. Never the title, the dates, a figure or a name from the data.
+export function logDashboard(ctx: Pick<TenantContext, "orgId" | "requestId">, d: Pick<Dashboard, "panels">, months: number): void {
+  console.log(JSON.stringify({ event: "dashboard.shown", org: ctx.orgId, request: ctx.requestId, metrics: d.panels.map((p) => p.metric), months }));
+}
+
 export function registerDashboardTools(server: McpServer, ctx: TenantContext): void {
   registerAppTool(
     server,
@@ -99,6 +108,7 @@ export function registerDashboardTools(server: McpServer, ctx: TenantContext): v
     async (input) => {
       try {
         const dashboard = await forTenant(ctx, (db) => buildDashboard(db, ctx.orgId, ctx.userId, input));
+        logDashboard(ctx, dashboard, monthCount(input.period));
         return { content: [{ type: "text", text: describeDashboard(dashboard) }], structuredContent: { ...dashboard } };
       } catch (error) {
         logFailure("show_dashboard", error);

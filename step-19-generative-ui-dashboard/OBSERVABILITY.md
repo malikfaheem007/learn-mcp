@@ -12,7 +12,7 @@ Logs and traces are turned on in `cloudflare.config.ts` (`observability`). Every
 
 ## What is never recorded
 
-No log line, span or audit row holds a tool's arguments, a result's text, a query, a row, a token, a secret, an email address or a person's or customer's name. People are recorded by opaque IDs (`user`, `org`); who an ID belongs to is looked up in the sign-in database only when needed. A database error is recorded by its SQLSTATE code and the table or constraint it names, never by its message, because Postgres messages quote values (`src/tool-result.ts`, `logFailure`). `test/secrets.test.ts` and `test/unit/observability.test.ts` check this.
+No log line, span or audit row holds a tool's arguments, a result's text, a query, a row, a token, a secret, an email address or a person's or customer's name. People are recorded by opaque IDs (`user`, `org`); who an ID belongs to is looked up in the sign-in database only when needed. A database error is recorded by its SQLSTATE code and the table or constraint it names, never by its message, because Postgres messages quote values (`src/tool-result.ts`, `logFailure`). The one argument that is logged is `show_dashboard`'s choice of panels (`dashboard.shown`): names from the server's own fixed list of 16, like a tool's name, and a month count, never its title or dates. `test/secrets.test.ts` and `test/unit/observability.test.ts` check this.
 
 ## The log lines
 
@@ -28,6 +28,7 @@ Every line is one JSON object with an `event` field. Filter on it.
 | `audit.batch` | `src/audit.ts` | the audit queue consumer saved, or threw away, a batch | `actor`, `org`, `outcome`, `lines` |
 | `import.batch` | `src/import-consumer.ts` | a bulk import batch was processed | `outcome`, `actor`, `org`, `request`, `import`, `saved`, `failed`, `skipped` |
 | `events.delivery` / `events.batch` / `events.reminder` | the events consumer and Durable Object | webhook deliveries and the events queue | `actor`, `org`, counts and outcomes |
+| `dashboard.shown` | `src/dashboard-tools.ts` | a dashboard was built and returned | `org`, `request`, `metrics` (the panel names, from the server's fixed list), `months`. For scoring the dashboard eval (`evals/dashboard-manual-pass.md`); never the title, dates or figures |
 | `report.stopped` | `src/report-workflow.ts` | a sales report Workflow stopped before publishing | `actor`, `org`, `report`, `status` |
 
 **`result`** is one of `ok`, `error`, `rate_limited`, `confirmation_needed`, `input_required` or `task_created`. **`error_type`** says what kind of failure it was:
