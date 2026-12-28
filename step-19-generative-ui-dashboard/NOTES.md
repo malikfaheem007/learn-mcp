@@ -257,3 +257,14 @@ Each of these changes a tool description or a screen, so all 30 tool-choice requ
 1. **Send two-part questions to the dashboard.** `answer_business_question` would say: "for two or more of these questions at once, use `show_dashboard`, which shows them together". This targets claude.ai's five final fails.
 2. **A fixed monthly review.** Add a `monthly_review` preset to `show_dashboard` that always shows the same six panels. Then ChatGPT, which gets no skills, shows the same review as claude.ai, and the skill only explains it.
 3. **Keep the model's choice for open questions.** Nothing else should become fixed. The run showed the chosen panels were right whenever a dashboard was built.
+
+## Screenshots
+
+- **`claude.png`** (28 December 2026, production `ad60eada`): one claude.ai chat, two intents, two screens. "A dashboard for July to September 2026: revenue, orders and our best-selling products" got the **sales dashboard**: KPI cards against April to June, the monthly chart and the top products. "Now show me a chart of our sales by month for 2026" got the **sales chart**. Claude took it in my Chrome with Claude in Chrome and joined the two parts, cropped to the chat, with no sidebar or email.
+- **`chatgpt.png`** (same day and version): one ChatGPT chat, two intents, two dashboards with different panels. The July to September request got KPI cards, the monthly chart and the top products. "Show me a chart of our sales by month for 2026" got a 12-month dashboard with revenue and the monthly chart (`dashboard.shown`: `sales_by_month`, `revenue`), not the sales chart claude.ai chose. I took it in two parts, and Claude joined them. **Worth knowing:** under our dashboard widget, ChatGPT also drew its own version of the same figures ("Sales Dashboard - Q3 2026", in green), so the user saw the quarter twice. A host can add its own UI on top of a widget; the text summary it drew from is ours, so the figures matched.
+
+## Reflection
+
+- **What I learned:** I learned to give the model approved parts to choose from, not a whole screen to draw. Every time it built a dashboard, it picked the right panels, while the server kept control of the data, the limits and which company's rows it could see.
+- **What was hard and how I got past it:** The hard part was claude.ai answering with text tools instead of the dashboard, even on the retry. I got past it by reading the audit log and the `dashboard.shown` lines to see exactly which tools it chose. I scored by the model's first step and wrote down the pattern (two-part questions that `answer_business_question` already has presets for) instead of guessing.
+- **What I will learn next on my own:** Next I will learn to improve tool descriptions with the eval. I will change `answer_business_question` so it sends two-part questions to `show_dashboard`, then run both evals again in both clients and compare the results.
