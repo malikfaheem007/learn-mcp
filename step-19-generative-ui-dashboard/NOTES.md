@@ -196,3 +196,24 @@ Every panel is filled in one `forTenant` transaction with the SQL the other sale
   - `npm run eval:dashboard -- --check`: 20 cases (12 want a dashboard), 19 in the connector run. OK.
   - typecheck and the architecture check ("6 rules") passed. Unit suite: 15 files, 229 tests passed.
   - `test/dashboard.test.ts` over MCP: 11 of 11 passed, with the log line in place.
+
+**The first step-19 deploy (28 December 2026):** `npm run deploy:production` uploaded version `ad60eada` to https://learn-mcp-step-19.learn-mcp-3.workers.dev/mcp. Production got its own new `BETTER_AUTH_SECRET` and `CONFIRMATION_HMAC_KEY`. Node made them at random into a `--secrets-file`, which was deleted straight after, so no value is in the repo or the chat. A minute after the deploy, `npm run smoke:production` passed: "production answers as itself". (Straight after the deploy it answered 404 while the new workers.dev address came up.)
+
+**The manual pass (28 December 2026, version `ad60eada`).** First I set up the test company: I signed up on production as its admin, and Claude copied in the demo sales (`npm run db:seed:production`). Then, from claude.ai, I set the company settings and a monthly target of 100,000, added a one-line draft and imported 3 past orders. Then I typed the 20 requests into claude.ai (incognito, only this connector) and ChatGPT (the app attached with "@"), each in a new chat. Claude scored every one from the `audit_log` and the `dashboard.shown` lines, not from screenshots. The full table is in `evals/dashboard-manual-pass.md`.
+
+| | First try | Final | Dashboard requests (first try) | Other screens (first try) |
+|---|---|---|---|---|
+| claude.ai | 14 of 20 | 15 of 20 | 6 of 12 | 8 of 8 |
+| ChatGPT | 18 of 20 | 19 of 20 | 10 of 12 | 8 of 8 |
+
+**What the run showed:**
+
+- **Both clients never built a dashboard when a simpler screen was right.** The chart, orders table, order form, draft card, import status and report requests all got their own screen in both clients, 16 of 16.
+- **When a dashboard was right, claude.ai often answered with text instead.** For "X and Y" questions that `answer_business_question` already has presets for, Claude called those presets and wrote the answer, even on the retry. These were biggest and lapsed customers, products selling and gone quiet, city and category, the next three months, and one quarter against the one before (di-04, di-06, di-07, di-08, di-11). It built a dashboard when the request said "dashboard" or "overview", or needed something only the dashboard has (the target card, the review's six panels). ChatGPT built a dashboard for all of these but di-07.
+- **When the dashboard was chosen, the panels were right every time.** All 20 dashboards the two clients built (9 in claude.ai, 11 in ChatGPT) had every needed panel and the right months, apart from claude.ai's first di-03 (a quarter instead of this month's target). Extra panels were sensible ones, such as target progress on a month's headline numbers.
+- **Skills made the difference for the monthly review.** claude.ai followed `monthly-sales-review`: settings, then the dashboard with its six panels, then the orders. ChatGPT gets no skills over MCP. Its first try started a long report task instead, and only its retry opened the dashboard.
+- **Calls come in steps.** Both clients often call two or three tools at once, so the scoring reads the model's first step (the calls started together) rather than a single first call. `evals/dashboard-intents.ts` and its test were changed to this rule after the first batch. This changed none of the earlier results.
+
+**Not changed yet:** the descriptions of `answer_business_question` and `show_dashboard`. Changing them now would make the two clients' runs incomparable. Prompt 6 decides whether they should change.
+
+**Test data left in production:** the run started 5 sales reports in the test company (di-10 and di-20 in both clients), all fictional and waiting for approval, and one draft.

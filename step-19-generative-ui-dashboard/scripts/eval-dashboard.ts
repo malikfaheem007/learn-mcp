@@ -7,7 +7,8 @@
 // status, a report). Scored by evals/dashboard-intents.ts.
 //
 // Part 1, choice only: the deployed server's tool definitions, each request
-// to the Claude API, and the FIRST tool call scored. Nothing runs.
+// to the Claude API, and the model's FIRST step scored (every tool it calls
+// at once). Nothing runs.
 //
 // Part 2, through the MCP connector: the read-only requests (connector: true)
 // with the deployed server attached and only its read-only tools switched on,
@@ -97,10 +98,10 @@ for (const c of cases) {
     tools: apiTools,
     messages: [{ role: "user", content: c.prompt }],
   });
-  const first = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-  const calls = first ? [{ name: first.name, input: first.input }] : [];
-  const outcome = response.stop_reason === "refusal" ? "refused" : first ? first.name : "no tool (answered in text)";
-  part1.push({ c, calls, score: scoreDashboard(c, calls, widgetOf), outcome });
+  // Every tool call in this one response is the model's first step.
+  const calls = response.content.flatMap((b) => (b.type === "tool_use" ? [{ name: b.name, input: b.input }] : []));
+  const outcome = response.stop_reason === "refusal" ? "refused" : calls.length ? calls.map((x) => x.name).join(" + ") : "no tool (answered in text)";
+  part1.push({ c, calls, score: scoreDashboard(c, calls, widgetOf, calls.length), outcome });
   console.log(`${c.id} ${part1.at(-1)!.score.pass ? "pass" : "FAIL"}  ${outcome}`);
 }
 
@@ -127,7 +128,10 @@ for (const c of cases.filter((x) => x.connector)) {
   });
   const calls = response.content.flatMap((b) => (b.type === "mcp_tool_use" ? [{ name: b.name, input: b.input }] : []));
   const errors = response.content.filter((b) => b.type === "mcp_tool_result" && b.is_error).length;
-  const score = scoreDashboard(c, calls, widgetOf);
+  // The first step: the calls made before the first result came back.
+  const firstResult = response.content.findIndex((b) => b.type === "mcp_tool_result");
+  const firstStep = response.content.slice(0, firstResult === -1 ? undefined : firstResult).filter((b) => b.type === "mcp_tool_use").length;
+  const score = scoreDashboard(c, calls, widgetOf, firstStep);
   part2.push({ c, calls, errors, score: { ...score, pass: score.pass && errors === 0 } });
   console.log(`${c.id} ${part2.at(-1)!.score.pass ? "pass" : "FAIL"}  connector: ${calls.map((x) => x.name).join(", ") || "no tool"}`);
 }

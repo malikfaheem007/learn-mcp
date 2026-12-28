@@ -95,6 +95,18 @@ describe("scoreDashboard", () => {
     expect(scoreDashboard(review, [settings, show(six.slice(0, 3), { from: "2026-11", to: "2026-11" })], widgetOf).pass).toBe(false);
   });
 
+  it("scores the first step: tools called together count as one choice", () => {
+    const settings = { name: "get_company_settings", input: {} };
+    const question = { name: "answer_business_question", input: { question: "monthly_revenue" } };
+    const forecast = show(["forecast"], { from: "2026-01", to: "2026-11" });
+    // A dashboard called beside another tool in the first step passes...
+    expect(scoreDashboard(byId("di-04"), [question, forecast], widgetOf, 2).pass).toBe(true);
+    // ...but not when it only comes in a later step.
+    expect(scoreDashboard(byId("di-04"), [question, settings, forecast], widgetOf, 2).pass).toBe(false);
+    // A dashboard beside the right tool still fails a request that isn't one.
+    expect(scoreDashboard(byId("di-13"), [{ name: "get_sales_summary", input: {} }, show(["sales_by_month"])], widgetOf, 2).tool).toBe(false);
+  });
+
   it("fails no tool at all", () => {
     expect(scoreDashboard(byId("di-04"), [], widgetOf).pass).toBe(false);
   });

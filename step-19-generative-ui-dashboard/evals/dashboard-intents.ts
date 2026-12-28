@@ -50,8 +50,8 @@ export const DashboardCases = z.array(DashboardCase).length(20);
 export type ToolCall = { name: string; input: unknown };
 
 export type DashboardScore = {
-  tool: boolean; // the first call is the expected tool or one of also_ok
-  widget: boolean; // the first call shows the expected screen (any screen for an also_ok tool)
+  tool: boolean; // the first step calls the expected tool or one of also_ok
+  widget: boolean; // that call shows the expected screen (any screen for an also_ok tool)
   panels: boolean | null; // the first show_dashboard call has the needed panels; null if none was seen
   pass: boolean;
 };
@@ -82,17 +82,26 @@ export function panelsOk(c: DashboardCase, input: unknown): boolean {
   );
 }
 
-// `calls` are the calls the model made, in order (part 1 has only the first).
+// `calls` are the calls the model made, in order. The first `firstStep` of them
+// were made together, in the model's first step: Claude often calls two or
+// three tools at once (get_company_settings beside show_dashboard), and their
+// order within the step means nothing. So the tool passes if the expected
+// tool, or an also_ok one, is in that first step; but for a request that is
+// NOT a dashboard, a show_dashboard in the first step fails it, because the
+// user then gets a dashboard they didn't need.
 // `widgetOf` gives each tool's screen from the server's own tools/list.
-export function scoreDashboard(c: DashboardCase, calls: ToolCall[], widgetOf: (tool: string) => string | null): DashboardScore {
-  const first = calls[0];
-  if (!first) return { tool: false, widget: false, panels: c.expected.tool === "show_dashboard" ? false : null, pass: false };
-  const tool = first.name === c.expected.tool || c.expected.also_ok.includes(first.name);
-  const widget = tool && (first.name === c.expected.tool ? widgetOf(first.name) === c.expected.widget : true);
-  // Panels matter only when the case expects a dashboard, or when the model
-  // built one anyway: a dashboard for a "not a dashboard" case fails on tool.
-  const dashboard = calls.find((x) => x.name === "show_dashboard");
+export function scoreDashboard(c: DashboardCase, calls: ToolCall[], widgetOf: (tool: string) => string | null, firstStep = 1): DashboardScore {
+  const step = calls.slice(0, Math.max(1, firstStep));
   const wantsPanels = c.expected.panels.length > 0 || c.expected.no_panels.length > 0 || c.expected.months !== undefined;
+  if (step.length === 0) return { tool: false, widget: false, panels: wantsPanels ? false : null, pass: false };
+  const allowsDashboard = c.expected.tool === "show_dashboard" || c.expected.also_ok.includes("show_dashboard");
+  const chosen = step.find((x) => x.name === c.expected.tool) ?? step.find((x) => c.expected.also_ok.includes(x.name));
+  const unwanted = !allowsDashboard && step.some((x) => x.name === "show_dashboard");
+  const tool = chosen !== undefined && !unwanted;
+  const widget = tool && (chosen.name === c.expected.tool ? widgetOf(chosen.name) === c.expected.widget : true);
+  // Panels are checked on the first dashboard in the whole answer, so the
+  // monthly review's dashboard counts even when it comes after the settings.
+  const dashboard = calls.find((x) => x.name === "show_dashboard");
   const panels = wantsPanels && dashboard ? panelsOk(c, dashboard.input) : null;
   return { tool, widget, panels, pass: tool && widget && panels !== false };
 }
