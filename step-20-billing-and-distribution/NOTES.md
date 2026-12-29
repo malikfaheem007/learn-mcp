@@ -1,6 +1,6 @@
 # Step 20 notes: Billing and distribution
 
-**Live server:** not deployed yet (prompt 7). It will be https://learn-mcp-step-20.learn-mcp-3.workers.dev/mcp
+**Live server:** https://learn-mcp-step-20.learn-mcp-3.workers.dev/mcp
 
 ## Setting up (prompt 1)
 
@@ -346,4 +346,12 @@ The full suite and the cross-tenant suites run in CI after the push. learn-mcp-2
 
 **Claude's Reconnect button:** it didn't open the consent page for me. Connecting again from Settings → Connectors is the way that worked, and it is what I would tell a client's admin.
 
+**Screenshots:** `claude-limit.png` (Free refuses the 2025 report: it needs 12 report-months and Free includes none), `claude.png` (get_my_plan on Pro after the test-mode upgrade, 12 of 24 used), `chatgpt.png` (get_my_plan on Pro in ChatGPT, the same count) and `chatgpt-limit.png` (the 2023 report blocked at 24 of 24).
+
 **The second deploy (29 December 2026):** version `a2361341` carries the refund fix and the "$29 a month" card. Secrets and settings stayed as they were. `npm run smoke:production` passed and `/plans` answers 200. Checks before it: typecheck, the architecture check (6 rules), 254 unit tests, 10 billing tests and 69 report tests (one report test failed once on a network error reaching Neon and passed when run again).
+
+## Reflection
+
+- **What I learned:** the plan is checked on the server on every call, and payment happens outside the chat on Stripe's page. Only the signed webhook changes the plan; the upgrade tool itself never does.
+- **What was hard and how I got past it:** in ChatGPT a report for a year with no orders failed, yet its 12 report-months stayed counted. I added a refund to the Workflow, once per report, and wrote a test for it.
+- **What I will learn next on my own:** Stripe's subscription events (renewal, a failed payment, cancellation) and the Customer Portal, so a client can change or cancel their own plan.
