@@ -206,6 +206,13 @@ export default defineConfig(({ mode }) => {
         // The tests set "team", so only the billing tests meet Free's limits.
         DEFAULT_PLAN: bindings.text("free"),
 
+        // Whether the server may point people to upgrades (src/company-usage.ts):
+        // "on" here. "off" is for a listing that may not show plans, promote
+        // upgrades or link to checkout (OpenAI's plugin guidelines, 5.1): the
+        // limits stay exactly the same, but refusals carry no upgrade link,
+        // get_my_plan shows no price, and upgrade_plan isn't offered at all.
+        BILLING_LINKS: bindings.text("on"),
+
         // Picks the embedder: "workers-ai" (bge-m3, the real model) or "test"
         // (the test embedder: no network, for the tests).
         EMBEDDINGS: bindings.text("workers-ai"),

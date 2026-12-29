@@ -1,5 +1,8 @@
+import type { McpServer } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
+import { registerBillingTools } from "../../src/billing-tools";
 import { limitMessage, PLAN_LIMIT, resetsOn, usageMonth } from "../../src/company-usage";
+import type { TenantContext } from "../../src/tenant";
 import { isLargeShare, LARGE_SHARE, shareSentence } from "../../src/usage-gate";
 
 // The plan's monthly limits (step 20) without the database or the usage
@@ -70,3 +73,33 @@ describe("a large share of the month's limit is confirmed first", () => {
     );
   });
 });
+
+describe("BILLING_LINKS off: the same limits, no way to upgrade from the app", () => {
+  // For a listing that may not show plans, promote upgrades or link to
+  // checkout (OpenAI's plugin guidelines, 5.1).
+  const spend = { plan: "free" as const, used: 500, limit: 500 };
+
+  it("still refuses with the plan-limit words, but with no link and no upgrade", () => {
+    for (const role of ["owner", "admin", "member"] as const) {
+      const text = limitMessage({ role }, "calls", spend, 1, false);
+      expect(text.startsWith(PLAN_LIMIT)).toBe(true);
+      expect(text).toContain("500 of its 500 tool calls");
+      expect(text).not.toMatch(/upgrade|\/plans|http/i);
+    }
+  });
+
+  it("registers get_my_plan but not upgrade_plan", () => {
+    const names = (links: boolean) => {
+      const registered: string[] = [];
+      const server = { registerTool: (name: string) => registered.push(name) } as unknown as McpServer;
+      registerBillingTools(server, newContext(), links);
+      return registered;
+    };
+    expect(names(true)).toEqual(["get_my_plan", "upgrade_plan"]);
+    expect(names(false)).toEqual(["get_my_plan"]);
+  });
+});
+
+function newContext(): TenantContext {
+  return { userId: "user-1", orgId: "org-1", role: "admin", tier: "shared", database: "HYPERDRIVE", requestId: "test-1" };
+}

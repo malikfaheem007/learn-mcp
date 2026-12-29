@@ -143,12 +143,26 @@ export const PLAN_LIMIT = "Plan limit reached (402)";
 
 const KIND_WORDS: Record<UsageKind, string> = { calls: "tool calls", report_months: "report-months", import_rows: "imported rows" };
 
+// "off" for a listing that may not point to upgrades (BILLING_LINKS in
+// cloudflare.config.ts, OpenAI's plugin guidelines 5.1). The limits are the
+// same either way; only the way out of them is left unsaid.
+export const billingLinksOn = (): boolean => (env.BILLING_LINKS as string) !== "off";
+
 // A clear, recoverable refusal: what ran out, when it comes back, and a link
 // that opens OUTSIDE the chat. Every member gets the public plans page;
 // owners and admins are also told they can ask for an upgrade, which gives
 // them a Checkout link of their own (upgrade_plan). No checkout is created
 // here, so a company at its limit can't make Stripe sessions by the dozen.
-export function limitMessage(ctx: Pick<TenantContext, "role">, kind: UsageKind, spend: { plan: PlanId; used: number; limit: number }, units = 1): string {
+// With billing links off, it only says what the plan allows, with no link
+// and no word about upgrading: explaining that something isn't available on
+// the current plan is allowed, promoting an upgrade isn't.
+export function limitMessage(
+  ctx: Pick<TenantContext, "role">,
+  kind: UsageKind,
+  spend: { plan: PlanId; used: number; limit: number },
+  units = 1,
+  links = billingLinksOn(),
+): string {
   const plan = PLANS[spend.plan];
   const what = KIND_WORDS[kind];
   const needs = units > 1 ? ` This needs ${units.toLocaleString("en-US")}, and ${Math.max(0, spend.limit - spend.used).toLocaleString("en-US")} are left.` : "";
@@ -156,6 +170,7 @@ export function limitMessage(ctx: Pick<TenantContext, "role">, kind: UsageKind, 
     spend.limit === 0
       ? `${PLAN_LIMIT}: the ${plan.name} plan includes no ${what}.`
       : `${PLAN_LIMIT}: your company has used ${spend.used.toLocaleString("en-US")} of its ${spend.limit.toLocaleString("en-US")} ${what} this month on the ${plan.name} plan.${needs} The count starts again on ${resetsOn()} (UTC).`;
+  if (!links) return `${head} That is all the ${plan.name} plan allows. Nothing was done. get_my_plan shows the plan and usage.`;
   const plansPage = `${env.BETTER_AUTH_URL}/plans`;
   const how =
     ctx.role === "owner" || ctx.role === "admin"

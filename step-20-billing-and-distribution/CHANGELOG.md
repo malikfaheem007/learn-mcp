@@ -13,6 +13,8 @@ Commit and Worker version: filled in when released.
 - Migration `0017_billing.sql` (`billing_accounts`, `billing_checkout_sessions`, `billing_events`) and `npm run stripe:setup`.
 - Monthly usage per company in a `CompanyUsage` Durable Object (`org:<orgId>`), checked on every tool call: at the limit a call is refused with `Plan limit reached (402)` and the `/plans` link, and the audit log says `plan_limit` (migration `0018_audit_plan_limit.sql`).
 - `get_my_plan` and its plan-card screen: the plan, this month's usage and when it starts again. No checkout in it.
+- `BILLING_LINKS` (on/off): off keeps the limits but drops upgrade links, prices and `upgrade_plan`, for a ChatGPT listing.
+- `DISTRIBUTION.md`: directory checklists, privacy policy and terms drafts, reviewer test plan.
 - Reports and imports count their size (report-months, imported rows), and one that uses 25% or more of the monthly limit asks the user first.
 
 **Changed**

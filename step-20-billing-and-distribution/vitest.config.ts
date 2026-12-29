@@ -123,6 +123,7 @@ export default defineConfig(async () => {
             BILLING_API: "test",
             // Every test company is on Team unless a billing test gives it a plan.
             DEFAULT_PLAN: "team",
+            BILLING_LINKS: "on",
             STRIPE_SECRET_KEY: "test-only-stripe-key-not-a-secret",
             STRIPE_WEBHOOK_SECRET: "test-only-webhook-secret-not-a-secret",
             // The owner's string, for fixtures only (test/owner-db.ts).

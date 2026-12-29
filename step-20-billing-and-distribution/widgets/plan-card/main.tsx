@@ -19,7 +19,8 @@ interface UsageView {
 }
 interface PlanView {
   planName: string;
-  usdPerMonth: number;
+  // Absent where billing links are off: no price is shown then.
+  usdPerMonth: number | null;
   status: string;
   month: string;
   resetsOn: string;
@@ -37,7 +38,7 @@ function readPlan(structured: unknown): PlanView | null {
   if (!isRecord(structured) || !Array.isArray(structured.usage)) return null;
   return {
     planName: str(structured.plan_name),
-    usdPerMonth: num(structured.usd_per_month),
+    usdPerMonth: typeof structured.usd_per_month === "number" ? structured.usd_per_month : null,
     status: str(structured.status),
     month: str(structured.month),
     resetsOn: str(structured.resets_on),
@@ -64,7 +65,12 @@ function Card({ plan }: { plan: PlanView }) {
           label="Plan"
           value={plan.planName}
           format="text"
-          note={`${plan.usdPerMonth === 0 ? "Free" : `$${plan.usdPerMonth} a month`}${plan.status && plan.status !== "none" ? ` · ${plan.status}` : ""}`}
+          note={[
+            plan.usdPerMonth === null ? "" : plan.usdPerMonth === 0 ? "Free" : `${plan.usdPerMonth} a month`,
+            plan.status && plan.status !== "none" ? plan.status : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         />
         {plan.usage.map((u) =>
           u.limit === 0 ? (
@@ -76,7 +82,7 @@ function Card({ plan }: { plan: PlanView }) {
       </KpiRow>
       <p className="sr-muted">
         Usage in {plan.month}, counted per company. It starts again on {plan.resetsOn} (UTC).{" "}
-        {plan.canUpgrade ? "To upgrade, ask in the chat." : "Only an owner or admin can change the plan."}
+        {plan.canUpgrade ? "To upgrade, ask in the chat." : plan.usdPerMonth === null ? "" : "Only an owner or admin can change the plan."}
       </p>
     </>
   );

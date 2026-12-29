@@ -2,7 +2,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { BillingError, refreshPlan, startCheckout } from "./billing";
-import { companyUsageOf, resetsOn, USAGE_KINDS, type UsageKind } from "./company-usage";
+import { billingLinksOn, companyUsageOf, resetsOn, USAGE_KINDS, type UsageKind } from "./company-usage";
 import { askToOpenUrl, clientCanOpenUrls, openedUrlAnswer } from "./confirm";
 import { MemberError } from "./members";
 import { describePlan, PAID_PLAN_IDS, PLAN_IDS, PLANS } from "./plans";
@@ -27,7 +27,10 @@ const UNAVAILABLE =
 
 const KIND_LABELS: Record<UsageKind, string> = { calls: "Tool calls", report_months: "Report-months", import_rows: "Imported rows" };
 
-export function registerBillingTools(server: McpServer, ctx: TenantContext): void {
+// links: BILLING_LINKS (cloudflare.config.ts). Off, for a listing that may
+// not show plans or promote upgrades, get_my_plan shows the plan's name and
+// usage but no price and no plans link, and upgrade_plan isn't registered.
+export function registerBillingTools(server: McpServer, ctx: TenantContext, links = billingLinksOn()): void {
   // ------------------------------------------------------------ get_my_plan
 
   const Usage = z.object({
@@ -43,20 +46,23 @@ export function registerBillingTools(server: McpServer, ctx: TenantContext): voi
     {
       title: "Get my company's plan and usage",
       description:
-        "Shows your company's Stockroom plan (Free, Pro or Team), its status, and this month's usage against the plan's limits: tool calls, report-months (one per month a sales report covers) and imported rows. " +
-        "Use it when the user asks about their plan, their usage or their limits, or after a call was refused with \"Plan limit reached\", or to check whether an upgrade has gone through. It is never counted against the limits. It shows a small screen; there is no checkout in it.",
+        "Shows your company's Stockroom plan, its status, and this month's usage against the plan's limits: tool calls, report-months (one per month a sales report covers) and imported rows. " +
+        (links
+          ? "Use it when the user asks about their plan, their usage or their limits, or after a call was refused with \"Plan limit reached\", or to check whether an upgrade has gone through. "
+          : "Use it when the user asks about their plan, their usage or their limits, or after a call was refused with \"Plan limit reached\". ") +
+        "It is never counted against the limits. It shows a small screen; there is no checkout in it.",
       inputSchema: z.strictObject({}),
       outputSchema: z.object({
         plan: z.enum(PLAN_IDS),
         plan_name: z.string(),
-        usd_per_month: z.number(),
+        usd_per_month: z.number().optional().describe("The plan's price, absent where billing links are off."),
         status: z.string().describe("Stripe's subscription status (active, past_due, canceled...), or none for a company that has never paid."),
         period_end: z.string().nullable().describe("When the paid period ends or renews, or null."),
         month: z.string().describe("The month being counted, YYYY-MM (UTC)."),
         resets_on: z.string().describe("The day the counts start again (UTC)."),
         usage: z.array(Usage),
-        plans_url: z.string().describe("The public plans page, to open in a browser."),
-        can_upgrade: z.boolean().describe("True if this user is an owner or admin, who may call upgrade_plan."),
+        plans_url: z.string().optional().describe("The public plans page, to open in a browser; absent where billing links are off."),
+        can_upgrade: z.boolean().describe("True if this user is an owner or admin and upgrade_plan is offered."),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: WIDGETS.planCard.uri } },
@@ -76,9 +82,12 @@ export function registerBillingTools(server: McpServer, ctx: TenantContext): voi
           left: Math.max(0, limits[kind] - snapshot.used[kind]),
         }));
         const plansUrl = `${env.BETTER_AUTH_URL}/plans`;
-        const canUpgrade = isAdmin(ctx);
+        const canUpgrade = links && isAdmin(ctx);
         const lines = usage.map((u) => `- ${u.label}: ${u.used.toLocaleString("en-US")} of ${u.limit.toLocaleString("en-US")}`);
-        const next = canUpgrade
+        const planWords = links ? describePlan(PLANS[plan]) : `the ${PLANS[plan].name} plan`;
+        const next = !links
+          ? ""
+          : canUpgrade
           ? plan === "team"
             ? "This is the largest plan."
             : "You can upgrade with upgrade_plan; the plans are at " + plansUrl + "."
@@ -87,19 +96,19 @@ export function registerBillingTools(server: McpServer, ctx: TenantContext): voi
           content: [
             {
               type: "text",
-              text: `Your company is on ${describePlan(PLANS[plan])} (status: ${account.status}). Usage in ${snapshot.month} (starts again on ${resetsOn()} UTC):\n${lines.join("\n")}\n${next}`,
+              text: `Your company is on ${planWords} (status: ${account.status}). Usage in ${snapshot.month} (starts again on ${resetsOn()} UTC):\n${lines.join("\n")}${next ? `\n${next}` : ""}`,
             },
           ],
           structuredContent: {
             plan,
             plan_name: PLANS[plan].name,
-            usd_per_month: PLANS[plan].usdPerMonth,
+            ...(links ? { usd_per_month: PLANS[plan].usdPerMonth } : {}),
             status: account.status,
             period_end: account.current_period_end,
             month: snapshot.month,
             resets_on: resetsOn(),
             usage,
-            plans_url: plansUrl,
+            ...(links ? { plans_url: plansUrl } : {}),
             can_upgrade: canUpgrade,
           },
         };
@@ -111,6 +120,10 @@ export function registerBillingTools(server: McpServer, ctx: TenantContext): voi
   );
 
   // ----------------------------------------------------------- upgrade_plan
+
+  // Not offered at all where billing links are off: a listing that may not
+  // start a subscription doesn't get a tool for it.
+  if (!links) return;
 
   server.registerTool(
     "upgrade_plan",

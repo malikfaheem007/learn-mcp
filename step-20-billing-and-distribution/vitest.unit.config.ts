@@ -40,6 +40,7 @@ export default defineConfig({
           BILLING_API: "test",
           // Every test company is on Team unless a billing test gives it a plan.
           DEFAULT_PLAN: "team",
+          BILLING_LINKS: "on",
           STRIPE_SECRET_KEY: "unit-test-only-stripe-key-not-a-secret",
           STRIPE_WEBHOOK_SECRET: "unit-test-only-webhook-secret-not-a-secret",
         },

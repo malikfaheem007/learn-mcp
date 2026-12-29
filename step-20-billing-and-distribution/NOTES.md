@@ -287,3 +287,20 @@ The integration tests (`get_my_plan` added to the data matrix, the cross-tenant 
 | After fixing those three | `test/billing.test.ts` 9 of 9 passed; the two listing tests passed. Test 5 now counts the `plan_limit` audit lines, because the audit queue writes `audit_log` a moment after the call. |
 
 The full suite and the cross-tenant suites run in CI after the push. learn-mcp-2 has room for one test branch, so I ran these locally only after the prompt 4 CI run had finished (it passed: checks and tenant-isolation).
+
+## Directory submissions (prompt 6)
+
+- **`DISTRIBUTION.md`**: the listing text, Claude's and ChatGPT's checklists filled in against this server (24 and 19 items), the privacy policy and terms drafts, the reviewers' test account and test cases, the screenshot plan, a `plugin.json` and `mcp.json` draft, and the list of what's missing. Read from Claude's submission, review-criteria, directory-vs-custom and authentication pages, OpenAI's submission page and plugin guidelines, the `build-mcp-app` skill's checklist, and the book's F2 checklist and 20.16, on 29 December 2026.
+- **`BILLING_LINKS`** (`cloudflare.config.ts`, `on` here): `off` keeps every limit but drops the way to upgrade, for a ChatGPT listing (OpenAI's guidelines 5.1). A refusal then says only what the plan allows, with no link; `get_my_plan` and the plan card show no price; `upgrade_plan` isn't registered. Tested in `test/unit/usage.test.ts`.
+- **`test/directory.test.ts`**: every listed tool has a title, `readOnlyHint`, `destructiveHint` and `openWorldHint` as explicit booleans, a unique snake_case name of 64 characters or fewer and a real description, and only `upgrade_plan` mentions a price.
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | passed |
+| Architecture check | passed, 6 rules |
+| `npm run test:unit` | 17 files, 254 tests passed (2 new for `BILLING_LINKS`) |
+| `test/directory.test.ts` on a throwaway Neon branch | 2 of 2 passed |
+
+**What I learned from the docs that changes the plan:** OpenAI's 5.1 rules out more than the upgrade link. A ChatGPT plugin may not sell digital subscriptions at all, nor show plans or prices, so the ChatGPT listing would be a second Worker with `BILLING_LINKS=off`, where companies that already paid on Stockroom's website use their plan. Both directories want public URLs on a domain that is clearly Stockroom's, which `workers.dev` isn't.
+
+**Still missing before a real submission** (`DISTRIBUTION.md`, section 9): a Stockroom domain, hosted privacy, terms, documentation and support pages, two retention decisions, a data-deletion request path, a complimentary plan for the review company, a logo, screenshots and a demo video (prompt 7), a verified OpenAI developer identity, the ChatGPT Worker, OpenAI's domain-verification route, and Anthropic's answer on whether `upgrade_plan`'s price list counts as promotion.
