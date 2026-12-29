@@ -1,5 +1,7 @@
 # Step 00: Are You Ready? Readiness Check
 
+> 🧑‍🏫 **Don't read this page like a book.** Open the bootcamp's folder in Claude Code or OpenCode and say `hi`. Your agent starts this step by itself and takes you through it, one piece at a time ([how it works](../README.md#how-to-use-this-bootcamp-the-ai-teaches-you)).
+
 Before you build anything, check that you have the seven skills every later step assumes: Git and GitHub, the terminal, reading TypeScript, HTTP and JSON, SQL basics, keeping secrets safe, and working with Claude in a Claude project. This is a self-check, not a module. Each skill has a short test. If you pass a test, skip its reading. If you don't, it sends you to the exact sections of [The AI Agent Factory](https://agentfactory.panaversity.org/) that teach it, and to an outside reference only where the book doesn't cover the topic. Study them, then take the test again. You finish by setting up your fork and recording your results, so even this step ends with something you did, not just something you read.
 
 > 🏬 **Stockroom's ask:** Stockroom, the client you work for in this bootcamp (see [Your client: Stockroom](../README.md#your-client-stockroom)), gives every new engineer a day to set up and prove they can work in its repo before handing over the first ticket. This step is that day.
@@ -230,7 +232,7 @@ If projects aren't available on your account yet, take the same test in the **Co
 - [12.1 From a chat to a coding agent](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/from-chat-to-coding-agent/). What changes when the AI can run commands and edit files.
 - [12.3 Permissions, and plan before you act, "How do I read a plan?"](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/permissions-and-plan/#how-do-i-read-a-plan). Plan mode, and what to check before you approve.
 - [12.6 Many sessions at once, "Which kind of helper do I use?"](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/#which-kind-of-helper-do-i-use). What a thread is, and how it differs from a subagent or a side chat.
-- [12.8 How today's tools realize it, "The details, tool by tool"](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/both-ai-vendors/#the-details-tool-by-tool). Claude projects and their threads, and what a thread loads (`CLAUDE.md`, but not the repo's skills). Read the Claude Code part.
+- [12.8 How today's tools realize it, "The details, tool by tool"](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/both-ai-vendors/#the-details-tool-by-tool). Claude projects and their threads, and what a cloud thread loads from a repo (`CLAUDE.md` and, in most cases, its skills, but not its permission rules). Read the Claude Code part.
 - [12.8, "Practice: the workspace"](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/both-ai-vendors/#practice-the-workspace). Opening a folder in the Code tab of Claude Desktop, the fallback (follow the Claude Code part).
 - [12.8, "Practice: permissions, and a plan"](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/both-ai-vendors/#practice-permissions-and-a-plan). Plan mode and permission requests.
 - [16.1 From a prompt you repeat to a skill, "Can I start a skill myself?"](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/from-a-prompt-to-a-skill/#can-i-start-a-skill-myself). What a skill is, and the two ways it starts: the agent picks it, or you type its name.
@@ -272,6 +274,14 @@ Create step-00-readiness-check/NOTES.md (leave README.md alone, because it belon
 **4. Commit, tag and push in GitHub Desktop.** Do this yourself, not through Claude: it is the rest of check 1. In the **Changes** tab, read the diff of `NOTES.md`, then commit to `main` with the summary `step-00: readiness check`. In the **History** tab, right-click the commit and choose **Create Tag…** to add `step-00-done`. Then click **Push origin**.
 
 **5. Close the gaps.** For any check you didn't pass, read the linked lessons, try its test again, update the row in `NOTES.md`, and commit and push the change in GitHub Desktop. Then go to Step 01.
+
+## Talk it through with your teacher
+
+Do this when the work is done, before you commit. Your agent is your teacher here: it asks, and you answer in your own words. If it doesn't start by itself, paste this:
+
+```text
+Be my teacher for this step. Ask me which of the seven checks I found hardest, and have me explain that skill to you as if you were new to it. Then ask me what I would do if I pushed a secret to GitHub by mistake. Ask one question at a time and wait for my answer. When I'm wrong, say so plainly and give me a hint, not the answer. At the end, tell me what I understand well and one thing to go back to. Don't change any files.
+```
 
 ## Submission checklist
 
