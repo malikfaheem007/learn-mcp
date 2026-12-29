@@ -70,8 +70,8 @@ export type Started = { reportId: string; outcome: "started" | "already_running"
 // fallback in src/report-tasks.ts), so the run won't ask them again.
 // plan: the plan the report was counted against (step 20), carried by the
 // run so it can stop if the company's plan drops meanwhile.
-export async function startRun(ctx: TenantContext, period: Period, options: { confirmed?: boolean; plan?: PlanId } = {}, retried = false): Promise<Started> {
-  const { confirmed = false, plan } = options;
+export async function startRun(ctx: TenantContext, period: Period, options: { confirmed?: boolean; plan?: PlanId; charge?: { units: number; month: string } } = {}, retried = false): Promise<Started> {
+  const { confirmed = false, plan, charge } = options;
   const begun = await forTenant(ctx, (db) => beginReport(db, ctx.orgId, ctx.userId, period), { write: true });
   if (begun.status === "awaiting_approval") {
     // Built, and its run should be waiting for approval. If the run has ended
@@ -89,6 +89,7 @@ export async function startRun(ctx: TenantContext, period: Period, options: { co
     to: period.to,
     ...(confirmed ? { confirmed } : {}),
     ...(plan ? { plan } : {}),
+    ...(charge ? { charge } : {}),
   };
   try {
     await inSpan("workflow.create", { workflow: "sales-reports", org: ctx.orgId }, () => env.SALES_REPORTS.create({ id: begun.reportId, params }));
@@ -157,7 +158,7 @@ export function registerReportTools(server: McpServer, ctx: TenantContext): void
           preview: { year, status: "confirmation_needed" },
         });
         if (!gate.go) return gate.result;
-        const { reportId, outcome } = await startRun(ctx, period, { plan: gate.plan }).catch(async (error: unknown) => {
+        const { reportId, outcome } = await startRun(ctx, period, { plan: gate.plan, charge: gate.charge }).catch(async (error: unknown) => {
           await gate.refund();
           throw error;
         });

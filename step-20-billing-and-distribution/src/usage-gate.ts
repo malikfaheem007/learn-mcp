@@ -35,7 +35,7 @@ export function shareSentence(kind: UsageKind, units: number, allowance: Allowan
 export const isLargeShare = (units: number, allowance: Allowance): boolean => allowance.limit > 0 && units / allowance.limit >= LARGE_SHARE;
 
 export type WorkGate =
-  | { go: true; refund: () => Promise<void>; plan: PlanId }
+  | { go: true; refund: () => Promise<void>; plan: PlanId; charge: { units: number; month: string } }
   | { go: false; result: CallToolResult | InputRequiredResult };
 
 export async function gateWork(
@@ -59,5 +59,5 @@ export async function gateWork(
   }
   const charged = await chargeWork(ctx, spec.kind, spec.units);
   if (!charged.ok) return { go: false, result: toolError(limitMessage(ctx, spec.kind, charged.spend, spec.units)) };
-  return { go: true, refund: charged.refund, plan: allowance.plan };
+  return { go: true, refund: charged.refund, plan: allowance.plan, charge: { units: spec.units, month: charged.month } };
 }

@@ -372,13 +372,14 @@ export async function chargeWork(
   ctx: Pick<TenantContext, "orgId">,
   kind: UsageKind,
   units: number,
-): Promise<{ ok: true; refund: () => Promise<void> } | { ok: false; spend: Extract<Spend, { status: "limit" }> }> {
+): Promise<{ ok: true; month: string; refund: () => Promise<void> } | { ok: false; spend: Extract<Spend, { status: "limit" }> }> {
   const month = usageMonth();
   const spend = await spendUsage(ctx, kind, units);
   if (spend.status === "limit") return { ok: false, spend };
   if (spend.status !== "ok") throw new Error("plan still unknown after a refresh");
   return {
     ok: true,
+    month,
     refund: async () => {
       try {
         await companyUsageOf(ctx).refund(kind, units, month);
@@ -387,4 +388,17 @@ export async function chargeWork(
       }
     },
   };
+}
+
+// Gives back the units of work that started but then produced nothing (a
+// report run that stopped before its report was built), at most once per
+// work ID, in the month they were counted in. Throws if the usage object
+// can't be reached, so a Workflow step tries again.
+export async function refundWorkOnce(
+  ctx: Pick<TenantContext, "orgId">,
+  workId: string,
+  kind: UsageKind,
+  charge: { units: number; month: string },
+): Promise<boolean> {
+  return companyUsageOf(ctx).refundOnce(workId, kind, charge.units, charge.month);
 }

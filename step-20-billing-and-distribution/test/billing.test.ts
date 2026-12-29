@@ -322,3 +322,31 @@ describe("6. a cancellation stops queued work at its next run-time check", () =>
     expect(record!.reason).toContain("plan changed to Free");
   });
 });
+
+describe("7. a report that stops before it is built gives its report-months back", () => {
+  it("refunds a report for a period with no orders, and only once", async () => {
+    // Found in prompt 7: a 2024 report with no orders failed, and its 12
+    // report-months stayed counted.
+    const admin = await signedUp("admin");
+    await planOf(admin); // reads the plan into the usage object
+    const usage = companyUsageOf(admin);
+    expect(await usage.spend("report_months", 12)).toMatchObject({ status: "ok" });
+    const month = (await usage.snapshot()).month;
+
+    const period = yearPeriod(2024); // this company has no orders at all
+    const { reportId } = await forTenant(admin, (db) => beginReport(db, admin.orgId, admin.userId, period), { write: true });
+    const params: ReportParams = { tenant: envelopeOf(admin), reportId, ...period, charge: { units: 12, month } };
+
+    await using instance = await introspectWorkflowInstance(env.SALES_REPORTS, reportId);
+    await instance.modify(async (m) => m.disableRetryDelays());
+    await env.SALES_REPORTS.create({ id: reportId, params });
+    await instance.waitForStatus("complete");
+    expect(await instance.getOutput()).toEqual({ report_id: reportId, status: "failed" });
+    expect((await usage.snapshot()).used.report_months).toBe(0);
+
+    // The step may run again: the same report is never refunded twice.
+    await usage.spend("report_months", 5);
+    expect(await usage.refundOnce(reportId, "report_months", 12, month)).toBe(false);
+    expect((await usage.snapshot()).used.report_months).toBe(5);
+  });
+});

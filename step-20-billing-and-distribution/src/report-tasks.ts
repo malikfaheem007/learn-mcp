@@ -338,7 +338,7 @@ export function registerReportTasks(server: McpServer, ctx: TenantContext): void
           preview: { period: period.data, months, status: "confirmation_needed" },
         });
         if (!gate.go) return gate.result as CallToolResult;
-        started = await startRun(ctx, period.data, { confirmed: confirmedHere, plan: gate.plan }).catch(async (error: unknown) => {
+        started = await startRun(ctx, period.data, { confirmed: confirmedHere, plan: gate.plan, charge: gate.charge }).catch(async (error: unknown) => {
           await gate.refund();
           throw error;
         });

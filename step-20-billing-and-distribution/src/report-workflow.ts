@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig, type WorkflowStepEvent } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { z } from "zod";
-import { planEndedSince } from "./billing";
+import { planEndedSince, refundWorkOnce } from "./billing";
 import { forTenant, type Db } from "./db";
 import { PLAN_IDS, PLANS } from "./plans";
 import {
@@ -53,8 +53,12 @@ import { logFailure } from "./tool-result";
 // fallback of generate_sales_report), so the run doesn't ask again.
 // plan: the company's plan when the report started (step 20). Optional, so
 // runs started before plans existed still parse.
+// charge: the report-months counted for this run and the month they were
+// counted in (step 20), so a run that stops before its report is built can
+// give them back. Absent for runs started before this existed.
+const Charge = z.strictObject({ units: z.number().int().min(1).max(24), month: z.string().regex(/^\d{4}-\d{2}$/) });
 export const ReportParams = z
-  .strictObject({ tenant: TenantEnvelope, reportId: z.uuid(), from: Month, to: Month, confirmed: z.boolean().optional(), plan: z.enum(PLAN_IDS).optional() })
+  .strictObject({ tenant: TenantEnvelope, reportId: z.uuid(), from: Month, to: Month, confirmed: z.boolean().optional(), plan: z.enum(PLAN_IDS).optional(), charge: Charge.optional() })
   .refine((p) => Period.safeParse({ from: p.from, to: p.to }).success, "The period isn't 1 to 24 whole months.");
 export type ReportParams = z.infer<typeof ReportParams>;
 
@@ -130,15 +134,22 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     if (!parsed.success) throw new NonRetryableError("The run's parameters aren't in the expected format.");
     const params = parsed.data;
 
-    // Every "no" ends the same way: written down, and returned.
+    // Every "no" ends the same way: written down, and returned. A run that
+    // stops before its report is built produced nothing, so the company gets
+    // its report-months back (step 20); once the report is built, the work
+    // was done and they stay counted. builtReport is set from a saved step
+    // result, so it is the same every time run() is called again.
+    let builtReport = false;
     const end = async (why: Stopped): Promise<ReportOutcome> => {
       await this.stop(params, step, "record why it stopped", why);
+      if (!builtReport) await this.giveBackUsage(params, step);
       return { report_id: params.reportId, status: why.status };
     };
 
     try {
       const built = await this.build(params, step);
       if (!built.ok) return await end(built);
+      builtReport = true;
 
       // The report is saved and shown as "awaiting_approval". Now the run
       // waits for an admin. While it waits, the instance is asleep: Cloudflare
@@ -157,6 +168,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       // "building" for ever, so that is written down; then the error goes on,
       // and the run shows as errored in Cloudflare too.
       await this.stop(params, step, "record the failure", stopped("failed", REPORT_REASONS.broken));
+      if (!builtReport) await this.giveBackUsage(params, step);
       throw error;
     }
   }
@@ -348,6 +360,21 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         const company = await resumeAsService("report-stop", params.tenant);
         if (company) await forTenant(company, (db) => stopReport(db, company.orgId, params.reportId, why.status, why.reason), { write: true });
         console.log(JSON.stringify({ event: "report.stopped", actor: company?.actor, org: company?.orgId, report: params.reportId, status: why.status }));
+        return null;
+      }),
+    );
+  }
+
+  // Gives back the report-months this run was charged (step 20). Idempotent:
+  // the usage object refunds each report ID at most once, so a step that runs
+  // twice gives them back once. A service identity: it acts for nobody.
+  private async giveBackUsage(params: ReportParams, step: WorkflowStep): Promise<void> {
+    const charge = params.charge;
+    if (!charge) return;
+    await step.do("give back the report-months", TRIES, () =>
+      this.safely("give back the report-months", async () => {
+        const refunded = await refundWorkOnce({ orgId: params.tenant.orgId }, params.reportId, "report_months", charge);
+        console.log(JSON.stringify({ event: "report.usage_refunded", actor: "service:report-stop", org: params.tenant.orgId, report: params.reportId, units: charge.units, refunded }));
         return null;
       }),
     );

@@ -304,3 +304,46 @@ The full suite and the cross-tenant suites run in CI after the push. learn-mcp-2
 **What I learned from the docs that changes the plan:** OpenAI's 5.1 rules out more than the upgrade link. A ChatGPT plugin may not sell digital subscriptions at all, nor show plans or prices, so the ChatGPT listing would be a second Worker with `BILLING_LINKS=off`, where companies that already paid on Stockroom's website use their plan. Both directories want public URLs on a domain that is clearly Stockroom's, which `workers.dev` isn't.
 
 **Still missing before a real submission** (`DISTRIBUTION.md`, section 9): a Stockroom domain, hosted privacy, terms, documentation and support pages, two retention decisions, a data-deletion request path, a complimentary plan for the review company, a logo, screenshots and a demo video (prompt 7), a verified OpenAI developer identity, the ChatGPT Worker, OpenAI's domain-verification route, and Anthropic's answer on whether `upgrade_plan`'s price list counts as promotion.
+
+## Deploy and test (prompt 7)
+
+**The first step-20 deploy (29 December 2026):** `cf deploy --mode production` uploaded version `db3e54a7` to https://learn-mcp-step-20.learn-mcp-3.workers.dev/mcp, on the third account (`learn-mcp-3`). Production got its own new `BETTER_AUTH_SECRET` and `CONFIRMATION_HMAC_KEY`, made at random by Node. The Stripe test key and the webhook endpoint's signing secret came from `.dev.vars` (checked to be `sk_test_` and `whsec_` without showing them). All four went in a `--secrets-file` that was deleted straight after, so no value is in the repo or the chat. Settings: `BILLING_API=stripe`, `DEFAULT_PLAN=free`, `BILLING_LINKS=on`.
+
+| Check | Result |
+| --- | --- |
+| `npm run smoke:production` | "production answers as itself" |
+| `GET /plans` | 200 |
+| `GET /stripe/webhook` | 405 (POST only) |
+
+**My company for the walkthrough:** "Malik Faheem's company" (I am its admin), seeded with `npm run db:seed:production` (11 products, 8 customers, 60 orders). It started on Free, because it had no billing record.
+
+### In Claude (claude.ai)
+
+| Test | What happened |
+| --- | --- |
+| `get_my_plan` on Free | Plan card: Free, 0 of 500 calls, report-months "Not included", 0 of 200 rows |
+| Hitting a limit | "Build the 2025 sales report" was refused: it needs 12 report-months and Free includes none. Nothing ran |
+| `upgrade_plan` without the admin scope | 403 `insufficient_scope` naming `stockroom:admin`. Claude showed "Allow additional access to continue" with a **Reconnect** button |
+| Step-up | The in-chat **Reconnect** opened nothing: no request reached the Worker after the 403 (Workers Logs). Disconnecting and connecting again in Settings → Connectors did ask for the admin scope: the consent page listed 5 scopes, with "Run the company: …" |
+| Upgrade to Pro | `upgrade_plan` opened Stripe Checkout (URL elicitation). I paid with Stripe's test card myself. `/billing/done` said the plan changes in a few seconds |
+| The webhook | `checkout.session.completed` arrived once (05:47:28 UTC). `billing_accounts`: plan `pro`, status `active`, with the subscription recorded. `upgrade_plan` itself changed nothing |
+| `get_my_plan` on Pro | Pro, active, 10,000 calls / 24 report-months / 5,000 rows |
+| A large share of the plan | "Build the 2025 sales report" asked first: "It will use 12 of your company's 24 report-months this month on Pro (50%), leaving 12. … type 12". I typed 12, the report was built, and Claude asked before publishing it |
+| `get_my_plan` afterwards | 12 of 24 report-months used (50%). Saved as `claude.png` |
+
+### In ChatGPT
+
+| Test | What happened |
+| --- | --- |
+| Connecting | Consent showed the 4 first scopes (no admin), as expected: ChatGPT never asks for more |
+| `get_my_plan` | The same company's numbers as in Claude: Pro, active, 12 of 24 report-months. The count is per company, not per app. Saved as `chatgpt.png` |
+| A large share of the plan | "Build the 2024 sales report" asked to confirm the last 12 report-months (100%) |
+| **A fault I found** | My company has no orders in 2024, so the report run stopped with "no orders", yet the 12 report-months stayed counted (24 of 24). Units were given back only when the run never started |
+
+**The fix:** a report run that stops before its report is built now gives its report-months back. The tool passes the charge (units and the month they were counted in) to the run as `charge`, and on every stop before the report is saved (no orders, declined, nobody answered, the starter left, the plan ended, a step that used up its tries) the run calls `refundWorkOnce`. The usage object records each refunded report ID in a `refunds` table, so a step that runs twice refunds once. A built report keeps its units, because the work was done. New billing test 7: a report for a year with no orders refunds its 12 report-months, and a second refund of the same report gives nothing. The plan card also showed "29 a month" without the dollar sign; it now shows "$29 a month".
+
+**Not fixed yet (imports):** an import refused at its run-time check (the plan ended, or the admin was removed) keeps the rows it was charged for but didn't import. The same idea (a refund per import ID) would fix it.
+
+**Claude's Reconnect button:** it didn't open the consent page for me. Connecting again from Settings → Connectors is the way that worked, and it is what I would tell a client's admin.
+
+**The second deploy (29 December 2026):** version `a2361341` carries the refund fix and the "$29 a month" card. Secrets and settings stayed as they were. `npm run smoke:production` passed and `/plans` answers 200. Checks before it: typecheck, the architecture check (6 rules), 254 unit tests, 10 billing tests and 69 report tests (one report test failed once on a network error reaching Neon and passed when run again).

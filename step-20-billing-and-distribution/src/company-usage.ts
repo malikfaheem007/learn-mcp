@@ -66,6 +66,10 @@ export class CompanyUsage extends DurableObject<Env> {
       sql.exec(`CREATE TABLE IF NOT EXISTS plan (
         id INTEGER PRIMARY KEY CHECK (id = 1), plan TEXT NOT NULL,
         checked_at INTEGER NOT NULL, event_at INTEGER NOT NULL)`);
+      // Work whose units were given back (refundOnce), so a step that runs
+      // twice gives them back once.
+      sql.exec(`CREATE TABLE IF NOT EXISTS refunds (
+        id TEXT PRIMARY KEY, refunded_at INTEGER NOT NULL)`);
     });
   }
 
@@ -106,6 +110,17 @@ export class CompanyUsage extends DurableObject<Env> {
     this.ctx.storage.sql.exec("UPDATE usage SET used = max(0, used - ?) WHERE month = ? AND kind = ?", units, month, kind);
   }
 
+  // Gives back the units of one piece of work (a report's ID) at most once:
+  // a Workflow step may run twice, and must not refund twice. Returns whether
+  // this call gave them back.
+  refundOnce(id: string, kind: UsageKind, units: number, month: string, now: number = Date.now()): boolean {
+    const sql = this.ctx.storage.sql;
+    if (sql.exec("SELECT 1 FROM refunds WHERE id = ?", id).toArray().length > 0) return false;
+    sql.exec("INSERT INTO refunds (id, refunded_at) VALUES (?, ?)", id, now);
+    this.refund(kind, units, month);
+    return true;
+  }
+
   // A new copy of the plan. eventAt is the creation time (ms) of the Stripe
   // event behind it, 0 for a plain read from Neon: a copy from an older event
   // never replaces one from a newer event.
@@ -122,6 +137,7 @@ export class CompanyUsage extends DurableObject<Env> {
     const cutoff = new Date(now);
     cutoff.setUTCMonth(cutoff.getUTCMonth() - MONTHS_KEPT);
     this.ctx.storage.sql.exec("DELETE FROM usage WHERE month < ?", usageMonth(cutoff.getTime()));
+    this.ctx.storage.sql.exec("DELETE FROM refunds WHERE refunded_at < ?", cutoff.getTime());
   }
 
   snapshot(now: number = Date.now()): UsageSnapshot {

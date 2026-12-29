@@ -66,7 +66,7 @@ function Card({ plan }: { plan: PlanView }) {
           value={plan.planName}
           format="text"
           note={[
-            plan.usdPerMonth === null ? "" : plan.usdPerMonth === 0 ? "Free" : `${plan.usdPerMonth} a month`,
+            plan.usdPerMonth === null ? "" : plan.usdPerMonth === 0 ? "Free" : `$${plan.usdPerMonth} a month`,
             plan.status && plan.status !== "none" ? plan.status : "",
           ]
             .filter(Boolean)
